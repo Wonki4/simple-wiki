@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { requireApiSpaceRole } from "@/lib/api-auth";
+import { editSource, requireApiSpaceRole } from "@/lib/api-auth";
 import { getSpaceTree } from "@/lib/space-tree";
 import { prisma } from "@/lib/db";
 import { createPageInSpace } from "@/lib/pages";
@@ -59,8 +59,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ spaceKey: 
       title,
       content,
       authorId: auth.actor.userId,
-      source: auth.actor.via === "token" ? "api" : "web",
-      viaLabel: auth.actor.via === "token" ? auth.actor.tokenName : null,
+      ...editSource(auth.actor),
       parentId,
     });
   } catch (e) {

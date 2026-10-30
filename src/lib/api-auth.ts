@@ -3,8 +3,13 @@ import type { NextRequest } from "next/server";
 import type { Space, SpacePermission } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { getSessionInfo, getWikiGroupIds } from "@/lib/access";
-import { effectiveSpaceRole, hasRole, type SessionInfo, type SpaceRole } from "@/lib/permissions";
+import { effectiveSpaceRole, hasRole, type SpaceRole } from "@/lib/permissions";
 import { checkTokenRateLimit } from "@/lib/rate-limit";
+import { rateLimitKey, type ApiActor } from "@/lib/api-actor";
+import { isJwtLike, jwksFor, loadOAuthConfig, oauthLabel, verifyOAuthToken } from "@/lib/oauth-token";
+import { ensureOAuthUser } from "@/lib/users";
+
+export { editSource, rateLimitKey, type ApiActor } from "@/lib/api-actor";
 
 const TOKEN_PREFIX = "swk_";
 
@@ -17,13 +22,11 @@ export function hashToken(raw: string): string {
   return createHash("sha256").update(raw).digest("hex");
 }
 
-// 행위자 + 인증 경로. via="token"이면 봇/LLM 편집으로 간주하고 tokenName을 표시에 쓴다.
-export type ApiActor = SessionInfo & { via: "token" | "session"; tokenName: string | null; tokenId: string | null };
-
 /**
  * API 요청의 행위자를 판정한다.
  * 1) Authorization: Bearer swk_... 개인 액세스 토큰 → 해당 사용자(그룹은 요청 시 DB 조회로 즉시 반영, 관리자 여부는 로그인 시점 스냅샷)
- * 2) 없으면 브라우저 세션 쿠키로 폴백
+ * 2) Authorization: Bearer <Keycloak JWT> → OAuth 설정이 켜져 있고 검증을 통과하면 해당 사용자(없으면 생성)
+ * 3) Authorization 헤더가 없으면 브라우저 세션 쿠키로 폴백
  * 인증 실패 시 null.
  */
 export async function resolveApiActor(req: NextRequest): Promise<ApiActor | null> {
@@ -52,19 +55,33 @@ export async function resolveApiActor(req: NextRequest): Promise<ApiActor | null
         tokenScope: { readOnly: token.readOnly, spaceId: token.spaceId },
       };
     }
-    return null;
+    // OAuth가 꺼져 있거나 JWT 모양이 아니면 거부 — 세션 폴백 없음.
+    const cfg = loadOAuthConfig();
+    if (!cfg || !isJwtLike(raw)) return null;
+    const claims = await verifyOAuthToken(raw, cfg, jwksFor(cfg.issuer));
+    if (!claims) return null;
+    const user = await ensureOAuthUser(claims);
+    return {
+      userId: user.id,
+      groups: await getWikiGroupIds(user.id),
+      isWikiAdmin: user.isWikiAdmin,
+      via: "oauth",
+      tokenName: oauthLabel(cfg, claims.azp),
+      tokenId: null,
+    };
   }
   const s = await getSessionInfo();
   return s ? { ...s, via: "session", tokenName: null, tokenId: null } : null;
 }
 
 /**
- * 토큰 행위자가 rate limit을 초과하면 429 Response를 반환한다. 아니면 null.
+ * 토큰·OAuth 행위자가 rate limit을 초과하면 429 Response를 반환한다. 아니면 null.
  * 세션(사람) 행위자는 검사하지 않는다.
  */
 export function rateLimitResponse(actor: ApiActor): Response | null {
-  if (actor.via !== "token" || !actor.tokenId) return null;
-  const r = checkTokenRateLimit(actor.tokenId);
+  const key = rateLimitKey(actor);
+  if (!key) return null;
+  const r = checkTokenRateLimit(key);
   if (r.allowed) return null;
   return Response.json(
     { error: "요청이 너무 많습니다. 잠시 후 다시 시도하세요." },

@@ -2,6 +2,7 @@ import NextAuth from "next-auth";
 import Keycloak from "next-auth/providers/keycloak";
 import { prisma } from "@/lib/db";
 import { profileImageUrl } from "@/lib/profile-image";
+import { releaseUsername } from "@/lib/users";
 
 // User.id = Keycloak sub. 첫 로그인(및 매 로그인) 시 프로필을 upsert한다.
 export const { handlers, auth, signIn, signOut } = NextAuth({
@@ -52,14 +53,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         const name = p.name ?? p.preferred_username ?? "";
         const imageUrl = profileImageUrl(p.picture);
         token.picture = imageUrl;
-        // 재생성된 Keycloak 계정(sub는 바뀌고 username은 동일) 등으로 다른 행이
-        // username을 점유하고 있으면 upsert가 P2002로 실패해 로그인 자체가 막힌다 — 선점 해제.
-        if (p.preferred_username) {
-          await prisma.user.updateMany({
-            where: { username: p.preferred_username, NOT: { id: p.sub } },
-            data: { username: null },
-          });
-        }
+        // 다른 행이 username을 점유하고 있으면 upsert가 P2002로 실패해 로그인 자체가 막힌다 — 선점 해제.
+        if (p.preferred_username) await releaseUsername(p.preferred_username, p.sub);
         // 프로필과 관리자 판정 스냅샷을 User에 저장 — 스페이스 권한은 WikiGroup(DB)에서 판정한다.
         await prisma.user.upsert({
           where: { id: p.sub },

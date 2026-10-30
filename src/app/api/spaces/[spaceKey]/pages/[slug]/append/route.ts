@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { requireApiSpaceRole } from "@/lib/api-auth";
+import { editSource, requireApiSpaceRole } from "@/lib/api-auth";
 import { appendToPage } from "@/lib/pages";
 import { PageConflictError } from "@/lib/page-edits";
 
@@ -30,8 +30,7 @@ export async function POST(
       spaceId: auth.space.id,
       slug,
       authorId: auth.actor.userId,
-      source: auth.actor.via === "token" ? "api" : "web",
-      viaLabel: auth.actor.via === "token" ? auth.actor.tokenName : null,
+      ...editSource(auth.actor),
       expectedVersion,
       content,
     });
