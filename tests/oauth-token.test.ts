@@ -63,6 +63,15 @@ describe("verifyOAuthToken", () => {
     expect(await verifyOAuthToken(await sign({ aud: "account", azp: "simple-wiki-app" }), cfg, keys)).toBeNull();
   });
 
+  // azp는 허용된 값 → aud 검사만이 거부 사유가 되도록 분리
+  it("azp가 허용이어도 aud가 다르면 null", async () => {
+    expect(await verifyOAuthToken(await sign({ aud: "account" }), cfg, keys)).toBeNull();
+  });
+
+  it("aud claim이 없으면 null", async () => {
+    expect(await verifyOAuthToken(await sign({ aud: undefined }), cfg, keys)).toBeNull();
+  });
+
   it("iss 불일치 → null", async () => {
     expect(await verifyOAuthToken(await sign({ iss: "http://evil/realms/x" }), cfg, keys)).toBeNull();
   });
