@@ -82,10 +82,68 @@ helm install wiki deploy/helm/simple-wiki \
 - 첨부파일: PVC(`persistence`). 기본 `ReadWriteOnce` + `replicaCount: 1`.
   스케일아웃(replicas>1 / HPA) 시 `persistence.accessMode=ReadWriteMany` 볼륨이 필요합니다(디스크 저장 한계).
 - MCP: `mcp.enabled=true`(기본). 클러스터 내부에서 앱 서비스로 연결되며, 원격 노출은
-  `mcp.ingress.enabled=true` + `mcp.ingress.host` 로 설정. 각 LLM이 자기 PAT를 헤더로 붙여 인증합니다.
-  공개 노출 시 `mcp.allowedHosts` 로 DNS 리바인딩 보호 권장.
+  `mcp.ingress.enabled=true` + `mcp.ingress.host` 로 설정. 각 LLM이 자기 PAT를 헤더로 붙여 인증합니다
+  (브라우저 로그인은 아래 "MCP Keycloak 로그인"). 공개 노출 시 `mcp.allowedHosts` 로 DNS 리바인딩 보호 권장.
 
 주요 values는 `deploy/helm/simple-wiki/values.yaml` 참고.
+
+## MCP Keycloak 로그인 (사내 Keycloak, 권장)
+
+사용자가 PAT를 복사하지 않고 Claude Code에서 사내 Keycloak으로 로그인해 MCP를 쓰게 합니다. 기본은 꺼져 있고,
+아래 세 가지를 모두 해야 켜집니다: ① Keycloak client 생성 ② 위키 앱 `config.oauth.*` ③ MCP `mcp.oauth.*`.
+
+### ① 사내 Keycloak client 체크리스트
+
+realm에 client `simple-wiki-mcp`를 만듭니다(로컬 dev는 `keycloak/realm-export.json`에 같은 값이 들어 있음).
+
+- **타입**: public client(secret 없음), PKCE `S256` 강제(Advanced → Proof Key for Code Exchange Code Challenge Method).
+- **Flow**: standard flow만 on. implicit / direct access grants / service accounts는 **off**.
+- **Valid redirect URIs**: `http://localhost:29187/callback`, `http://127.0.0.1:29187/callback` (콜백 포트 29187 고정).
+- **Audience**: **이 client에만** Audience mapper 추가 — Included Custom Audience `simple-wiki-api`, Add to access token **on**,
+  Add to ID token off. optional client scope로 만들지 않고(authorize 요청에 scope를 덧붙이면 누구나 받게 됨),
+  웹 로그인 client `simple-wiki-app`에도 붙이지 않습니다.
+- **Client scopes**: `basic`(`sub` 클레임), `profile`, `email`을 default로 둡니다. `basic`이 빠지면 `sub`가 없어 위키가 거부합니다.
+  `offline_access`는 default·optional **모두 미할당**(refresh token이 사내 SSO 세션에 묶이고, 차단된 사용자가 오래 남지 않음).
+- **Advanced → 토큰 수명**: Access Token Lifespan **5분**, Client Session Max **8시간**(위키 웹 세션 `maxAge`와 동일),
+  Client Session Idle은 realm 기본.
+
+> **신뢰 전제**: 위키 API는 realm이 서명한 토큰의 `aud` / `azp` / `sub`를 믿습니다. 따라서 **사내 realm의 client와
+> protocol mapper는 realm 관리자만 만들 수 있어야** 합니다. 일반 사용자가 자기 client에 hardcoded claim mapper를 붙여
+> 이 값들을 위조할 수 있다면 이 방식은 성립하지 않습니다(그 경우 introspection 기반으로 재설계 필요).
+
+### ② 운영 env
+
+| 대상 | 변수 | helm values | 설명 |
+|---|---|---|---|
+| 위키 앱 | `WIKI_OAUTH_AUDIENCE` | `config.oauth.audience` | 토큰 `aud`에 있어야 하는 값 (`simple-wiki-api`) |
+| 위키 앱 | `WIKI_OAUTH_ALLOWED_AZP` | `config.oauth.allowedAzp` | 허용 client(`azp`) 쉼표구분 (`simple-wiki-mcp`). **비면 Keycloak 토큰 전부 401** |
+| 위키 앱 | `WIKI_OAUTH_ISSUER` | `config.oauth.issuer` | 선택. 기본 `AUTH_KEYCLOAK_ISSUER` |
+| 위키 앱 | `WIKI_OAUTH_CLIENT_LABELS` | `config.oauth.clientLabels` | 선택. 편집 기록 표시이름 `azp=이름,…` (기본 "Claude Code (MCP)") |
+| MCP | `MCP_PUBLIC_URL` | `mcp.oauth.publicUrl` (+ `mcp.oauth.enabled=true`) | 외부에서 보이는 MCP 엔드포인트 전체 URL |
+| MCP | `MCP_OAUTH_ISSUER` | `mcp.oauth.issuer` | Keycloak realm issuer. 차트는 비우면 `config.keycloakIssuer` 사용(차트 외 배포에선 필수) |
+
+```bash
+helm upgrade --install wiki deploy/helm/simple-wiki ... \
+  --set config.oauth.audience=simple-wiki-api \
+  --set config.oauth.allowedAzp=simple-wiki-mcp \
+  --set mcp.ingress.enabled=true --set mcp.ingress.host=mcp.example.com \
+  --set mcp.oauth.enabled=true --set mcp.oauth.publicUrl=https://mcp.example.com/mcp
+```
+
+설치 후 `helm status`/`NOTES.txt`에 사용자용 설치 명령(`claude mcp add-json ...`)이 실제 값으로 출력됩니다.
+
+**확인 사항**
+- `MCP_PUBLIC_URL`의 경로는 `MCP_PATH`(기본 `/mcp`)와 같아야 합니다. 이 차트의 MCP ingress는 MCP 호스트를 `/`로 서빙하므로
+  `https://<mcp 호스트>/mcp`면 맞습니다. 경로 접두사를 붙이는 리버스 프록시 뒤에서는 `MCP_PUBLIC_URL`의 경로와 `MCP_PATH`가 같아야 합니다.
+- 위키 앱이 issuer(`.../protocol/openid-connect/certs`)에서 서명 키를 받아 검증하므로, 앱 파드에서 issuer에 닿고 사내 CA를
+  신뢰해야 합니다(`config.keycloakCA`가 웹 로그인과 같이 적용됨). `iss`는 `WIKI_OAUTH_ISSUER`(없으면 `AUTH_KEYCLOAK_ISSUER`)와 정확히 일치해야 합니다.
+- `WIKI_API_TOKEN` 폴백 토큰은 설정하지 마세요. 헤더 없는 요청이 폴백으로 처리돼 로그인이 시작되지 않습니다.
+- 거부 사유(iss/aud/azp/exp/서명)는 앱 로그에 `[api-auth] oauth 거부: ...`로 남습니다(토큰 본문은 기록하지 않음).
+
+**docker-compose.prod.yml에서는 동작하지 않습니다.** 번들 Keycloak의 issuer가 `http://keycloak:8080`(hosts 트릭)이라
+Claude Code가 토큰 엔드포인트를 거부합니다(https 또는 localhost만 허용). 그래서 compose에는 env를 주석 예시로만 두었습니다.
+OAuth 로그인은 사내 https Keycloak + Helm 구성에서 쓰고, 로컬 시험은 `docker-compose.yml`(Keycloak `localhost:8080`)로 합니다 —
+[`mcp-server/README.md`](../mcp-server/README.md#keycloak-로그인-원격-http-권장) 참고.
 
 ## DB 커넥션 사이징 (스케일링)
 

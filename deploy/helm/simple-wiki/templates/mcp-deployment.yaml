@@ -49,6 +49,12 @@ spec:
             - name: MCP_ALLOWED_HOSTS
               value: {{ .Values.mcp.allowedHosts | quote }}
             {{- end }}
+            {{- if .Values.mcp.oauth.enabled }}
+            - name: MCP_PUBLIC_URL
+              value: {{ required "mcp.oauth.publicUrl is required when mcp.oauth.enabled=true" .Values.mcp.oauth.publicUrl | quote }}
+            - name: MCP_OAUTH_ISSUER
+              value: {{ include "simple-wiki.mcpOAuthIssuer" . | quote }}
+            {{- end }}
           readinessProbe:
             httpGet:
               path: /health

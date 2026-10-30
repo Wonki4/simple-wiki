@@ -51,6 +51,39 @@
           }
         }
       ]
+    },
+    {
+      "clientId": "simple-wiki-mcp",
+      "name": "simple-wiki MCP (Claude Code)",
+      "description": "원격 MCP용 public client. access token에 aud=simple-wiki-api 포함, offline_access 미할당",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": ["http://localhost:29187/callback", "http://127.0.0.1:29187/callback"],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "access.token.lifespan": "300",
+        "client.session.max.lifespan": "28800"
+      },
+      "defaultClientScopes": ["basic", "profile", "email", "web-origins", "acr"],
+      "optionalClientScopes": [],
+      "protocolMappers": [
+        {
+          "name": "simple-wiki-api-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.custom.audience": "simple-wiki-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        }
+      ]
     }
   ],
   "users": [

@@ -54,6 +54,14 @@ config:
   # 역할 클레임을 못 내려주는 IdP 연계 환경에서 사용. 예: "/wiki-admins"
   adminGroup: ""
   attachmentsDir: "/data/attachments"
+  # MCP Keycloak OAuth 로그인(Claude Code) — 위키 API가 Keycloak access token을 받아 주는 설정.
+  # allowedAzp가 비어 있으면 JWT 경로 전체가 꺼진다(fail closed). 켜려면 audience·allowedAzp 둘 다 필요.
+  # Keycloak client 설정은 deploy/README.md 체크리스트 참고.
+  oauth:
+    audience: ""            # 토큰 aud에 있어야 하는 값. 예: "simple-wiki-api"
+    allowedAzp: ""          # 허용 client(azp) 쉼표구분. 예: "simple-wiki-mcp"
+    issuer: ""              # 선택. 비우면 config.keycloakIssuer
+    clientLabels: ""        # 선택. 편집 기록 표시이름 "azp=이름,…". 비우면 "Claude Code (MCP)"
 
 # 비밀값. 운영은 existingSecret 권장(외부 시크릿 관리와 연동).
 secrets:
@@ -139,6 +147,13 @@ mcp:
     targetCPUUtilizationPercentage: 75
   wikiBaseUrl: ""           # 비우면 클러스터 내부 앱 서비스로 자동 연결
   allowedHosts: ""          # DNS 리바인딩 보호(쉼표구분 Host). 공개 노출 시 권장.
+  # Keycloak OAuth 로그인 안내(보호 리소스 메타데이터·401 WWW-Authenticate). 기본 꺼짐.
+  # 켜면 위 config.oauth(audience·allowedAzp)도 함께 설정해야 위키 API가 토큰을 받는다.
+  oauth:
+    enabled: false
+    publicUrl: ""           # 외부에서 보이는 MCP 엔드포인트 전체 URL. 예: "https://mcp.example.com/mcp"
+                            # 경로는 MCP_PATH(기본 /mcp)와 같아야 한다(아래 ingress는 호스트를 /로 서빙).
+    issuer: ""              # Keycloak realm issuer. 비우면 config.keycloakIssuer
   resources:
     requests:
       cpu: 50m
