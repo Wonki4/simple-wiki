@@ -20,6 +20,16 @@ describe("MCP OAuth 안내", () => {
     expect(loadMcpOAuthConfig({ MCP_OAUTH_ISSUER: "https://sso.corp/realms/w" }, "/mcp")).toBeNull();
   });
 
+  it("MCP_PUBLIC_URL이 http(s) URL이 아니면 기동 시 예외", () => {
+    const issuer = "https://sso.corp/realms/w";
+    expect(() => loadMcpOAuthConfig({ MCP_PUBLIC_URL: "wiki-mcp.corp/mcp", MCP_OAUTH_ISSUER: issuer }, "/mcp")).toThrow(
+      /MCP_PUBLIC_URL/,
+    );
+    expect(() => loadMcpOAuthConfig({ MCP_PUBLIC_URL: "ftp://x/mcp", MCP_OAUTH_ISSUER: issuer }, "/mcp")).toThrow(
+      /MCP_PUBLIC_URL/,
+    );
+  });
+
   it("PRM 본문", () => {
     expect(protectedResourceMetadata(cfg)).toEqual({
       resource: "https://wiki-mcp.corp/mcp",
