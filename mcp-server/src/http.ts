@@ -2,6 +2,14 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { createWikiMcpServer } from "./tools.js";
+import {
+  isJwtLike,
+  jwtExpired,
+  loadMcpOAuthConfig,
+  prmPaths,
+  protectedResourceMetadata,
+  wwwAuthenticate,
+} from "./oauth.js";
 
 // 원격(다중 사용자) 모드: 각 MCP 클라이언트가 Authorization 헤더로 자신의 PAT를 보낸다.
 // 서버는 그 토큰을 위키 API로 그대로 전달하므로, 접근 권한은 토큰 소유자를 따른다.
@@ -18,6 +26,9 @@ const FALLBACK_TOKEN = process.env.WIKI_API_TOKEN;
 const ALLOW_ORIGIN = process.env.MCP_ALLOW_ORIGIN;
 // DNS 리바인딩 보호: 허용 호스트를 지정하면 활성화된다.
 const ALLOWED_HOSTS = process.env.MCP_ALLOWED_HOSTS?.split(",").map((s) => s.trim()).filter(Boolean);
+// Keycloak OAuth 안내(선택): MCP_PUBLIC_URL·MCP_OAUTH_ISSUER가 모두 있을 때만 켜진다.
+// 서버는 JWT를 검증하지 않고 위키 API로 그대로 전달한다 — 여기선 클라이언트를 Keycloak으로 안내만 한다.
+const OAUTH = loadMcpOAuthConfig(process.env, MCP_PATH);
 
 // 요청 오리진이 허용될 때만 CORS 헤더를 붙인다. 와일드카드(*)는 운영자가 명시적으로 선택한 경우만.
 function applyCors(req: IncomingMessage, res: ServerResponse) {
@@ -37,8 +48,8 @@ function applyCors(req: IncomingMessage, res: ServerResponse) {
   res.setHeader("Access-Control-Expose-Headers", "Mcp-Session-Id");
 }
 
-function sendJson(res: ServerResponse, status: number, body: unknown) {
-  res.writeHead(status, { "Content-Type": "application/json" });
+function sendJson(res: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}) {
+  res.writeHead(status, { "Content-Type": "application/json", ...headers });
   res.end(JSON.stringify(body));
 }
 
@@ -95,6 +106,12 @@ const httpServer = createServer(async (req, res) => {
     return;
   }
 
+  // RFC 9728 보호 리소스 메타데이터: 클라이언트가 인가 서버(Keycloak)를 찾는 데 쓴다.
+  if (OAUTH && req.method === "GET" && prmPaths(OAUTH).includes(url.pathname)) {
+    sendJson(res, 200, protectedResourceMetadata(OAUTH));
+    return;
+  }
+
   if (url.pathname !== MCP_PATH) {
     sendJson(res, 404, { error: "not found" });
     return;
@@ -113,11 +130,27 @@ const httpServer = createServer(async (req, res) => {
 
   const token = bearerToken(req);
   if (!token) {
-    sendJson(res, 401, {
-      jsonrpc: "2.0",
-      error: { code: -32001, message: "Authorization: Bearer <PAT> 헤더가 필요합니다." },
-      id: null,
-    });
+    sendJson(
+      res,
+      401,
+      {
+        jsonrpc: "2.0",
+        error: { code: -32001, message: "Authorization: Bearer <PAT> 헤더가 필요합니다." },
+        id: null,
+      },
+      OAUTH ? { "WWW-Authenticate": wwwAuthenticate(OAUTH) } : {},
+    );
+    return;
+  }
+
+  // 만료된 JWT는 전송 계층에서 401로 끊어 클라이언트가 토큰을 갱신하게 한다(위키까지 가면 도구 오류로 묻힌다).
+  if (OAUTH && isJwtLike(token) && jwtExpired(token)) {
+    sendJson(
+      res,
+      401,
+      { jsonrpc: "2.0", error: { code: -32001, message: "토큰이 만료됐습니다." }, id: null },
+      { "WWW-Authenticate": wwwAuthenticate(OAUTH, "invalid_token") },
+    );
     return;
   }
 
@@ -169,9 +202,16 @@ httpServer.listen(PORT, HOST, () => {
     console.log("주의: 모든 인터페이스(0.0.0.0)에 바인딩됨. TLS/리버스 프록시 뒤에서 운영하세요.");
   }
   console.log(
-    FALLBACK_TOKEN
-      ? "인증: 요청 Authorization 헤더 우선, 없으면 WIKI_API_TOKEN 사용(단일 사용자용 — 공개 노출 시 비권장)"
-      : "인증: 각 요청의 Authorization: Bearer <PAT> 헤더 사용",
+    OAUTH
+      ? `인증: Keycloak OAuth(issuer=${OAUTH.issuer}) + PAT`
+      : FALLBACK_TOKEN
+        ? "인증: 요청 Authorization 헤더 우선, 없으면 WIKI_API_TOKEN 사용(단일 사용자용 — 공개 노출 시 비권장)"
+        : "인증: 각 요청의 Authorization: Bearer <PAT> 헤더 사용",
   );
+  if (OAUTH && FALLBACK_TOKEN) {
+    console.warn(
+      "주의: WIKI_API_TOKEN 폴백이 있으면 헤더 없는 요청이 폴백으로 처리돼 OAuth 로그인이 시작되지 않습니다.",
+    );
+  }
   if (ALLOWED_HOSTS?.length) console.log(`DNS 리바인딩 보호 활성: allowedHosts=${ALLOWED_HOSTS.join(", ")}`);
 });

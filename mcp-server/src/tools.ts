@@ -237,7 +237,7 @@ export function createWikiMcpServer(token: string, baseUrl: string, publicUrl = 
   }
 
   const server = new McpServer(
-    { name: "simple-wiki", version: "1.5.1" },
+    { name: "simple-wiki", version: "1.6.0" },
     { instructions: SERVER_INSTRUCTIONS },
   );
 
