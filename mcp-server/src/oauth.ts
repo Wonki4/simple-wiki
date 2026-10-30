@@ -14,11 +14,21 @@ export interface McpOAuthConfig {
 
 const stripTrailingSlash = (s: string) => s.trim().replace(/\/+$/, "");
 
-/** MCP_PUBLIC_URL·MCP_OAUTH_ISSUER 둘 다 있을 때만 OAuth 안내 모드를 켠다. */
+/** MCP_PUBLIC_URL·MCP_OAUTH_ISSUER 둘 다 있을 때만 OAuth 안내 모드를 켠다. 잘못된 MCP_PUBLIC_URL은 기동 시 예외. */
 export function loadMcpOAuthConfig(env: Record<string, string | undefined>, mcpPath: string): McpOAuthConfig | null {
   const publicUrl = stripTrailingSlash(env.MCP_PUBLIC_URL ?? "");
   const issuer = stripTrailingSlash(env.MCP_OAUTH_ISSUER ?? "");
   if (!publicUrl || !issuer) return null;
+  // 요청 처리 중에 터지면 프로세스 전체가 죽으므로 기동 시점에 걸러낸다.
+  let protocol: string | undefined;
+  try {
+    protocol = new URL(publicUrl).protocol;
+  } catch {
+    // protocol 미설정 → 아래에서 함께 처리
+  }
+  if (protocol !== "http:" && protocol !== "https:") {
+    throw new Error(`MCP_PUBLIC_URL은 http(s):// 로 시작하는 전체 URL이어야 합니다: ${publicUrl}`);
+  }
   return { publicUrl, issuer, mcpPath };
 }
 
