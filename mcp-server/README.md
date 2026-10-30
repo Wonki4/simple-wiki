@@ -110,9 +110,78 @@ LLM이 도구를 올바른 순서로 조합해 쓰도록 유도됩니다. 별도
 쪽 시스템 프롬프트에 "사내 지식은 simple-wiki MCP에서 찾아라, 스페이스 키는 notice/eng/…"를
 덧붙이면 더 적극적으로 활용합니다.
 
-## 토큰(PAT) 발급
+## Keycloak 로그인 (원격 HTTP, 권장)
 
-위키에 로그인 → 헤더의 **토큰** → `/settings/tokens` 에서 개인 액세스 토큰 발급 (`swk_...`).
+토큰을 복사하지 않고 **명령 한 줄**로 등록합니다. 첫 연결 때 브라우저로 사내 Keycloak에 로그인하고
+(SSO 세션이 살아 있으면 클릭 없이 돌아옴), 이후 토큰 저장·갱신은 Claude Code가 합니다. 권한은
+로그인한 사용자의 권한 그대로이고(PAT처럼 읽기 전용이나 특정 스페이스로 좁힐 수 없음), 편집 기록에는
+"Claude Code (MCP)"로 표시됩니다.
+
+**설치 (사용자)**
+
+```bash
+claude mcp add-json simple-wiki '{
+  "type": "http",
+  "url": "https://<mcp 호스트>/mcp",
+  "oauth": {
+    "clientId": "simple-wiki-mcp",
+    "callbackPort": 29187,
+    "scopes": "openid",
+    "authServerMetadataUrl": "https://<keycloak>/realms/<realm>/.well-known/openid-configuration"
+  }
+}'
+```
+
+등록 후 Claude Code에서 `/mcp` → `simple-wiki` → 인증을 고르면 브라우저가 열립니다. 실제 값(호스트·realm)은
+운영자가 채운 명령을 받으세요(helm 설치 시 `NOTES.txt`에 출력됨).
+
+- `callbackPort`: Keycloak client `simple-wiki-mcp`에 등록된 redirect URI(`http://localhost:29187/callback`)의 포트.
+  다른 값을 쓰면 로그인이 거부됩니다.
+- `scopes: "openid"`: Claude Code가 `offline_access`를 자동으로 붙이지 않도록 고정. client에 `offline_access`를
+  할당하지 않으므로 refresh token은 사내 SSO 세션에 묶입니다.
+- `authServerMetadataUrl`: issuer에 경로(`/realms/<realm>`)가 있으면 Keycloak이 표준 탐색 위치를 제공하지 않을 수
+  있어 명시합니다. https 전용이므로 로컬 http Keycloak에서는 생략하고 자동 탐색에 맡깁니다.
+- Claude Code 버전: `oauth` 필드(`clientId`·`callbackPort`·`scopes`·`authServerMetadataUrl`)를 지원하는 최신
+  버전이 필요합니다. 보통 `http://localhost:<포트>/callback`을 보내지만 v2.1.229는 `http://127.0.0.1:<포트>/callback`을
+  보냈으므로 client에는 두 형식을 모두 등록해 둡니다.
+
+**세션 수명**: access token은 5분이고 갱신은 자동입니다. 8시간(Client Session Max)이 지나거나 사용자가
+비활성화·세션이 종료되면 갱신이 실패해, `/mcp`에서 재인증(브라우저 SSO 쿠키가 살아 있으면 클릭 한 번)해야 합니다.
+
+**서버 설정 (운영자)**
+
+- MCP 서버: `MCP_PUBLIC_URL` + `MCP_OAUTH_ISSUER` 둘 다 설정해야 켜집니다(helm: `mcp.oauth.*`).
+  `MCP_PUBLIC_URL`의 경로는 `MCP_PATH`(기본 `/mcp`)와 같아야 합니다 — 경로 접두사를 붙이는 리버스 프록시 뒤에서는
+  `MCP_PUBLIC_URL`의 경로와 `MCP_PATH`를 맞추세요.
+- 위키 앱: `WIKI_OAUTH_AUDIENCE` + `WIKI_OAUTH_ALLOWED_AZP`(helm: `config.oauth.*`). `WIKI_OAUTH_ALLOWED_AZP`가
+  비어 있으면 Keycloak 토큰은 전부 401입니다(fail closed).
+- Keycloak client 생성은 [`deploy/README.md`](../deploy/README.md)의 체크리스트를 따릅니다.
+- `WIKI_API_TOKEN` 폴백을 함께 켜면 헤더 없는 요청이 폴백으로 처리돼 로그인이 시작되지 않습니다(시작 시 경고).
+  OAuth를 쓰는 배포에서는 폴백 토큰을 두지 마세요.
+
+**로컬 개발로 시험**
+
+```bash
+docker compose up -d                       # dev Keycloak (realm 자동 임포트, client simple-wiki-mcp 포함)
+# 위키 앱 .env: WIKI_OAUTH_AUDIENCE=simple-wiki-api, WIKI_OAUTH_ALLOWED_AZP=simple-wiki-mcp
+MCP_PUBLIC_URL=http://localhost:3333/mcp \
+MCP_OAUTH_ISSUER=http://localhost:8080/realms/simple-wiki \
+  npm run start:http
+claude mcp add-json simple-wiki '{"type":"http","url":"http://localhost:3333/mcp","oauth":{"clientId":"simple-wiki-mcp","callbackPort":29187,"scopes":"openid"}}'
+```
+
+로그인은 시드 계정(`alice` / `alice1234` 등)으로 합니다. 이미 떠 있는 dev Keycloak은 realm을 재임포트하지 않으므로
+client가 없습니다. 둘 중 하나로 반영하세요:
+
+- 관리 콘솔(http://localhost:8080, admin/admin)에서 `keycloak/realm-export.json`의 `simple-wiki-mcp` 값 그대로 client를 추가
+  (기존 사용자 ID가 유지됨).
+- `docker compose up -d --force-recreate keycloak`으로 컨테이너를 새로 띄워 재임포트. 시드 사용자의 `sub`가 새로
+  발급되므로 위키 DB의 기존 계정과 연결이 끊깁니다(필요하면 `docker compose down -v`로 DB까지 초기화).
+
+## 토큰(PAT) 발급 (브라우저 없는 환경용)
+
+stdio, CI/봇처럼 브라우저 로그인이 불가능한 곳에서 씁니다. 위키에 로그인 → 헤더의 **토큰** →
+`/settings/tokens` 에서 개인 액세스 토큰 발급 (`swk_...`).
 검색용 LLM에는 **읽기 전용**, 특정 팀 위키를 편집하는 LLM에는 **읽기·쓰기**와 해당 스페이스를 선택할 수 있습니다. 전체 검색과 첨부 조회에도 같은 범위가 적용됩니다. 지정한 스페이스를 삭제하면 그 스페이스 전용 토큰도 폐기됩니다.
 
 ## 환경 변수
@@ -127,6 +196,8 @@ LLM이 도구를 올바른 순서로 조합해 쓰도록 유도됩니다. 별도
 | `MCP_PATH` | `/mcp` | (http) 엔드포인트 경로 |
 | `MCP_ALLOW_ORIGIN` | (없음) | (http) CORS 허용 오리진. 미설정 시 CORS 헤더 없음. 브라우저 클라이언트용으로만 특정 오리진 지정 |
 | `MCP_ALLOWED_HOSTS` | (없음) | (http) 쉼표구분 허용 Host. 지정 시 DNS 리바인딩 보호 활성화 |
+| `MCP_PUBLIC_URL` | (없음) | (http) 외부에서 보이는 MCP 엔드포인트 전체 URL(예: `https://mcp.내회사.com/mcp`). `MCP_OAUTH_ISSUER`와 함께 있어야 Keycloak 로그인 안내가 켜짐. http(s) URL이 아니면 기동 거부 |
+| `MCP_OAUTH_ISSUER` | (없음) | (http) Keycloak realm issuer(예: `https://sso.내회사.com/realms/<realm>`) |
 
 ## 빌드 / 실행
 
@@ -195,7 +266,8 @@ HOST=0.0.0.0 PORT=3333 WIKI_BASE_URL=https://wiki.내회사.com npm run start:ht
 #   MCP_ALLOWED_HOSTS=mcp.내회사.com HOST=0.0.0.0 ... npm run start:http
 ```
 
-각 사용자는 **자신의 토큰**을 헤더로 붙여 접속합니다(1인 1토큰 → 각 토큰의 발급 범위 적용):
+사용자 접속은 위의 **Keycloak 로그인**을 권장합니다. 브라우저 없는 환경에서는 **자신의 PAT**를 헤더로 붙여
+접속합니다(1인 1토큰 → 각 토큰의 발급 범위 적용):
 
 ```bash
 claude mcp add --transport http simple-wiki \
@@ -204,7 +276,7 @@ claude mcp add --transport http simple-wiki \
 ```
 
 동작 방식: 서버는 세션 없는(stateless) 모드로, 요청마다 `Authorization: Bearer <PAT>`를 읽어
-그 토큰으로 위키 API를 호출합니다. 토큰 없는 요청은 401.
+그 토큰으로 위키 API를 호출합니다. 토큰 없는 요청은 401(OAuth 모드면 `WWW-Authenticate`로 로그인 안내).
 
 **운영 주의**
 - 반드시 **TLS/리버스 프록시(HTTPS)** 뒤에 두세요. 토큰이 평문으로 오갑니다.

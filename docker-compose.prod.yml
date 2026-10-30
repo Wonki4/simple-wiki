@@ -67,6 +67,10 @@ services:
       AUTH_KEYCLOAK_SECRET: ${AUTH_KEYCLOAK_SECRET:-dev-only-secret}
       AUTH_KEYCLOAK_ISSUER: ${AUTH_KEYCLOAK_ISSUER:-http://keycloak:8080/realms/simple-wiki}
       WIKI_ADMIN_GROUP: ${WIKI_ADMIN_GROUP:-}
+      # MCP Keycloak OAuth 로그인(예시, 기본 꺼짐). 이 스택의 issuer(http://keycloak:8080)는 Claude Code가
+      # 토큰 엔드포인트로 거부하므로 동작하지 않음 — 사내 https Keycloak(helm)에서 사용한다.
+      # WIKI_OAUTH_AUDIENCE: simple-wiki-api
+      # WIKI_OAUTH_ALLOWED_AZP: simple-wiki-mcp
       ATTACHMENTS_DIR: /data/attachments
       # 첨부 저장 드라이버 — s3면 아래 S3_* 를 채운다 (volumes의 attachments는 local일 때만 쓰임)
       STORAGE_DRIVER: ${STORAGE_DRIVER:-local}
@@ -100,6 +104,9 @@ services:
       HOST: 0.0.0.0
       PORT: "3333"
       MCP_ALLOWED_HOSTS: ${MCP_ALLOWED_HOSTS:-}
+      # Keycloak OAuth 로그인(예시, 기본 꺼짐) — 위 app 쪽 주석과 같은 이유로 이 스택에선 동작하지 않음.
+      # MCP_PUBLIC_URL: https://mcp.example.com/mcp
+      # MCP_OAUTH_ISSUER: https://auth.example.com/realms/simple-wiki
     ports:
       - "${MCP_PORT:-3333}:3333"
     depends_on:

@@ -60,6 +60,11 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end -}}
 {{- end -}}
 
+{{/* MCP가 보호 리소스 메타데이터로 알리는 Keycloak issuer (비우면 웹 로그인과 같은 realm) */}}
+{{- define "simple-wiki.mcpOAuthIssuer" -}}
+{{- default .Values.config.keycloakIssuer .Values.mcp.oauth.issuer -}}
+{{- end -}}
+
 {{/* 앱 컨테이너 환경변수(deployment와 migrate Job이 공유) */}}
 {{- define "simple-wiki.appEnv" -}}
 - name: HOSTNAME
@@ -81,6 +86,20 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- if .Values.config.adminGroup }}
 - name: WIKI_ADMIN_GROUP
   value: {{ .Values.config.adminGroup | quote }}
+{{- end }}
+{{- if .Values.config.oauth.allowedAzp }}
+- name: WIKI_OAUTH_AUDIENCE
+  value: {{ required "config.oauth.audience is required when config.oauth.allowedAzp is set" .Values.config.oauth.audience | quote }}
+- name: WIKI_OAUTH_ALLOWED_AZP
+  value: {{ .Values.config.oauth.allowedAzp | quote }}
+{{- if .Values.config.oauth.issuer }}
+- name: WIKI_OAUTH_ISSUER
+  value: {{ .Values.config.oauth.issuer | quote }}
+{{- end }}
+{{- if .Values.config.oauth.clientLabels }}
+- name: WIKI_OAUTH_CLIENT_LABELS
+  value: {{ .Values.config.oauth.clientLabels | quote }}
+{{- end }}
 {{- end }}
 - name: ATTACHMENTS_DIR
   value: {{ .Values.config.attachmentsDir | quote }}

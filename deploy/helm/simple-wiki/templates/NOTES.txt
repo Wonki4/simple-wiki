@@ -15,7 +15,27 @@ simple-wiki 배포 완료: {{ include "simple-wiki.fullname" . }} (namespace: {{
 {{- else }}
   클러스터 내부 서비스 svc/{{ include "simple-wiki.mcpName" . }}:{{ .Values.mcp.service.port }} 의 /mcp
 {{- end }}
-  Claude Code 예: claude mcp add --transport http simple-wiki https://<mcp-host>/mcp --header "Authorization: Bearer swk_..."
+  Claude Code 예(PAT, 브라우저 없는 환경용): claude mcp add --transport http simple-wiki https://<mcp-host>/mcp --header "Authorization: Bearer swk_..."
+{{- if .Values.mcp.oauth.enabled }}
+{{- $clientId := default "simple-wiki-mcp" (splitList "," .Values.config.oauth.allowedAzp | first | trim) }}
+
+Keycloak 로그인(권장) — 사용자 설치 명령:
+  claude mcp add-json simple-wiki '{
+    "type": "http",
+    "url": "{{ .Values.mcp.oauth.publicUrl }}",
+    "oauth": {
+      "clientId": "{{ $clientId }}",
+      "callbackPort": 29187,
+      "scopes": "openid",
+      "authServerMetadataUrl": "{{ trimSuffix "/" (include "simple-wiki.mcpOAuthIssuer" .) }}/.well-known/openid-configuration"
+    }
+  }'
+  Keycloak client {{ $clientId }} 의 redirectUris 에 http://localhost:29187/callback, http://127.0.0.1:29187/callback 등록 필요
+  (client 설정 체크리스트: deploy/README.md)
+{{- if not .Values.config.oauth.allowedAzp }}
+  주의: config.oauth.allowedAzp 가 비어 있어 위키 API가 Keycloak 토큰을 거부합니다(로그인은 되지만 도구 호출이 401).
+{{- end }}
+{{- end }}
 {{- end }}
 
 배포 전 체크리스트:
