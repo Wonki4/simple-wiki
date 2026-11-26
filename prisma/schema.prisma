@@ -27,6 +27,7 @@ model User {
   createdAt DateTime @default(now())
   apiTokens ApiToken[]
   likes     Like[]
+  spaceFavorites SpaceFavorite[]
   comments  Comment[]
   groupMemberships WikiGroupMember[]
 
@@ -131,6 +132,17 @@ model Space {
   attachments Attachment[]
   apiTokens   ApiToken[]
   wikiTopics  WikiTopic[]
+  favorites   SpaceFavorite[]
+}
+
+model SpaceFavorite {
+  userId  String
+  user    User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  spaceId String
+  space   Space  @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+
+  @@id([userId, spaceId])
+  @@index([spaceId])
 }
 
 model SpacePermission {
