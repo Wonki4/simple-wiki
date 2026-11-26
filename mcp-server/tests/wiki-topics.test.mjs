@@ -127,6 +127,20 @@ test("주제 검색·상세·원문 버전 조회가 올바른 읽기 경로를 
   assert.ok(requests.every(req => req.method === "GET"));
 });
 
+test("주제 본문 저장은 주제 및 본문 버전과 문단별 근거를 전달한다", async t => {
+  const { client, requests } = await connect(t, () => Response.json({ version: 3, articleVersion: 1 }));
+  const key = topics[0].key;
+  const body = { expectedVersion: 3, expectedArticleVersion: 0,
+    sections: [{ heading: null, paragraphs: [{ text: "배포 오류율을 확인한다.", refs: ["오류율"] }] }],
+  };
+  const result = await client.callTool({ name: "save_wiki_topic_article", arguments: { space, key, ...body } });
+  assert.equal(result.isError, false);
+  assert.deepEqual(JSON.parse(result.content[0].text), { version: 3, articleVersion: 1 });
+  assert.equal(requests[0].url.pathname, "/api/spaces/eng/llm-wiki/" + encodeURIComponent(key) + "/article");
+  assert.equal(requests[0].method, "PUT");
+  assert.deepEqual(requests[0].body, body);
+});
+
 test("같은 주소가 다른 문서에 재사용되면 원래의 pageId로 후속 요청해 충돌을 전달한다", async t => {
   const { client, requests } = await connect(t, req => {
     if (req.url.pathname === pagesPath) return Response.json(page);
