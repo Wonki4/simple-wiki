@@ -238,9 +238,18 @@ model WikiTopic {
   updatedAt DateTime         @updatedAt
   items     WikiTopicItem[]
   updates   WikiTopicUpdate[]
+  article   WikiTopicArticle?
 
   @@unique([spaceId, key])
   @@index([spaceId, updatedAt, key])
+}
+
+model WikiTopicArticle {
+  topicId      String    @id
+  topic        WikiTopic @relation(fields: [topicId], references: [id], onDelete: Cascade)
+  topicVersion Int
+  version      Int
+  sections     Json
 }
 
 model WikiTopicItem {

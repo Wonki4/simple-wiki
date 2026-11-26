@@ -16,9 +16,10 @@ export const SERVER_INSTRUCTIONS = `이 서버는 사내 마크다운 위키(sim
 4. 새 문서는 create_page, 같은 제목이 있으면 409 → update_page로 전환합니다.
 
 LLM Wiki
-- 기존 원문을 수정할 때는 list_wiki_topics(space, sourceSlug)로 이 원문을 인용한 주제를 찾습니다. 새로 관련된 주제는 query로 검색합니다. 기존 주제는 get_wiki_topic으로 읽어 version과 항목 key를 확인합니다.
+- 기존 원문을 수정할 때는 list_wiki_topics(space, sourceSlug)로 이 원문을 인용한 주제를 찾습니다. 새로 관련된 주제는 query로 검색합니다. 기존 주제는 get_wiki_topic으로 본문과 version, 항목 key를 읽고 바꿀 문단을 정합니다.
 - create_page, update_page, append_to_page, replace_in_page, revert_page에 wikiTopics를 함께 보내면 저장된 원문 버전으로 해당 주제의 변경 항목만 반영됩니다. 오탈자 수정처럼 지식 변화가 없으면 빈 배열을 보냅니다.
 - 각 항목에는 저장될 원문에서 그대로 인용한 evidence를 붙입니다. 확정된 기준은 current, 적용 사례는 example, 제안·미결 사항은 discussion입니다. 같은 기준의 변경·확정은 기존 항목 key를 재사용합니다. 새 주제는 expectedVersion을 0으로 지정합니다.
+- 주제가 바뀌면 같은 작업에서 get_wiki_topic으로 새 항목과 근거 버전을 읽고 save_wiki_topic_article로 독자가 읽을 본문을 편집합니다. 첫 문단에 핵심 판단을 쓰고, 관련 근거를 묶어 절차·사례·예외를 설명합니다. 각 문단의 refs에는 그 설명을 뒷받침하는 항목 key들을 넣습니다. 원문 세부사항은 get_page로 인용된 버전을 확인합니다.
 - llmWiki.status가 pending이면 문서는 이미 저장됐습니다. 같은 작업에서 get_page(space, slug, version)로 응답의 source 원문을 확인하고 source의 pageId와 version을 그대로 save_page_wiki_topics에 넘깁니다. 409이면 최신 문서와 관련 주제를 읽어 병합합니다. pageId가 바뀌면 같은 주소에 새로 생긴 문서이므로 새 문서에서 근거를 다시 확인합니다.
 
 스페이스 변경 이력
@@ -337,10 +338,34 @@ export function createWikiMcpServer(token: string, baseUrl: string, publicUrl = 
     "get_wiki_topic",
     {
       title: "LLM Wiki 주제와 근거 읽기",
-      description: "주제의 현재 version, 항목과 근거 문장, 원문 slug·version을 읽습니다. 근거 원문은 get_page로 읽을 수 있습니다.",
+      description: "주제의 version, 근거 항목, 읽기 본문(article)과 articleVersion을 반환합니다. 원문은 get_page로 읽고 본문은 save_wiki_topic_article로 편집합니다.",
       inputSchema: { space: z.string().min(1), key: wikiKey },
     },
     async ({ space, key }) => toResult(await api(`/api/spaces/${encodeURIComponent(space)}/llm-wiki/${encodeURIComponent(key)}`)),
+  );
+
+  server.registerTool(
+    "save_wiki_topic_article",
+    {
+      title: "LLM Wiki 주제 본문 편집",
+      description: "기존 주제 주소에 보여줄 글을 저장합니다. get_wiki_topic에서 읽은 두 버전과 모든 현재 항목을 뒷받침하는 문단별 refs를 보냅니다. 첫 절 heading은 null입니다. 409이면 최신 주제를 읽고 다시 편집하세요.",
+      inputSchema: {
+        space: z.string().min(1), key: wikiKey,
+        expectedVersion: z.number().int().min(1).max(2147483647).describe("get_wiki_topic의 version"),
+        expectedArticleVersion: z.number().int().min(0).max(2147483646).describe("get_wiki_topic의 articleVersion"),
+        sections: z.array(z.object({
+          heading: z.string().trim().min(1).max(160).nullable(),
+          paragraphs: z.array(z.object({
+            text: z.string().trim().min(1).max(4000).describe("출처 번호나 마크다운 표시가 없는 일반 문장"),
+            refs: z.array(wikiKey).min(1).max(32).describe("이 문단의 근거가 되는 항목 key들"),
+          })).min(1).max(32),
+        })).min(1).max(24),
+      },
+    },
+    async ({ space, key, expectedVersion, expectedArticleVersion, sections }) =>
+      toResult(await api(`/api/spaces/${encodeURIComponent(space)}/llm-wiki/${encodeURIComponent(key)}/article`, {
+        method: "PUT", body: JSON.stringify({ expectedVersion, expectedArticleVersion, sections }),
+      })),
   );
 
   server.registerTool(

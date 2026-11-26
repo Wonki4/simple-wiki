@@ -57,6 +57,15 @@ test("회의 제안이 기준으로 확정되면 해당 주제만 바뀌고 근�
     await page.getByRole("link", { name: rollout.title }).click();
     await expect(page.getByRole("heading", { name: "논의 중" })).toBeVisible();
     await expect(page.getByText(rollout.changes[0].text, { exact: true })).toBeVisible();
+    const articleUrl = `${topicUrl}/article`;
+    const firstDraft = {
+      expectedVersion: 1, expectedArticleVersion: 0,
+      sections: [{ heading: null, paragraphs: [{ text: "아직 롤백 기준을 논의하고 있다.", refs: ["limit", "night"] }] }],
+    };
+    expect((await request.put(articleUrl, { headers: read, data: firstDraft })).status()).toBe(403);
+    expect((await request.put(articleUrl, { headers: write, data: firstDraft })).ok()).toBe(true);
+    await page.reload();
+    await expect(page.getByText(firstDraft.sections[0].paragraphs[0].text)).toBeVisible();
     const contactsUrl = `${api}/llm-wiki/${encodeURIComponent(contacts.key)}`;
     const untouched = await (await request.get(contactsUrl, { headers: read })).json();
     const update = await request.put(source, { headers: write, data: { title, content: decision, expectedVersion: 1 } });
@@ -85,9 +94,27 @@ test("회의 제안이 기준으로 확정되면 해당 주제만 바뀌고 근�
 
     expect((await request.put(source, { headers: write, data: { title, content: "별도 안건을 기록했다.", expectedVersion: 2 } })).ok()).toBe(true);
     await page.reload();
+    await expect(page.getByText(firstDraft.sections[0].paragraphs[0].text)).toHaveCount(0);
     await expect(page.getByRole("heading", { name: "현재 기준" })).toBeVisible();
     await expect(page.getByText(rollout.changes[0].text, { exact: true })).toHaveCount(0);
-    await page.getByRole("region", { name: "현재 기준" }).getByText("근거 문장", { exact: true }).click();
+    const lead = "배포 후 오류율이 2%를 넘으면 롤백한다. 야간에는 당직자에게 연락한다.";
+    const article = {
+      expectedVersion: 2, expectedArticleVersion: 1,
+      sections: [
+        { heading: null, paragraphs: [{ text: lead, refs: ["limit", "night"] }] },
+        { heading: "야간에 누구에게 연락하나?", paragraphs: [{ text: "당직자가 첫 연락 대상이다.", refs: ["night"] }] },
+      ],
+    };
+    expect((await request.put(articleUrl, { headers: write, data: article })).ok()).toBe(true);
+    await page.goto(home);
+    await page.getByRole("link", { name: "LLM Wiki", exact: true }).click();
+    await page.getByRole("link", { name: rollout.title }).click();
+    await expect(page.getByText(lead, { exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "야간에 누구에게 연락하나?" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "현재 기준" })).toHaveCount(0);
+    await expect(page.getByText(decision, { exact: true })).toBeHidden();
+    await page.getByRole("link", { name: "근거 1 보기" }).click();
+    await expect(page).toHaveURL(/#source-limit$/);
     await expect(page.getByText(decision, { exact: true })).toBeVisible();
     const citation = page.getByRole("link", { name: `${title} v2` });
     const v1Permalink = `${home}/${encodeURIComponent(slug)}/history/1?pageId=${encodeURIComponent(pageId)}`;
@@ -142,6 +169,17 @@ test("회의 제안이 기준으로 확정되면 해당 주제만 바뀌고 근�
     expect(await related.json()).toMatchObject({ topics: [{ key: rollout.key, itemCount: 3, version: 5 }] });
     const stale = { ...accepted, expectedVersion: 5, changes: [{ ...accepted.changes[0], key: "on-call" }] };
     expect((await apply(source, replacementId, stale)).status()).toBe(409);
+    const jointText = "배포와 야간 연락을 함께 확인한다.";
+    const joint = { expectedVersion: 5, expectedArticleVersion: 2,
+      sections: [{ heading: null, paragraphs: [{ text: jointText, refs: ["limit", "monitor", "on-call"] }] }] };
+    expect((await request.put(articleUrl, { headers: write, data: joint })).ok()).toBe(true);
+    await page.goto(`${home}/-/llm-wiki/${encodeURIComponent(rollout.key)}`);
+    await expect(page.getByText(jointText, { exact: true })).toBeVisible();
+    expect((await request.delete(otherSource, { headers: write })).ok()).toBe(true);
+    await page.reload();
+    await expect(page.getByText(jointText, { exact: true })).toHaveCount(0);
+    await expect(page.getByText("야간 연락처는 당직자다.", { exact: true })).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "현재 기준" })).toBeVisible();
   } finally {
     await db.space.delete({ where: { id: space.id } });
     await db.user.deleteMany({ where: { id: editorId } });

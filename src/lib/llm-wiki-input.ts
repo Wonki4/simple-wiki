@@ -47,9 +47,9 @@ function requireKey(value: unknown) {
   return key;
 }
 
-function versionNumber(value: unknown, min: number, max: number) {
+function versionNumber(value: unknown, min: number, max: number, message = "문서 버전과 주제 버전을 확인하세요. 새 주제의 expectedVersion은 0입니다.") {
   if (typeof value !== "number" || !Number.isInteger(value) || value < min || value > max) {
-    throw new JsonInputError("문서 버전과 주제 버전을 확인하세요. 새 주제의 expectedVersion은 0입니다.");
+    throw new JsonInputError(message);
   }
   return value;
 }
@@ -104,4 +104,59 @@ export function wikiListOptions(params: URLSearchParams) {
     throw new JsonInputError("offset은 0 이상, limit은 1~100 사이의 정수여야 합니다.");
   }
   return { q, ...(sourceSlug && { sourceSlug }), offset: Number(offset), limit: Number(limit) };
+}
+
+export type WikiArticleSection = {
+  heading: string | null;
+  paragraphs: { text: string; refs: string[] }[];
+};
+
+export interface WikiArticleWriteInput {
+  expectedVersion: number;
+  expectedArticleVersion: number;
+  sections: WikiArticleSection[];
+}
+
+function boundedList(value: unknown, max: number, label: string): unknown[] {
+  if (!Array.isArray(value) || value.length < 1 || value.length > max) {
+    throw new JsonInputError(`${label}은 1~${max}개여야 합니다.`);
+  }
+  return value;
+}
+
+export function parseWikiArticleSections(value: unknown): WikiArticleSection[] {
+  return boundedList(value, 24, "본문 구역").map((section, index) => {
+    const { heading, paragraphs } = record(section);
+    if (index === 0 && heading !== null) throw new JsonInputError("첫 구역은 제목 없는 도입부여야 합니다.");
+    return {
+      heading: index === 0 ? null : requiredText(heading, "소제목", 160).trim(),
+      paragraphs: boundedList(paragraphs, 32, "구역의 문단").map(paragraph => {
+        const { text, refs } = record(paragraph);
+        const keys = boundedList(refs, 32, "문단의 근거 항목").map(requireKey);
+        if (new Set(keys).size !== keys.length) throw new JsonInputError("문단의 근거 항목이 중복되었습니다.");
+        return { text: requiredText(text, "본문 문단", 4000).trim(), refs: keys };
+      }),
+    };
+  });
+}
+
+export async function readWikiArticleInput(request: Request): Promise<WikiArticleWriteInput> {
+  const body = record(await readBoundedJson(request, 512 * 1024, "주제 본문은 512KiB까지 보낼 수 있습니다."));
+  return {
+    expectedVersion: versionNumber(body.expectedVersion, 1, 2147483647, "조회한 주제의 version이 필요합니다."),
+    expectedArticleVersion: versionNumber(body.expectedArticleVersion, 0, 2147483646, "조회한 주제의 articleVersion이 필요합니다. 첫 본문은 0입니다."),
+    sections: parseWikiArticleSections(body.sections),
+  };
+}
+
+export function coversWikiArticleItems(sections: WikiArticleSection[], visibleKeys: string[]) {
+  const refs = new Set(sections.flatMap(section => section.paragraphs.flatMap(paragraph => paragraph.refs)));
+  return refs.size === visibleKeys.length && visibleKeys.every(key => refs.has(key));
+}
+
+export function visibleWikiArticle(topicVersion: number, visibleKeys: string[], article:
+  { topicVersion: number; sections: unknown } | null) {
+  if (!article || article.topicVersion !== topicVersion) return null;
+  const sections = parseWikiArticleSections(article.sections);
+  return coversWikiArticleItems(sections, visibleKeys) ? { sections } : null;
 }

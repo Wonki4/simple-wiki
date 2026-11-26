@@ -21,6 +21,7 @@ MCP 클라이언트에서 위키 문서를 읽고 쓸 수 있습니다.
 | `save_page_html` | 에이전트가 작성한 HTML을 문서에 저장하고 HTML Viewer 링크를 반환 | editor |
 | `list_wiki_topics` | 스페이스에서 관련 주제를 찾고 제목, 고정 키, 버전 조회 | viewer |
 | `get_wiki_topic` | 주제의 항목과 각 항목의 근거 문장, 원문 버전 조회 | viewer |
+| `save_wiki_topic_article` | 근거를 연결한 설명을 주제 상세 화면의 본문으로 저장 | editor |
 | `save_page_wiki_topics` | 저장한 문서 버전을 근거로 관련 주제의 항목 갱신 | editor |
 | `save_page_timeline` | 원문 버전의 회의·논의와 결정을 근거 문장과 함께 저장 | editor |
 | `list_timeline_sources` | 기간 내에 저장한 버전 중 변경 이력의 논의·결정을 아직 정리하지 않은 버전 조회 | viewer |
@@ -34,9 +35,10 @@ MCP 클라이언트에서 위키 문서를 읽고 쓸 수 있습니다.
 
 예를 들어 `배포와 롤백` 주제의 오류율 기준이 바뀌면, 회의록을 쓰는 에이전트가 기존 주제에서 그 기준을 찾아 갱신합니다.
 
-1. 기존 문서를 수정할 때는 `list_wiki_topics`의 `sourceSlug`로 이 문서를 인용 중인 주제를 확인합니다. 새로 관련된 주제는 `query`로 찾아보고, `get_wiki_topic(space, key)`에서 현재 버전과 항목 키를 읽습니다.
+1. 기존 문서를 수정할 때는 `list_wiki_topics`의 `sourceSlug`로 이 문서를 인용 중인 주제를 확인합니다. 새로 관련된 주제는 `query`로 찾아보고, `get_wiki_topic(space, key)`에서 기존 본문, 현재 버전과 항목 키를 읽습니다. 기존 글에서 바꿀 문단을 정한 뒤 원문을 저장합니다.
 2. `create_page`, `update_page`, `append_to_page`, `replace_in_page`, `revert_page`에 `wikiTopics`를 함께 전달합니다. 아래 예시에서는 기존 주제의 버전이 3이고, 회의록에 변경 결정이 명시되어 있습니다.
-3. 저장 응답의 `llmWiki.status`를 확인합니다. `complete`면 주제 처리가 끝났습니다. `get_wiki_topic`으로 근거를 조회하고 `get_page(space, slug, version)`으로 그 당시의 원문을 읽을 수 있습니다.
+3. 저장 응답의 `llmWiki.status`가 `complete`면 근거 항목이 반영된 상태입니다. 내용이 바뀐 주제는 `get_wiki_topic`으로 다시 읽고, 필요한 경우 `get_page(space, slug, version)`으로 인용한 원문을 확인합니다.
+4. `save_wiki_topic_article`에 주제 `key`, 현재 `expectedVersion`과 `expectedArticleVersion`, 본문 `sections`를 보냅니다. 첫 절은 `heading: null`로 시작하고 이후 절에는 제목을 붙입니다. 각 절의 `paragraphs`는 `{text, refs}`의 배열입니다. 관련 항목을 하나의 설명에 엮고 각 문단의 `refs`에 해당 항목 키들을 적어 현재 근거를 모두 다룹니다. 저장한 글은 목록에서 들어가는 주제 주소에 표시됩니다.
 
 ```json
 {
