@@ -267,6 +267,7 @@ model WikiTopicItem {
 }
 
 // Records which source and patch produced each topic version, for safe request retries.
+// One source may apply the same patch at several versions, e.g. when an item is changed and then restored.
 model WikiTopicUpdate {
   topicId    String
   topic      WikiTopic    @relation(fields: [topicId], references: [id], onDelete: Cascade)
@@ -276,7 +277,6 @@ model WikiTopicUpdate {
   digest     String
 
   @@id([topicId, version])
-  @@unique([topicId, revisionId, digest])
   @@index([revisionId])
 }
 
