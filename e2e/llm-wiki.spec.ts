@@ -94,9 +94,16 @@ test("회의 제안이 기준으로 확정되면 해당 주제만 바뀌고 근�
 
     expect((await request.put(source, { headers: write, data: { title, content: "별도 안건을 기록했다.", expectedVersion: 2 } })).ok()).toBe(true);
     await page.reload();
-    await expect(page.getByText(firstDraft.sections[0].paragraphs[0].text)).toHaveCount(0);
-    await expect(page.getByRole("heading", { name: "현재 기준" })).toBeVisible();
+    // Until the article is rewritten, readers get the changed claim first and the earlier draft marked as such.
+    await expect(page.getByRole("note")).toContainText("글을 다시 정리하고 있습니다");
+    const changes = page.getByRole("region", { name: "바뀐 내용" });
+    await expect(changes.getByText(accepted.changes[0].text, { exact: true })).toBeVisible();
+    await expect(changes.getByText("현재 기준", { exact: true })).toBeVisible();
+    await expect(changes.getByText(rollout.changes[1].text, { exact: true })).toHaveCount(0);
+    const earlier = page.getByRole("region", { name: "이전 글" });
+    await expect(earlier.getByText(firstDraft.sections[0].paragraphs[0].text, { exact: true })).toBeVisible();
     await expect(page.getByText(rollout.changes[0].text, { exact: true })).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
     const lead = "배포 후 오류율이 2%를 넘으면 롤백한다. 야간에는 당직자에게 연락한다.";
     const article = {
       expectedVersion: 2, expectedArticleVersion: 1,
@@ -112,6 +119,8 @@ test("회의 제안이 기준으로 확정되면 해당 주제만 바뀌고 근�
     await expect(page.getByText(lead, { exact: true })).toBeVisible();
     await expect(page.getByRole("heading", { name: "야간에 누구에게 연락하나?" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "현재 기준" })).toHaveCount(0);
+    await expect(page.getByRole("note")).toHaveCount(0);
+    await expect(page.getByRole("region", { name: "이전 글" })).toHaveCount(0);
     await expect(page.getByText(decision, { exact: true })).toBeHidden();
     await page.getByRole("link", { name: "근거 1 보기" }).click();
     await expect(page).toHaveURL(/#source-limit$/);

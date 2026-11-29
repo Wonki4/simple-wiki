@@ -1,5 +1,5 @@
 import { prisma } from "./db";
-import { validWikiKey, visibleWikiArticle } from "./llm-wiki-input";
+import { staleWikiArticle, validWikiKey, visibleWikiArticle } from "./llm-wiki-input";
 
 export async function listWikiTopics(spaceId: string, { q = "", sourceSlug, offset = 0, limit = 30 }:
   { q?: string; sourceSlug?: string; offset?: number; limit?: number } = {}) {
@@ -24,23 +24,43 @@ export async function listWikiTopics(spaceId: string, { q = "", sourceSlug, offs
 export async function getWikiTopic(spaceId: string, rawKey: string) {
   const key = validWikiKey(rawKey);
   if (!key) return null;
-  const [topic] = await prisma.$transaction([prisma.wikiTopic.findUnique({
-    where: { spaceId_key: { spaceId, key } },
-    select: {
-      key: true, title: true, version: true, updatedAt: true,
-      article: { select: { version: true, topicVersion: true, sections: true } },
-      items: { where: { revision: { page: { spaceId, deletedAt: null } } }, orderBy: { key: "asc" }, select: {
-        key: true, kind: true, text: true, evidence: true,
-        revision: { select: { pageId: true, version: true, title: true, page: { select: { slug: true } } } },
-      } },
-    },
-  })], { isolationLevel: "RepeatableRead" });
-  if (!topic || !topic.items.length) return null;
-  return { key: topic.key, title: topic.title, version: topic.version, updatedAt: topic.updatedAt.toISOString(),
-    articleVersion: topic.article?.version ?? 0,
-    article: visibleWikiArticle(topic.version, topic.items.map(item => item.key), topic.article),
-    items: topic.items.map(({ revision, evidence, ...item }) => ({
-      ...item, source: { pageId: revision.pageId, slug: revision.page.slug, title: revision.title, version: revision.version, evidence },
-    })),
-  };
+  const readable = { revision: { page: { spaceId, deletedAt: null } } };
+  return prisma.$transaction(async tx => {
+    const topic = await tx.wikiTopic.findUnique({
+      where: { spaceId_key: { spaceId, key } },
+      select: {
+        id: true, key: true, title: true, version: true, updatedAt: true,
+        article: { select: { version: true, topicVersion: true, sections: true } },
+        items: { where: readable, orderBy: { key: "asc" }, select: {
+          key: true, kind: true, text: true, evidence: true, revisionId: true,
+          revision: { select: { pageId: true, version: true, title: true, page: { select: { slug: true } } } },
+        } },
+      },
+    });
+    if (!topic || !topic.items.length) return null;
+    const keys = topic.items.map(item => item.key);
+    const article = visibleWikiArticle(topic.version, keys, topic.article);
+    const previous = article ? null : staleWikiArticle(topic.version, keys, topic.article);
+    let staleArticle: (NonNullable<typeof previous> & { changedKeys: string[] }) | null = null;
+    if (previous) {
+      // The earlier draft may paraphrase any source that shaped the topic up to its version, including
+      // one whose item key another document has since taken over. Each topic version records one source.
+      const sources = await tx.wikiTopicUpdate.count({
+        where: { topicId: topic.id, version: { lte: previous.topicVersion }, ...readable },
+      });
+      if (sources === previous.topicVersion) {
+        const later = await tx.wikiTopicUpdate.findMany({
+          where: { topicId: topic.id, version: { gt: previous.topicVersion } }, select: { revisionId: true },
+        });
+        const changed = new Set(later.map(update => update.revisionId));
+        staleArticle = { ...previous, changedKeys: topic.items.filter(item => changed.has(item.revisionId)).map(item => item.key) };
+      }
+    }
+    return { key: topic.key, title: topic.title, version: topic.version, updatedAt: topic.updatedAt.toISOString(),
+      articleVersion: topic.article?.version ?? 0, article, staleArticle,
+      items: topic.items.map(({ revision, revisionId: _, evidence, ...item }) => ({
+        ...item, source: { pageId: revision.pageId, slug: revision.page.slug, title: revision.title, version: revision.version, evidence },
+      })),
+    };
+  }, { isolationLevel: "RepeatableRead" });
 }
