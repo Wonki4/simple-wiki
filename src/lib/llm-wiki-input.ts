@@ -160,3 +160,13 @@ export function visibleWikiArticle(topicVersion: number, visibleKeys: string[], 
   const sections = parseWikiArticleSections(article.sections);
   return coversWikiArticleItems(sections, visibleKeys) ? { sections } : null;
 }
+
+/** A draft written for an earlier topic version, offered only while every item it cites stays readable. */
+export function staleWikiArticle(topicVersion: number, visibleKeys: string[], article:
+  { topicVersion: number; sections: unknown } | null) {
+  if (!article || article.topicVersion >= topicVersion) return null;
+  const sections = parseWikiArticleSections(article.sections);
+  const visible = new Set(visibleKeys);
+  const cited = sections.every(section => section.paragraphs.every(paragraph => paragraph.refs.every(ref => visible.has(ref))));
+  return cited ? { topicVersion: article.topicVersion, sections } : null;
+}

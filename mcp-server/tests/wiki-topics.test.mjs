@@ -25,7 +25,8 @@ function assertArticleReview(work) {
   assert.deepEqual(work.topicKeys, written.topics.map(topic => topic.key));
   assert.equal(work.nextTool, "get_wiki_topic");
   assert.equal(work.thenTool, "save_wiki_topic_article");
-  assert.ok(work.message?.trim());
+  assert.match(work.message, /staleArticle/);
+  assert.match(work.message, /changedKeys/);
 }
 
 async function connect(t, handle) {
@@ -147,6 +148,11 @@ test("주제 검색·상세·원문 버전 조회가 올바른 읽기 경로를 
   assert.equal(requests[2].url.searchParams.get("version"), "8");
   assert.ok(requests.every(req => req.method === "GET"));
 });
+  const reader = (await client.listTools()).tools.find(tool => tool.name === "get_wiki_topic");
+  for (const field of ["staleArticle", "changedKeys"]) {
+    assert.ok(reader.description.includes(field));
+    assert.ok(client.getInstructions().includes(field));
+  }
 
 test("주제 본문 저장은 주제 및 본문 버전과 문단별 근거를 전달한다", async t => {
   const { client, requests } = await connect(t, () => Response.json({ version: 3, articleVersion: 1 }));
