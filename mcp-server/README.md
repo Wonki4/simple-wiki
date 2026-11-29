@@ -57,7 +57,7 @@ MCP 클라이언트에서 위키 문서를 읽고 쓸 수 있습니다.
 
 `expectedVersion`은 **주제** 버전입니다. 처음 만드는 주제에는 0을 씁니다. 적용 사례는 `example`, 제안은 `discussion`, 확정된 기준은 `current`로 기록합니다. 항목을 고칠 때는 기존 키를 재사용하고 `changes`에 수정할 항목만 담습니다. 지식 변화가 없는 원문은 `wikiTopics: []`로 저장합니다.
 
-`wikiTopics`를 생략했거나 주제 갱신이 실패하면 마크다운 저장은 완료된 채 `llmWiki.status`가 `pending`으로 돌아옵니다. 응답의 `source`에 있는 `space`, `slug`, `pageId`, **원문** `version`을 복사하고 `topics`를 더해 `save_page_wiki_topics`를 호출합니다. 409 응답이면 최신 원문과 주제를 읽어 적용할 변경을 다시 판단하세요. `pageId`가 바뀌면 같은 주소에 새 문서가 생겼으므로 근거도 새로 확인합니다. 같은 원문 버전에 동일한 요청을 다시 보내도 중복되지 않습니다.
+`wikiTopics`를 생략했거나 주제 갱신이 실패하면 마크다운 저장은 완료된 채 `llmWiki.status`가 `pending`으로 돌아옵니다. 응답의 `source`에 있는 `space`, `slug`, `pageId`, **원문** `version`을 복사하고 `topics`를 더해 `save_page_wiki_topics`를 호출합니다. 409 응답이면 최신 원문과 주제를 읽어 적용할 변경을 다시 판단하세요. `pageId`가 바뀌면 같은 주소에 새 문서가 생겼으므로 근거도 새로 확인합니다. 같은 원문 버전에 동일한 요청을 다시 보내도 중복되지 않습니다. 재전송은 처음 보낸 `expectedVersion`으로 구분합니다. 같은 원문으로 항목을 예전 내용으로 되돌릴 때는 현재 주제 버전을 `expectedVersion`에 넣어 새 변경으로 보냅니다.
 
 모든 근거 문서가 휴지통에 있으면 그 주제는 목록과 조회에서 숨겨집니다. 새 원문으로 같은 키를 다시 사용할 때 생성이 409이고 상세 조회가 404라면, 충돌 응답의 `currentVersion`을 `expectedVersion`에 넣어 새 근거의 항목을 저장할 수 있습니다.
 

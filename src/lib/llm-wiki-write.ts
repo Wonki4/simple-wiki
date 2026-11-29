@@ -29,10 +29,12 @@ async function applyPatch(tx: Prisma.TransactionClient, spaceId: string, source:
 
   const changes = [...patch.changes].sort(byKey);
   const digest = createHash("sha256").update(JSON.stringify([title, changes])).digest("hex");
-  const previous = await tx.wikiTopicUpdate.findUnique({
-    where: { topicId_revisionId_digest: { topicId: topic.id, revisionId: source.id, digest } }, select: { version: true },
+  // A retransmission carries the version its first delivery expected, so it names the update it produced.
+  // The same patch sent against a later version is a new edit, such as restoring an earlier wording.
+  const produced = await tx.wikiTopicUpdate.findUnique({
+    where: { topicId_version: { topicId: topic.id, version: expectedVersion + 1 } }, select: { revisionId: true, digest: true },
   });
-  if (previous) return previous.version;
+  if (produced?.revisionId === source.id && produced.digest === digest) return expectedVersion + 1;
   if (source.version !== latestSourceVersion) {
     throw new JsonInputError(`원문 최신 버전 v${latestSourceVersion}을 다시 읽고 주제를 갱신하세요.`, 409);
   }
