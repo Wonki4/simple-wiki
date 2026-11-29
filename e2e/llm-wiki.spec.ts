@@ -73,7 +73,7 @@ test("회의 제안이 기준으로 확정되면 해당 주제만 바뀌고 근�
     const accepted = { ...rollout, expectedVersion: 1, changes: [
       { key: "limit", kind: "current", text: "오류율 2% 초과 시 롤백", evidence: decision },
     ] };
-    const invalid = { ...contacts, expectedVersion: 1, changes: [{ ...contacts.changes[0], evidence: "없는 문장" }] };
+    const invalid = { ...contacts, expectedVersion: 1, changes: [{ ...contacts.changes[0], evidence: "원문에 없는 근거 문장이다." }] };
     expect((await save(2, [accepted, invalid])).ok()).toBe(false);
     expect((await (await request.get(topicUrl, { headers: read })).json()).version).toBe(1);
     expect((await save(2, [accepted])).ok()).toBe(true);
