@@ -16,10 +16,12 @@ export const SERVER_INSTRUCTIONS = `이 서버는 사내 마크다운 위키(sim
 4. 새 문서는 create_page, 같은 제목이 있으면 409 → update_page로 전환합니다.
 
 LLM Wiki
+- 문서를 위키에 올리거나 고쳐 달라는 요청에는 기본적으로 관련 주제 본문 갱신까지 포함합니다. 별도 요청을 기다리지 마세요. 사용자가 원문만 저장하라고 하면 그 범위를 따릅니다.
 - 기존 원문을 수정할 때는 list_wiki_topics(space, sourceSlug)로 이 원문을 인용한 주제를 찾습니다. 새로 관련된 주제는 query로 검색합니다. 기존 주제는 get_wiki_topic으로 본문과 version, 항목 key를 읽고 바꿀 문단을 정합니다.
 - create_page, update_page, append_to_page, replace_in_page, revert_page에 wikiTopics를 함께 보내면 저장된 원문 버전으로 해당 주제의 변경 항목만 반영됩니다. 오탈자 수정처럼 지식 변화가 없으면 빈 배열을 보냅니다.
 - 각 항목에는 저장될 원문에서 그대로 인용한 evidence를 붙입니다. 확정된 기준은 current, 적용 사례는 example, 제안·미결 사항은 discussion입니다. 같은 기준의 변경·확정은 기존 항목 key를 재사용합니다. 새 주제는 expectedVersion을 0으로 지정합니다.
-- 주제가 바뀌면 같은 작업에서 get_wiki_topic으로 새 항목과 근거 버전을 읽고 save_wiki_topic_article로 독자가 읽을 본문을 편집합니다. 첫 문단에 핵심 판단을 쓰고, 관련 근거를 묶어 절차·사례·예외를 설명합니다. 각 문단의 refs에는 그 설명을 뒷받침하는 항목 key들을 넣습니다. 원문 세부사항은 get_page로 인용된 버전을 확인합니다.
+- 주제가 바뀌면 같은 작업에서 get_wiki_topic으로 새 항목과 근거 버전을 읽고 save_wiki_topic_article로 독자가 읽을 본문을 편집합니다. 기존 글의 흐름을 살리고, 독자가 무엇을 판단하고 어떻게 행동할지 자연스러운 문단으로 설명합니다. 확정된 기준과 제안·미결 사항을 구분하고 각 문단의 refs에 근거 항목 key를 넣습니다. 원문 세부사항은 get_page로 인용된 버전을 확인합니다.
+- llmWiki.status가 article_review이면 topicKeys의 각 주제를 get_wiki_topic으로 확인합니다. 이미 현재 버전의 본문(article)이 있으면 그 주제는 완료입니다. article이 null이면 같은 작업에서 본문을 작성해 save_wiki_topic_article로 저장합니다.
 - llmWiki.status가 pending이면 문서는 이미 저장됐습니다. 같은 작업에서 get_page(space, slug, version)로 응답의 source 원문을 확인하고 source의 pageId와 version을 그대로 save_page_wiki_topics에 넘깁니다. 409이면 최신 문서와 관련 주제를 읽어 병합합니다. pageId가 바뀌면 같은 주소에 새로 생긴 문서이므로 새 문서에서 근거를 다시 확인합니다.
 
 스페이스 변경 이력
@@ -91,8 +93,19 @@ const topicPatches = z.array(z.object({
   })).min(1).max(30),
 })).max(12);
 const inlineTopics = topicPatches.optional().describe(
-  "이번 원문으로 갱신할 LLM Wiki 주제와 변경 항목만 전달. 지식 변화가 없으면 []. 생략하면 저장 후 save_page_wiki_topics로 처리",
+  "문서 저장 시 기본으로 관련 주제를 확인합니다. 기존 주제는 get_wiki_topic으로 본문을 먼저 읽고 변경 항목만 전달하세요. 지식 변화가 없으면 []. 생략하면 저장 응답의 llmWiki 안내를 따르세요.",
 );
+
+function wikiArticleReview(topics: z.infer<typeof topicPatches>) {
+  if (topics.length === 0) return { status: "complete" };
+  return {
+    status: "article_review",
+    nextTool: "get_wiki_topic",
+    thenTool: "save_wiki_topic_article",
+    topicKeys: topics.map(topic => topic.key),
+    message: "근거 항목을 저장했습니다. 같은 스페이스에서 topicKeys의 각 주제를 읽으세요. 현재 본문(article)이 있으면 건너뛰고, null이면 확정된 기준과 제안을 구분해 독자의 판단과 행동을 문단으로 설명하고 문단별 refs와 함께 저장하세요.",
+  };
+}
 
 const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
 // content_base64는 모델 컨텍스트를 통과하므로 서버 상한(20MB)보다 훨씬 작게 잡는다.
@@ -209,12 +222,12 @@ export function createWikiMcpServer(token: string, baseUrl: string, publicUrl = 
     const withWiki = (llmWiki: object) => toResult({ ...result, data: { ...page, llmWiki } });
     const pending = {
       status: "pending", nextTool: "save_page_wiki_topics", source: { space, slug: page.slug, version: page.version, pageId: page.pageId },
-      message: "문서 저장 완료. 같은 작업에서 이 원문 버전의 관련 주제만 정리하세요. 변경 사항이 없으면 topics: []를 보내세요.",
+      message: "원문을 저장했습니다. 같은 작업에서 이 버전을 읽고 list_wiki_topics로 관련 주제를 찾으세요. 기존 주제는 get_wiki_topic으로 본문을 먼저 읽고 변경 항목을 저장한 뒤 응답의 llmWiki 안내를 따르세요. 지식 변화가 없으면 topics: []를 보내세요.",
     };
     if (topics === undefined) return withWiki(pending);
     try {
       const wiki = await saveTopics(space, page.slug, page.version, topics, page.pageId);
-      if (wiki.ok) return withWiki({ status: "complete", result: wiki.data });
+      if (wiki.ok) return withWiki({ ...wikiArticleReview(topics), result: wiki.data });
       return withWiki({ ...pending, httpStatus: wiki.status, error: wiki.data });
     } catch {
       return withWiki({ ...pending, error: "주제 저장 응답을 받지 못했습니다. 같은 원문 버전으로 주제 저장만 재시도하세요." });
@@ -372,14 +385,18 @@ export function createWikiMcpServer(token: string, baseUrl: string, publicUrl = 
     "save_page_wiki_topics",
     {
       title: "원문 버전으로 LLM Wiki 주제 갱신",
-      description: "저장된 문서가 영향을 주는 주제·항목만 갱신합니다(editor 권한). 지식 변화가 없으면 빈 목록을 사용하세요.",
+      description: "저장된 문서가 영향을 주는 주제·항목만 갱신합니다(editor 권한). 지식 변화가 없으면 빈 목록을 사용하세요. 저장 후 응답의 llmWiki 안내에 따라 관련 주제 본문까지 확인하세요.",
       inputSchema: {
         space: z.string().min(1), slug: z.string().min(1),
         version: z.number().int().positive().describe("근거를 읽은 마크다운 문서 버전"), topics: topicPatches,
         pageId: z.string().min(1).optional().describe("원문 저장 응답 또는 get_page의 pageId. 원문 주소가 재사용되면 갱신을 중단합니다."),
       },
     },
-    async ({ space, slug, version, topics, pageId }) => toResult(await saveTopics(space, slug, version, topics, pageId)),
+    async ({ space, slug, version, topics, pageId }) => {
+      const result = await saveTopics(space, slug, version, topics, pageId);
+      if (!result.ok) return toResult(result);
+      return toResult({ ...result, data: { ...result.data as object, llmWiki: wikiArticleReview(topics) } });
+    },
   );
 
   server.registerTool(

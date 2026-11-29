@@ -14,8 +14,19 @@ const quote = "오류율 1%를 롤백 기준으로 채택했다.";
 const topics = [{
   key: "배포-롤백", title: "배포와 롤백", expectedVersion: 2,
   changes: [{ key: "오류율", kind: "current", text: "오류율 기준은 1%다.", evidence: quote }],
+}, {
+  key: "배포-모니터링", title: "배포 모니터링", expectedVersion: 0,
+  changes: [{ key: "오류율-측정", kind: "current", text: "롤백 판단에 오류율을 사용한다.", evidence: quote }],
 }];
-const written = { version: 8, topics: [{ key: "배포-롤백", version: 3 }] };
+const written = { version: 8, topics: [{ key: "배포-롤백", version: 3 }, { key: "배포-모니터링", version: 1 }] };
+
+function assertArticleReview(work) {
+  assert.equal(work.status, "article_review");
+  assert.deepEqual(work.topicKeys, written.topics.map(topic => topic.key));
+  assert.equal(work.nextTool, "get_wiki_topic");
+  assert.equal(work.thenTool, "save_wiki_topic_article");
+  assert.ok(work.message?.trim());
+}
 
 async function connect(t, handle) {
   const server = createWikiMcpServer("wiki-topics-pat", base);
@@ -50,7 +61,10 @@ test("다섯 원문 저장 도구가 실제로 저장된 버전에 관련 주제
     const address = name === "create_page" ? { space } : { space, slug: page.slug };
     const result = await client.callTool({ name, arguments: { ...address, ...body, wikiTopics: topics } });
     assert.equal(result.isError, false, name);
-    assert.deepEqual(JSON.parse(result.content[0].text), { ...page, llmWiki: { status: "complete", result: written } });
+    const { llmWiki, ...saved } = JSON.parse(result.content[0].text);
+    assert.deepEqual(saved, page);
+    assert.deepEqual(llmWiki.result, written);
+    assertArticleReview(llmWiki);
     assert.equal(requests.length, 2);
     assert.equal(requests[0].url.pathname, name === "create_page" ? pagesPath : pagePath + suffix);
     assert.equal(requests[0].method, method);
@@ -74,6 +88,7 @@ test("주제를 생략한 기존 호출은 후속 도구와 원문을 안내하�
   assert.equal(requests.length, 1);
   const followup = await client.callTool({ name: llmWiki.nextTool, arguments: { ...llmWiki.source, topics: [] } });
   assert.equal(followup.isError, false);
+  assert.deepEqual(JSON.parse(followup.content[0].text), { version: 8, topics: [], llmWiki: { status: "complete" } });
   assert.equal(requests[1].url.pathname, pagePath + "/llm-wiki");
   assert.deepEqual(requests[1].body, { version: 8, topics: [], pageId: page.pageId });
   const noop = await client.callTool({ name: "create_page", arguments: { ...args, wikiTopics: [] } });
@@ -107,6 +122,9 @@ test("원문 저장 실패 시 멈추고 주제만 실패하면 원문을 다시
     const count = requests.length;
     const retry = await client.callTool({ name: saved.llmWiki.nextTool, arguments: { ...saved.llmWiki.source, topics } });
     assert.equal(retry.isError, false);
+    const { llmWiki, ...result } = JSON.parse(retry.content[0].text);
+    assert.deepEqual(result, written);
+    assertArticleReview(llmWiki);
     assert.equal(requests.length, count + 1);
     assert.equal(requests.at(-1).url.pathname, pagePath + "/llm-wiki");
   }
@@ -115,7 +133,10 @@ test("원문 저장 실패 시 멈추고 주제만 실패하면 원문을 다시
 test("주제 검색·상세·원문 버전 조회가 올바른 읽기 경로를 사용한다", async t => {
   const { client, requests } = await connect(t, () => Response.json({}));
   const tools = (await client.listTools()).tools.map(tool => tool.name);
-  for (const name of ["list_wiki_topics", "get_wiki_topic", "save_page_wiki_topics"]) assert.ok(tools.includes(name));
+  for (const name of ["list_wiki_topics", "get_wiki_topic", "save_page_wiki_topics", "save_wiki_topic_article"]) {
+    assert.ok(tools.includes(name));
+    assert.ok(client.getInstructions().includes(name));
+  }
   await client.callTool({ name: "list_wiki_topics", arguments: { space, query: "배포 & 롤백", sourceSlug: page.slug, offset: 30, limit: 10 } });
   await client.callTool({ name: "get_wiki_topic", arguments: { space, key: topics[0].key } });
   await client.callTool({ name: "get_page", arguments: source });
