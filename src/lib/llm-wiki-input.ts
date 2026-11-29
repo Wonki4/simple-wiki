@@ -58,15 +58,19 @@ function uniqueKeys(items: { key: string }[]) {
   if (new Set(items.map(item => item.key)).size !== items.length) throw new JsonInputError("같은 키가 두 번 포함되어 있습니다.");
 }
 
+// A quote of a character or two is found in any document and grounds nothing.
+const MIN_EVIDENCE_CHARS = 8;
+
 function parseChange(value: unknown): WikiItemChange {
   const { key, kind, text, evidence } = record(value);
   if (kind !== "current" && kind !== "example" && kind !== "discussion") {
     throw new JsonInputError("항목 종류는 current, example 또는 discussion이어야 합니다.");
   }
-  return {
-    key: requireKey(key), kind, text: requiredText(text, "내용", 2000).trim(),
-    evidence: requiredText(evidence, "근거 문장", 2000),
-  };
+  const quote = requiredText(evidence, "근거 문장", 2000);
+  if (quote.replace(/\s/gu, "").length < MIN_EVIDENCE_CHARS) {
+    throw new JsonInputError(`근거 문장은 공백을 빼고 ${MIN_EVIDENCE_CHARS}자 이상이어야 합니다. 원문의 문장을 그대로 인용하세요.`);
+  }
+  return { key: requireKey(key), kind, text: requiredText(text, "내용", 2000).trim(), evidence: quote };
 }
 
 function parsePatch(value: unknown): WikiTopicPatch {

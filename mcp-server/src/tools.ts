@@ -19,7 +19,7 @@ LLM Wiki
 - 문서를 위키에 올리거나 고쳐 달라는 요청에는 기본적으로 관련 주제 본문 갱신까지 포함합니다. 별도 요청을 기다리지 마세요. 사용자가 원문만 저장하라고 하면 그 범위를 따릅니다.
 - 기존 원문을 수정할 때는 list_wiki_topics(space, sourceSlug)로 이 원문을 인용한 주제를 찾습니다. 새로 관련된 주제는 query로 검색합니다. 기존 주제는 get_wiki_topic으로 본문과 version, 항목 key를 읽고 바꿀 문단을 정합니다.
 - create_page, update_page, append_to_page, replace_in_page, revert_page에 wikiTopics를 함께 보내면 저장된 원문 버전으로 해당 주제의 변경 항목만 반영됩니다. 오탈자 수정처럼 지식 변화가 없으면 빈 배열을 보냅니다.
-- 각 항목에는 저장될 원문에서 그대로 인용한 evidence를 붙입니다. 확정된 기준은 current, 적용 사례는 example, 제안·미결 사항은 discussion입니다. 같은 기준의 변경·확정은 기존 항목 key를 재사용합니다. 새 주제는 expectedVersion을 0으로 지정합니다.
+- 각 항목에는 저장될 원문에서 그대로 인용한 evidence를 붙입니다. 단어 하나가 아니라 내용을 뒷받침하는 문장을 인용합니다(공백을 빼고 8자 이상). 확정된 기준은 current, 적용 사례는 example, 제안·미결 사항은 discussion입니다. 같은 기준의 변경·확정은 기존 항목 key를 재사용합니다. 새 주제는 expectedVersion을 0으로 지정합니다.
 - 주제가 바뀌면 같은 작업에서 get_wiki_topic으로 새 항목과 근거 버전을 읽고 save_wiki_topic_article로 독자가 읽을 본문을 편집합니다. 기존 글의 흐름을 살리고, 독자가 무엇을 판단하고 어떻게 행동할지 자연스러운 문단으로 설명합니다. 확정된 기준과 제안·미결 사항을 구분하고 각 문단의 refs에 근거 항목 key를 넣습니다. 원문 세부사항은 get_page로 인용된 버전을 확인합니다.
 - llmWiki.status가 article_review이면 topicKeys의 각 주제를 get_wiki_topic으로 확인합니다. 이미 현재 버전의 본문(article)이 있으면 그 주제는 완료입니다. article이 null이면 같은 작업에서 본문을 작성해 save_wiki_topic_article로 저장합니다. 이때 staleArticle이 있으면 주제가 바뀌기 전의 글이므로 새로 쓰지 말고 그 글에 changedKeys 항목의 변화를 반영해 고쳐 씁니다.
 - llmWiki.status가 pending이면 문서는 이미 저장됐습니다. 같은 작업에서 get_page(space, slug, version)로 응답의 source 원문을 확인하고 source의 pageId와 version을 그대로 save_page_wiki_topics에 넘깁니다. 409이면 최신 문서와 관련 주제를 읽어 병합합니다. pageId가 바뀌면 같은 주소에 새로 생긴 문서이므로 새 문서에서 근거를 다시 확인합니다.
@@ -89,7 +89,9 @@ const topicPatches = z.array(z.object({
     key: wikiKey.describe("주제 안의 1~80자 고정 항목 키. 기존 기준을 바꾸거나 제안이 확정되면 해당 키를 재사용"),
     kind: z.enum(["current", "example", "discussion"]).describe("현재 기준, 적용 사례, 논의 중에서 선택"),
     text: z.string().trim().min(1).max(2000).describe("독자가 이 주제에서 읽을 간결한 내용"),
-    evidence: z.string().min(1).max(2000).describe("지정한 문서 버전의 마크다운 본문에서 그대로 가져온 근거 문장"),
+    evidence: z.string().min(1).max(2000)
+      .refine(quote => quote.replace(/\s/gu, "").length >= 8, "근거 문장은 공백을 빼고 8자 이상이어야 합니다.")
+      .describe("지정한 문서 버전의 마크다운 본문에서 그대로 가져온 근거 문장. 공백을 빼고 8자 이상"),
   })).min(1).max(30),
 })).max(12);
 const inlineTopics = topicPatches.optional().describe(

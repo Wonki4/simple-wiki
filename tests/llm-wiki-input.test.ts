@@ -20,9 +20,17 @@ describe("LLM Wiki 원문 반영 요청", () => {
     [{ ...patch, key: "../다른-문서" }], [{ ...patch, expectedVersion: -1 }],
     [{ ...patch, changes: [{ ...change, kind: "suggested" }] }],
     [{ ...patch, changes: [{ ...change, evidence: "   " }] }],
+    [{ ...patch, changes: [{ ...change, evidence: "다" }] }],
+    [{ ...patch, changes: [{ ...change, evidence: "롤 백 한 다 .      " }] }],
     [{ ...patch, changes: [{ ...change, text: "\0" }] }],
   ].map(topics => ({ topics })))("잘못되거나 중복된 변경을 거부한다", async ({ topics }) => {
     await expect(input(topics)).rejects.toMatchObject({ status: 400 });
+  });
+
+  it("공백을 뺀 근거 문장이 8자 이상이면 받는다", async () => {
+    const quote = "2% 넘으면 롤백함";
+    const { topics: [topic] } = await input([{ ...patch, changes: [{ ...change, evidence: quote }] }]);
+    expect(topic.changes[0].evidence).toBe(quote);
   });
 
   it("버전 범위·전체 크기를 제한한다", async () => {
