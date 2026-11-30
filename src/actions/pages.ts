@@ -8,6 +8,7 @@ import { createPageInSpace, updatePageInSpace, revertPage, movePageInSpace } fro
 import type { PageDraft } from "@/lib/editor-draft";
 import { deletePageInSpace, restoreTrashedPage } from "@/lib/page-trash";
 import { PageConflictError } from "@/lib/page-edits";
+import { WikiTitleReservedError } from "@/lib/wiki-page-slug";
 
 export type SaveResult =
   | { savedHref: string }
@@ -34,13 +35,20 @@ export async function createPage(spaceKey: string, parentSlug: string | null, dr
     parentId = parent.id;
   }
 
-  const { slug, created } = await createPageInSpace({
-    spaceId: space.id,
-    title,
-    content,
-    authorId: session.userId,
-    parentId,
-  });
+  let created: boolean;
+  let slug: string;
+  try {
+    ({ slug, created } = await createPageInSpace({
+      spaceId: space.id,
+      title,
+      content,
+      authorId: session.userId,
+      parentId,
+    }));
+  } catch (e) {
+    if (e instanceof WikiTitleReservedError) return { error: e.message };
+    throw e;
+  }
   if (!created) return { error: "같은 주소의 문서가 이미 있습니다. 제목을 바꿔 다시 저장하세요." };
 
   revalidatePath(`/s/${spaceKey}`);
@@ -70,6 +78,7 @@ export async function updatePage(
     if (e instanceof PageConflictError) {
       return { conflict: true, currentVersion: e.currentVersion };
     }
+    if (e instanceof WikiTitleReservedError) return { error: e.message };
     throw e;
   }
 
