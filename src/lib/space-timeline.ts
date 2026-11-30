@@ -30,7 +30,7 @@ function activity(spaceId: string, { from, to }: Bounds) {
 
   return Prisma.sql`
     WITH pages AS MATERIALIZED (
-      SELECT id FROM "Page" WHERE "spaceId" = ${spaceId} AND "deletedAt" IS NULL
+      SELECT id FROM "Page" WHERE "spaceId" = ${spaceId} AND "deletedAt" IS NULL AND kind = 'document'
     ), events AS (
       SELECT 'entry:' || e.id AS id, e."pageId", e."eventDay" AS day, r."createdAt" AS "recordedAt",
         CASE WHEN e.kind = 'decision' THEN 0 ELSE 1 END AS priority,

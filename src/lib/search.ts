@@ -7,6 +7,7 @@ export interface SearchResult {
   slug: string;
   title: string;
   snippet: string;
+  kind: "document" | "wiki";
 }
 
 const API_PAGE_SIZE = 50;
@@ -26,7 +27,7 @@ export function searchSpaceIds(spaces: { id: string; key: string }[], key?: stri
 }
 
 export function searchCacheKeyParts(query: string, spaceIds: string[], page = 1, pageSize = API_PAGE_SIZE): string[] {
-  return ["search-paged-v2", JSON.stringify({ s: [...spaceIds].sort(), q: query, page, pageSize })];
+  return ["search-paged-v3", JSON.stringify({ s: [...spaceIds].sort(), q: query, page, pageSize })];
 }
 
 async function runSearch(query: string, spaceIds: string[], requestedPage: number, pageSize: number) {
@@ -51,7 +52,7 @@ async function runSearch(query: string, spaceIds: string[], requestedPage: numbe
         SELECT LEAST(${requestedPage}::bigint - 1, GREATEST(total - 1, 0) / ${pageSize}::bigint) * ${pageSize} FROM totals
       )
     )
-    SELECT s.key AS "spaceKey", s.name AS "spaceName", p.slug, p.title, totals.total,
+    SELECT s.key AS "spaceKey", s.name AS "spaceName", p.slug, p.title, p.kind::text AS kind, totals.total,
       ts_headline('simple', p.content, websearch_to_tsquery('simple', ${query}),
         'StartSel=[[HL]],StopSel=[[/HL]],MaxWords=30,MinWords=10') AS snippet
     FROM hits JOIN "Page" p ON p.id = hits.id JOIN "Space" s ON s.id = p."spaceId" CROSS JOIN totals
@@ -61,7 +62,7 @@ async function runSearch(query: string, spaceIds: string[], requestedPage: numbe
   const totalPages = Math.ceil(total / pageSize);
   return {
     page: Math.min(requestedPage, Math.max(1, totalPages)), pageSize, total, totalPages,
-    results: rows.map(({ spaceKey, spaceName, slug, title, snippet }) => ({ spaceKey, spaceName, slug, title, snippet })),
+    results: rows.map(({ spaceKey, spaceName, slug, title, snippet, kind }) => ({ spaceKey, spaceName, slug, title, snippet, kind })),
   };
 }
 

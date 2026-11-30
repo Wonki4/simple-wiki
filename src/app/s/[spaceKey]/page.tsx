@@ -11,7 +11,7 @@ export default async function SpaceHome({ params }: { params: Promise<{ spaceKey
   const { space, role } = await requireSpaceRole(spaceKey, "viewer");
   const visibility = spaceVisibilityInfo[space.visibility];
   const pages = await prisma.page.findMany({
-    where: { spaceId: space.id, deletedAt: null },
+    where: { spaceId: space.id, deletedAt: null, kind: "document" },
     orderBy: [{ updatedAt: "desc" }, { title: "asc" }],
     select: { id: true, slug: true, title: true, updatedAt: true },
   });

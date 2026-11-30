@@ -21,7 +21,7 @@ export async function GET(request: NextRequest, ctx: { params: Promise<{ spaceKe
     results = page ? wikiSections(page.content).map(section => ({ title: section.title, slug: section.id.slice("section-".length) })) : [];
   } else {
     const pages = await prisma.page.findMany({
-      where: { spaceId: auth.space.id, deletedAt: null }, select: { title: true, slug: true }, orderBy: { title: "asc" },
+      where: { spaceId: auth.space.id, deletedAt: null, kind: "document" }, select: { title: true, slug: true }, orderBy: { title: "asc" },
     });
     results = matchingPages(pages, request.nextUrl.searchParams.get("q") ?? "");
   }

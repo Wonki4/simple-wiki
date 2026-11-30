@@ -12,7 +12,7 @@ type Issue =
 export async function listBrokenWikiLinks(space: SpaceRef, readable: SpaceRef[]) {
   // 색인에 없는 이전 문서, 현재 문서의 소제목, 마크다운 문자 참조(&#91;)도 검사한다.
   const pages = await prisma.page.findMany({
-    where: { spaceId: space.id, deletedAt: null, OR: [{ content: { contains: "[" } }, { content: { contains: "&" } }] },
+    where: { spaceId: space.id, deletedAt: null, kind: "document", OR: [{ content: { contains: "[" } }, { content: { contains: "&" } }] },
     select: { title: true, slug: true, content: true },
     orderBy: [{ title: "asc" }, { slug: "asc" }],
   });

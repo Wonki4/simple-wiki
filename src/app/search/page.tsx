@@ -56,6 +56,7 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
               <li key={`${r.spaceKey}/${r.slug}`}>
                 <p className="document-meta">{r.spaceName}</p>
                 <Link href={`/s/${r.spaceKey}/${encodeURIComponent(r.slug)}`} className="title-link">{r.title}</Link>
+                {r.kind === "wiki" && <span className="document-meta"> · LLM Wiki</span>}
                 <p className="result-excerpt">{snippetParts(r.snippet).map(({ value, highlighted }, i) =>
                   highlighted ? <mark key={i}>{value}</mark> : value
                 )}</p>
