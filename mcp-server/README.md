@@ -19,7 +19,7 @@ MCP 클라이언트에서 위키 문서를 읽고 쓸 수 있습니다.
 | `create_page` | 새 페이지 생성 | editor |
 | `update_page` | 페이지 수정(새 리비전) | editor |
 | `save_page_html` | 에이전트가 작성한 HTML을 문서에 저장하고 HTML Viewer 링크를 반환 | editor |
-| `list_wiki_topics` | 스페이스에서 관련 주제를 찾고 제목, 고정 키, 버전 조회 | viewer |
+| `list_wiki_topics` | 스페이스에서 관련 주제를 찾고 제목, 고정 키, 버전 조회 (제목·키·항목 내용 검색) | viewer |
 | `get_wiki_topic` | 주제의 항목과 각 항목의 근거 문장, 원문 버전 조회 | viewer |
 | `save_wiki_topic_article` | 근거를 연결한 설명을 주제 상세 화면의 본문으로 저장 | editor |
 | `save_page_wiki_topics` | 저장한 문서 버전을 근거로 관련 주제의 항목 갱신 | editor |
@@ -35,7 +35,9 @@ MCP 클라이언트에서 위키 문서를 읽고 쓸 수 있습니다.
 
 사용자가 “회의록을 위키에 올려줘”라고만 해도 MCP는 에이전트에게 관련 주제 본문까지 같은 작업에서 갱신하도록 안내합니다. 예를 들어 롤백 기준을 새로 채택한 회의록이면 에이전트가 기존 `배포와 롤백` 글을 읽고 바뀐 기준을 반영합니다. 글을 작성하고 후속 도구를 호출하는 주체는 연결된 에이전트입니다.
 
-1. 기존 문서를 수정할 때는 `list_wiki_topics`의 `sourceSlug`로 이 문서를 인용 중인 주제를 확인합니다. 새로 관련된 주제는 `query`로 찾아보고, `get_wiki_topic(space, key)`에서 기존 본문, 현재 버전과 항목 키를 읽습니다. 기존 글에서 바꿀 문단을 정한 뒤 원문을 저장합니다.
+주제는 문서 하나가 아니라 여러 문서가 함께 채우는 업무 단위입니다(예: `배포 롤백 기준`, `정산 대사`). 문서 제목을 주제 제목으로 쓰거나 회의록 한 건을 주제로 만들면 주제 목록이 문서 목록과 같아져 쓸모가 없어집니다. 그래서 주제가 이미 있는 스페이스에서는 기존 주제 목록을 확인한 뒤에만 새 주제를 만들 수 있습니다(아래 "새 주제 만들기").
+
+1. 주제를 고르기 전에 `list_wiki_topics`로 스페이스의 기존 주제를 확인합니다. `query`는 제목·키·항목 내용에서 찾고, 띄어 쓴 단어가 모두 들어 있는 주제만 나오므로 핵심 단어 한두 개로 검색합니다. 기존 문서를 수정할 때는 `sourceSlug`로 이 문서를 인용 중인 주제를 확인합니다. 새로 관련된 주제는 `query`로 찾아보고, `get_wiki_topic(space, key)`에서 기존 본문, 현재 버전과 항목 키를 읽습니다. 기존 글에서 바꿀 문단을 정한 뒤 원문을 저장합니다.
 2. `create_page`, `update_page`, `append_to_page`, `replace_in_page`, `revert_page`에 `wikiTopics`를 함께 전달합니다. 아래 예시에서는 기존 주제의 버전이 3이고, 회의록에 변경 결정이 명시되어 있습니다.
 3. 원문과 주제 항목을 함께 저장하거나 `save_page_wiki_topics`를 따로 호출하면 같은 후속 안내를 받습니다. `llmWiki.status`가 `article_review`이면 `topicKeys`의 각 주제를 `get_wiki_topic`으로 읽습니다. 이미 현재 버전의 `article`이 있으면 그 주제는 완료입니다. `article`이 null이면 다음 단계로 진행합니다. 주제가 바뀌기 전에 쓴 글이 있으면 `staleArticle`에 그 글의 `sections`, 기준 `topicVersion`, 이후 바뀐 항목 `changedKeys`가 함께 오므로, 처음부터 다시 쓰지 않고 바뀐 항목만 반영해 고칩니다. 인용한 원문이 휴지통에 있으면 `staleArticle`도 null입니다. 지식 변화가 없어 빈 목록을 보낸 경우에는 `complete`로 끝납니다.
 4. `save_wiki_topic_article`에 주제 `key`, 현재 `expectedVersion`과 `expectedArticleVersion`, 본문 `sections`를 보냅니다. 첫 절은 `heading: null`로 시작하고 이후 절에는 제목을 붙입니다. 각 절의 `paragraphs`는 `{text, refs}`의 배열입니다. 관련 항목을 하나의 설명에 엮고 각 문단의 `refs`에 해당 항목 키들을 적어 현재 근거를 모두 다룹니다. 저장한 글은 목록에서 들어가는 주제 주소에 표시됩니다.
@@ -58,6 +60,16 @@ MCP 클라이언트에서 위키 문서를 읽고 쓸 수 있습니다.
 `evidence`는 저장한 원문에 그대로 있는 문장이어야 하고, 공백을 빼고 8자 이상이어야 합니다. `expectedVersion`은 **주제** 버전입니다. 처음 만드는 주제에는 0을 씁니다. 적용 사례는 `example`, 제안은 `discussion`, 확정된 기준은 `current`로 기록합니다. 항목을 고칠 때는 기존 키를 재사용하고 `changes`에 수정할 항목만 담습니다. 지식 변화가 없는 원문은 `wikiTopics: []`로 저장합니다.
 
 `wikiTopics`를 생략했거나 주제 갱신이 실패하면 마크다운 저장은 완료된 채 `llmWiki.status`가 `pending`으로 돌아옵니다. 응답의 `source`에 있는 `space`, `slug`, `pageId`, **원문** `version`을 복사하고 `topics`를 더해 `save_page_wiki_topics`를 호출합니다. 409 응답이면 최신 원문과 주제를 읽어 적용할 변경을 다시 판단하세요. `pageId`가 바뀌면 같은 주소에 새 문서가 생겼으므로 근거도 새로 확인합니다. 같은 원문 버전에 동일한 요청을 다시 보내도 중복되지 않습니다. 재전송은 처음 보낸 `expectedVersion`으로 구분합니다. 같은 원문으로 항목을 예전 내용으로 되돌릴 때는 현재 주제 버전을 `expectedVersion`에 넣어 새 변경으로 보냅니다.
+
+#### 새 주제 만들기
+
+스페이스의 첫 주제는 `expectedVersion: 0`으로 바로 만들어집니다. 주제가 이미 있는 스페이스에 새 주제를 보내면 저장되지 않고 409와 함께 다음이 돌아옵니다(원문과 함께 보냈다면 원문은 저장된 채 `llmWiki.status`가 `topic_review`).
+
+- `existingTopics`: 기존 주제의 `key`, `title`, `itemCount`. 보낸 내용과 가까운 순이며 최대 30개입니다. 더 있으면 `omittedTopics`에 개수가 오고 `list_wiki_topics`로 찾습니다.
+- `newTopicKeys`: 확인이 필요한 새 주제의 키.
+- `createToken`: 지금의 주제 목록을 가리키는 값.
+
+목록에 이 내용이 속할 주제가 있으면 `get_wiki_topic`으로 읽고 그 `key`와 `version`으로 항목을 추가합니다. 맞는 주제가 없을 때만 새 주제에 `createToken`을 넣어 `save_page_wiki_topics`로 다시 보냅니다. 그사이 다른 주제가 생기면 토큰이 바뀌므로 새 목록을 다시 확인합니다. 순서는 단어 겹침으로 정한 참고용이라 관련 주제가 맨 위가 아닐 수 있습니다.
 
 모든 근거 문서가 휴지통에 있으면 그 주제는 목록과 조회에서 숨겨집니다. 새 원문으로 같은 키를 다시 사용할 때 생성이 409이고 상세 조회가 404라면, 충돌 응답의 `currentVersion`을 `expectedVersion`에 넣어 새 근거의 항목을 저장할 수 있습니다.
 

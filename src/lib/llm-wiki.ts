@@ -1,15 +1,19 @@
 import { prisma } from "./db";
 import { staleWikiArticle, validWikiKey, visibleWikiArticle } from "./llm-wiki-input";
 
+const MAX_SEARCH_WORDS = 8;
+
 export async function listWikiTopics(spaceId: string, { q = "", sourceSlug, offset = 0, limit = 30 }:
   { q?: string; sourceSlug?: string; offset?: number; limit?: number } = {}) {
   const visible = { revision: { page: { spaceId, deletedAt: null } } };
   const matchingSource = sourceSlug ? { revision: { page: { spaceId, slug: sourceSlug, deletedAt: null } } } : visible;
-  const search = q.trim().normalize("NFC").replace(/[\\%_]/g, "\\$&");
+  // Every word has to appear in the topic, whether in its title, its key or one of its readable items.
+  const words = q.trim().normalize("NFC").split(/\s+/u).filter(Boolean).slice(0, MAX_SEARCH_WORDS)
+    .map(word => ({ contains: word.replace(/[\\%_]/g, "\\$&"), mode: "insensitive" as const }));
   const rows = await prisma.wikiTopic.findMany({
-    where: { spaceId, items: { some: matchingSource }, ...(search && { OR: [
-      { title: { contains: search, mode: "insensitive" } }, { key: { contains: search, mode: "insensitive" } },
-    ] }) },
+    where: { spaceId, items: { some: matchingSource }, AND: words.map(word => ({ OR: [
+      { title: word }, { key: word }, { items: { some: { ...visible, text: word } } },
+    ] })) },
     orderBy: [{ updatedAt: "desc" }, { key: "asc" }], skip: offset, take: limit + 1,
     select: { key: true, title: true, version: true, updatedAt: true, _count: { select: { items: { where: visible } } } },
   });

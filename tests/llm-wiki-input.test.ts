@@ -27,6 +27,13 @@ describe("LLM Wiki 원문 반영 요청", () => {
     await expect(input(topics)).rejects.toMatchObject({ status: 400 });
   });
 
+  it("새 주제 확인 토큰을 받고, 문자열이 아니거나 너무 길면 거부한다", async () => {
+    const { topics: [topic] } = await input([{ ...patch, createToken: "0123456789abcdef" }]);
+    expect(topic.createToken).toBe("0123456789abcdef");
+    await expect(input([{ ...patch, createToken: 1 }])).rejects.toMatchObject({ status: 400 });
+    await expect(input([{ ...patch, createToken: "a".repeat(65) }])).rejects.toMatchObject({ status: 400 });
+  });
+
   it("공백을 뺀 근거 문장이 8자 이상이면 받는다", async () => {
     const quote = "2% 넘으면 롤백함";
     const { topics: [topic] } = await input([{ ...patch, changes: [{ ...change, evidence: quote }] }]);

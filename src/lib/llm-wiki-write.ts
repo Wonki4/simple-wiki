@@ -3,6 +3,7 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "./db";
 import { JsonInputError } from "./bounded-json";
 import type { WikiTopicPatch, WikiWriteInput } from "./llm-wiki-input";
+import { rankWikiTopics, wikiTopicsToken } from "./llm-wiki-review";
 
 function byKey(a: { key: string }, b: { key: string }) {
   return a.key < b.key ? -1 : a.key > b.key ? 1 : 0;
@@ -14,6 +15,43 @@ export class WikiTopicConflict extends JsonInputError {
   constructor(readonly topicKey: string, readonly currentVersion: number) {
     super(`주제 '${topicKey}'의 현재 버전은 v${currentVersion}입니다. 내용을 다시 확인하세요.`, 409);
   }
+}
+
+const MAX_REVIEW_TOPICS = 30;
+
+/** A new topic was sent without proof that the caller has seen the topics the space already has. */
+export class WikiTopicReview extends JsonInputError {
+  constructor(readonly newTopicKeys: string[], readonly createToken: string,
+    readonly existingTopics: { key: string; title: string; itemCount: number }[], readonly omittedTopics: number) {
+    super("이 스페이스에는 이미 주제가 있습니다. 주제는 문서 하나가 아니라 여러 문서가 함께 채우는 단위입니다. "
+      + "existingTopics(보낸 내용과 가까운 순)에서 이 내용이 속할 주제를 찾아 get_wiki_topic으로 읽고, 그 key와 version으로 항목을 추가하세요. "
+      + "맞는 주제가 없을 때만 새 주제에 createToken을 넣어 같은 요청을 다시 보내세요.", 409);
+  }
+}
+
+// Left alone, a writer names a topic after the one document in front of it and the space fills with
+// single-document topics. Word overlap cannot tell whether a new topic repeats an existing one, so the
+// writer decides, and the token shows that it decided with the current topic list in hand.
+async function reviewNewTopics(tx: Prisma.TransactionClient, spaceId: string, patches: WikiTopicPatch[]) {
+  if (!patches.some(patch => patch.expectedVersion === 0)) return;
+  const topics = await tx.wikiTopic.findMany({
+    where: { spaceId },
+    select: { key: true, title: true, items: { where: { revision: { page: { spaceId, deletedAt: null } } }, select: { text: true } } },
+  });
+  const keys = new Set(topics.map(topic => topic.key));
+  const created = patches.filter(patch => patch.expectedVersion === 0 && !keys.has(patch.key));
+  const readable = topics.filter(topic => topic.items.length);
+  if (!created.length || !readable.length) return;
+  const token = wikiTopicsToken(spaceId, readable.map(topic => topic.key));
+  if (created.every(patch => patch.createToken === token)) return;
+
+  const sent = created.flatMap(patch => [patch.title, ...patch.changes.flatMap(change => [change.text, change.evidence])]).join("\n");
+  const ranked = rankWikiTopics(sent, readable.map(({ key, title, items }) => ({
+    key, title, itemCount: items.length, text: items.map(item => item.text).join("\n"),
+  })));
+  throw new WikiTopicReview(created.map(patch => patch.key), token,
+    ranked.slice(0, MAX_REVIEW_TOPICS).map(({ key, title, itemCount }) => ({ key, title, itemCount })),
+    Math.max(0, ranked.length - MAX_REVIEW_TOPICS));
 }
 
 async function applyPatch(tx: Prisma.TransactionClient, spaceId: string, source: Source,
@@ -66,6 +104,7 @@ export async function saveWikiTopics(spaceId: string, slug: string, { pageId, ve
       select: { id: true, version: true, content: true, createdAt: true },
     });
     if (!revision) return null;
+    await reviewNewTopics(tx, spaceId, topics);
     const versions = new Map<string, number>();
     // Take topic locks in the same order for requests from different source documents.
     for (const patch of [...topics].sort(byKey)) {

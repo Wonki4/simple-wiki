@@ -193,3 +193,51 @@ test("같은 주소가 다른 문서에 재사용되면 원래의 pageId로 후�
   assert.match(retried.content[0].text, /HTTP 409/);
   assert.deepEqual(requests.slice(1).map(req => req.body.pageId), [page.pageId, page.pageId]);
 });
+
+test("새 주제가 기존 주제 확인으로 거절되면 목록과 토큰을 안내하고, 토큰을 붙인 재요청을 그대로 전달한다", async t => {
+  const review = {
+    error: "이 스페이스에는 이미 주제가 있습니다.", newTopicKeys: ["배포-모니터링"], createToken: "0123456789abcdef",
+    existingTopics: [{ key: "배포-관측", title: "배포 관측", itemCount: 4 }], omittedTopics: 2,
+  };
+  const { client, requests } = await connect(t, req => {
+    if (req.url.pathname === pagesPath) return Response.json(page, { status: 201 });
+    const confirmed = req.body.topics.every(topic => topic.expectedVersion !== 0 || topic.createToken === review.createToken);
+    return confirmed ? Response.json(written) : Response.json(review, { status: 409 });
+  });
+
+  const saved = await client.callTool({ name: "create_page", arguments: { space, title: page.title, content: quote, wikiTopics: topics } });
+  assert.equal(saved.isError, false);
+  const { llmWiki } = JSON.parse(saved.content[0].text);
+  assert.equal(llmWiki.status, "topic_review");
+  assert.equal(llmWiki.nextTool, "save_page_wiki_topics");
+  assert.deepEqual(llmWiki.source, source);
+  assert.deepEqual(llmWiki.newTopicKeys, review.newTopicKeys);
+  assert.deepEqual(llmWiki.existingTopics, review.existingTopics);
+  assert.equal(llmWiki.createToken, review.createToken);
+  assert.equal(llmWiki.omittedTopics, 2);
+  for (const word of ["get_wiki_topic", "createToken", "list_wiki_topics"]) assert.ok(llmWiki.message.includes(word));
+
+  // The follow-up tool reports the same refusal as an error and passes the confirmed request through.
+  const refused = await client.callTool({ name: "save_page_wiki_topics", arguments: { ...source, topics } });
+  assert.equal(refused.isError, true);
+  assert.match(refused.content[0].text, /existingTopics/);
+  const confirmed = [topics[0], { ...topics[1], createToken: review.createToken }];
+  const retried = await client.callTool({ name: "save_page_wiki_topics", arguments: { ...source, topics: confirmed } });
+  assert.equal(retried.isError, false);
+  assert.deepEqual(requests.at(-1).body.topics, confirmed);
+  assertArticleReview(JSON.parse(retried.content[0].text).llmWiki);
+});
+
+test("안내문과 입력 설명이 주제의 크기와 새 주제 확인 절차를 알려 준다", async t => {
+  const { client } = await connect(t, () => Response.json({}));
+  const instructions = client.getInstructions();
+  for (const phrase of ["여러 문서", "문서 제목", "createToken", "existingTopics"]) assert.ok(instructions.includes(phrase), phrase);
+  const tools = (await client.listTools()).tools;
+  for (const [name, path] of [["save_page_wiki_topics", "topics"], ["create_page", "wikiTopics"]]) {
+    const patch = tools.find(tool => tool.name === name).inputSchema.properties[path].items.properties;
+    assert.match(patch.title.description, /여러 문서/);
+    assert.match(patch.createToken.description, /existingTopics/);
+    assert.match(patch.expectedVersion.description, /createToken/);
+  }
+  assert.match(tools.find(tool => tool.name === "list_wiki_topics").description, /항목/);
+});
