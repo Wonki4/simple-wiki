@@ -48,10 +48,22 @@ export async function hasWiki(spaceId: string): Promise<boolean> {
   return (await prisma.page.count({ where: liveWiki(spaceId), take: 1 })) > 0;
 }
 
-export async function listWikiPages(spaceId: string, opts: { q: string; offset: number; limit: number }) {
+// withoutRoles: 개요·작성 규칙을 뺀 일반 페이지만(웹 목록용)
+function listWhere(spaceId: string, q: string, withoutRoles: boolean) {
+  return {
+    ...liveWiki(spaceId), ...(withoutRoles && { wikiRole: null }),
+    ...(q && { OR: [{ title: { contains: q, mode: "insensitive" as const } }, { content: { contains: q, mode: "insensitive" as const } }] }),
+  };
+}
+
+export function countWikiPages(spaceId: string, opts: { q: string; withoutRoles?: boolean }) {
+  return prisma.page.count({ where: listWhere(spaceId, opts.q.trim(), opts.withoutRoles ?? false) });
+}
+
+export async function listWikiPages(spaceId: string, opts: { q: string; offset: number; limit: number; withoutRoles?: boolean }) {
   const q = opts.q.trim();
   const rows = await prisma.page.findMany({
-    where: { ...liveWiki(spaceId), ...(q && { OR: [{ title: { contains: q, mode: "insensitive" } }, { content: { contains: q, mode: "insensitive" } }] }) },
+    where: listWhere(spaceId, q, opts.withoutRoles ?? false),
     orderBy: [{ title: "asc" }, { slug: "asc" }],
     skip: opts.offset, take: opts.limit + 1,
     select: { slug: true, title: true, wikiRole: true, content: true, version: true, updatedAt: true, wikiSources: { select: sourceSelect } },

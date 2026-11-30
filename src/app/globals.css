@@ -1210,6 +1210,7 @@ mark {
 .backlinks__list li { min-width: 0; }
 .backlinks__list a { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
   padding-block: .3rem; color: var(--ink-2); font-size: .875rem; line-height: 1.5; overflow-wrap: anywhere; }
+.backlinks__kind { color: var(--muted); }
 .backlinks__list a:hover { color: var(--link); text-decoration: underline; }
 .backlinks__list.is-expanded { max-height: min(18rem, 50dvh); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
 .backlinks__toggle { display: inline-flex; align-items: center; gap: .3rem; min-height: 2rem; margin-top: .55rem;

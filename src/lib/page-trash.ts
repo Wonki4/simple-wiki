@@ -30,7 +30,7 @@ export async function listPageTrash(spaceId: string) {
     where: { spaceId, deletedAt: { not: null } },
     orderBy: [{ deletedAt: "desc" }, { id: "asc" }],
     select: {
-      id: true, title: true, deletedSlug: true, deletedAt: true, deletedById: true,
+      id: true, title: true, kind: true, deletedSlug: true, deletedAt: true, deletedById: true,
       parent: { select: { title: true } },
     },
   });
@@ -40,7 +40,7 @@ export async function listPageTrash(spaceId: string) {
   });
   const names = new Map(users.map(user => [user.id, user.name]));
   return pages.map(page => ({
-    id: page.id, title: page.title, slug: page.deletedSlug!, deletedAt: page.deletedAt!,
+    id: page.id, title: page.title, kind: page.kind, slug: page.deletedSlug!, deletedAt: page.deletedAt!,
     deletedBy: names.get(page.deletedById!) || "알 수 없음", parentTitle: page.parent?.title ?? null,
   }));
 }
