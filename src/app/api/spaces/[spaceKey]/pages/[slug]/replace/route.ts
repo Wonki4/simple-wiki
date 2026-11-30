@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { editSource, requireApiSpaceRole } from "@/lib/api-auth";
 import { replaceInPage } from "@/lib/pages";
 import { PageConflictError, ReplaceError } from "@/lib/page-edits";
+import { rejectWikiPage } from "@/lib/wiki-page-guard";
 
 // POST /api/spaces/{spaceKey}/pages/{slug}/replace — old_string을 정확히 1곳 치환 (editor 권한)
 // body: { old_string: string, new_string: string, expectedVersion?: number }
@@ -13,6 +14,8 @@ export async function POST(
   const slug = decodeURIComponent(rawSlug);
   const auth = await requireApiSpaceRole(req, spaceKey, "editor");
   if (!auth.ok) return auth.response;
+  const wikiPage = await rejectWikiPage(auth.space.id, slug);
+  if (wikiPage) return wikiPage;
 
   let body: { old_string?: unknown; new_string?: unknown; expectedVersion?: unknown };
   try {

@@ -4,6 +4,7 @@ import { prisma } from "./db";
 import { invalidateBacklinks, invalidateWikiNames } from "./wiki-link-destinations";
 import { invalidatePageCache } from "./page-render-cache";
 import { slugify } from "./slug";
+import { wikiSlug } from "./wiki-page-slug";
 
 function refreshVisibility(spaceId: string, id: string) {
   invalidateBacklinks();
@@ -46,14 +47,25 @@ export async function listPageTrash(spaceId: string) {
 
 export async function restoreTrashedPage(spaceId: string, id: string, requestedSlug?: string) {
   const alternate = requestedSlug?.trim();
-  const newSlug = alternate ? slugify(alternate) : undefined;
+  const trashed = await prisma.page.findFirst({
+    where: { spaceId, id, deletedAt: { not: null } }, select: { kind: true },
+  });
+  // 위키 페이지는 어떤 주소로 복원해도 wiki- 접두사를 유지한다. status·reviews는 위키 탭 하위 경로라 쓸 수 없다.
+  const isWiki = trashed?.kind === "wiki";
+  const base = alternate ? slugify(alternate) : undefined;
+  const newSlug = isWiki && base ? (wikiSlug(base) ?? undefined) : base;
   // 정적 라우트(new, settings)는 문서 주소로 열 수 없다.
-  if (alternate && (!newSlug || newSlug === "new" || newSlug === "settings")) {
+  if (alternate && (!newSlug || (!isWiki && (newSlug === "new" || newSlug === "settings")))) {
     return { status: "invalid" } as const;
   }
   try {
+    // 같은 역할의 위키 페이지가 이미 살아 있으면 역할 없이 복원한다(역할당 하나만 허용).
     const restored = await prisma.$queryRaw<{ slug: string }[]>`
       UPDATE "Page" SET slug = COALESCE(${newSlug ?? null}::text, "deletedSlug"),
+        "wikiRole" = CASE WHEN "wikiRole" IS NOT NULL AND EXISTS (
+          SELECT 1 FROM "Page" other WHERE other."spaceId" = "Page"."spaceId"
+            AND other."wikiRole" = "Page"."wikiRole" AND other."deletedAt" IS NULL AND other.id <> "Page".id
+        ) THEN NULL ELSE "wikiRole" END,
         "deletedSlug" = NULL, "deletedAt" = NULL, "deletedById" = NULL
       WHERE "spaceId" = ${spaceId} AND id = ${id} AND "deletedAt" IS NOT NULL
       RETURNING slug

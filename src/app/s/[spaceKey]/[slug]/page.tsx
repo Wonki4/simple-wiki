@@ -45,7 +45,7 @@ export default async function PageView({
       <main className="py-20 text-center">
         <p className="eyebrow">404</p>
         <h1 className="page-title mt-3">아직 없는 페이지입니다</h1>
-        {canEdit ? (
+        {slug.startsWith("wiki-") ? null : canEdit ? (
           <Link
             href={`/s/${spaceKey}/new?title=${encodeURIComponent(slug)}`}
             className="btn btn-primary mt-5 inline-flex"

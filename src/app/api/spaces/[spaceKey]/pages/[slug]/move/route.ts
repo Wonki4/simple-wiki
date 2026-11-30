@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { requireApiSpaceRole } from "@/lib/api-auth";
 import { movePageInSpace } from "@/lib/pages";
+import { rejectWikiPage } from "@/lib/wiki-page-guard";
 
 // POST /api/spaces/{spaceKey}/pages/{slug}/move — 트리 이동 (editor 권한)
 // body: { parent: string | null }  — parent는 부모 slug, null이면 최상위.
@@ -12,6 +13,8 @@ export async function POST(
   const slug = decodeURIComponent(rawSlug);
   const auth = await requireApiSpaceRole(req, spaceKey, "editor");
   if (!auth.ok) return auth.response;
+  const wikiPage = await rejectWikiPage(auth.space.id, slug);
+  if (wikiPage) return wikiPage;
 
   let body: { parent?: unknown };
   try {

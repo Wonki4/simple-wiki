@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { editSource, requireApiSpaceRole } from "@/lib/api-auth";
 import { appendToPage } from "@/lib/pages";
 import { PageConflictError } from "@/lib/page-edits";
+import { rejectWikiPage } from "@/lib/wiki-page-guard";
 
 // POST /api/spaces/{spaceKey}/pages/{slug}/append — 본문 끝에 마크다운 추가 (editor 권한)
 // body: { content: string, expectedVersion?: number }
@@ -13,6 +14,8 @@ export async function POST(
   const slug = decodeURIComponent(rawSlug);
   const auth = await requireApiSpaceRole(req, spaceKey, "editor");
   if (!auth.ok) return auth.response;
+  const wikiPage = await rejectWikiPage(auth.space.id, slug);
+  if (wikiPage) return wikiPage;
 
   let body: { content?: unknown; expectedVersion?: unknown };
   try {
