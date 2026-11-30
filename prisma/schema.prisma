@@ -189,13 +189,50 @@ model Page {
   linksFrom    PageLink[]
   likes        Like[]
   comments     Comment[]
+  // LLM Wiki 페이지: kind = wiki이면 slug는 "wiki-" + slugify(제목). 부분 유니크 인덱스는 마이그레이션 SQL에만 있다.
+  kind         PageKind                 @default(document)
+  wikiRole     WikiRole?
+  wikiSources  WikiPageSource[]         @relation("WikiSources")
+  wikiCitedBy  WikiPageSource[]         @relation("WikiCitedBy")
+  wikiReview   WikiSourceReview?
 
   @@unique([spaceId, slug])
   @@index([spaceId, deletedAt])
+  @@index([spaceId, kind, deletedAt])
   @@index([searchVector], type: Gin)
   @@index([title(ops: raw("gin_trgm_ops"))], type: Gin, map: "Page_title_trgm_idx")
   @@index([content(ops: raw("gin_trgm_ops"))], type: Gin, map: "Page_content_trgm_idx")
   @@index([parentId])
+}
+
+enum PageKind {
+  document
+  wiki
+}
+
+enum WikiRole {
+  overview
+  rules
+}
+
+// 위키 페이지가 근거로 삼은 원문과 그 버전. 위키 페이지를 저장할 때마다 전부 다시 쓴다.
+model WikiPageSource {
+  wikiPageId    String
+  wikiPage      Page   @relation("WikiSources", fields: [wikiPageId], references: [id], onDelete: Cascade)
+  sourcePageId  String
+  sourcePage    Page   @relation("WikiCitedBy", fields: [sourcePageId], references: [id], onDelete: Cascade)
+  sourceVersion Int
+
+  @@id([wikiPageId, sourcePageId])
+  @@index([sourcePageId])
+}
+
+// 원문이 위키에 반영된 버전("반영할 내용 없음" 포함)
+model WikiSourceReview {
+  pageId     String   @id
+  page       Page     @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  version    Int
+  reviewedAt DateTime @default(now())
 }
 
 // A separate agent-designed view of one Markdown revision.
