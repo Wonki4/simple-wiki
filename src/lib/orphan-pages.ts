@@ -19,12 +19,13 @@ export async function listOrphanPages(space: SpaceRef, readable: SpaceRef[]) {
 
   // 이전 문서와 일반 마크다운 링크는 PageLink 색인만으로 찾을 수 없다.
   // 읽을 수 있는 현재 본문을 묶어서 읽고, 같은 문서를 대상으로 매번 다시 파싱하지 않는다.
+  // LLM Wiki 페이지의 인용은 세지 않는다: 위키 페이지만 링크한 문서도 고아 문서다.
   const batchSize = 100;
   let after: string | undefined;
   while (orphans.size) {
     const sources = await prisma.page.findMany({
       where: {
-        spaceId: { in: readableIds }, deletedAt: null, id: { gt: after },
+        spaceId: { in: readableIds }, deletedAt: null, kind: "document", id: { gt: after },
         OR: [{ content: { contains: "[" } }, { content: { contains: "/" } }, { content: { contains: "&" } }],
       },
       select: { id: true, slug: true, content: true, space: { select: { id: true, key: true } } },

@@ -25,10 +25,10 @@ export async function createPage(spaceKey: string, parentSlug: string | null, dr
   let parentId: string | null = null;
   if (parentSlug) {
     const parent = await prisma.page.findUnique({
-      where: { deletedAt: null, spaceId_slug: { spaceId: space.id, slug: parentSlug } },
+      where: { deletedAt: null, kind: "document", spaceId_slug: { spaceId: space.id, slug: parentSlug } },
       select: { id: true },
     });
-    // 부모가 그사이 삭제된 경우 — 조용히 최상위로 만들지 않고 명시적으로 알린다.
+    // 부모가 그사이 삭제된 경우 — 조용히 최상위로 만들지 않고 명시적으로 알린다. LLM Wiki 페이지는 부모가 될 수 없다.
     if (!parent) {
       return { error: "부모 문서가 없습니다. 작성 내용을 복사한 뒤 다른 위치에 저장하세요." };
     }

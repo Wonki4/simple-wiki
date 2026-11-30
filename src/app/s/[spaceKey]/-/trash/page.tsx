@@ -3,6 +3,7 @@ import { SpaceCollectionNav } from "@/components/SpaceCollectionNav";
 import { requireSpaceRole } from "@/lib/access";
 import { listPageTrash } from "@/lib/page-trash";
 import { restoreFromTrash } from "@/actions/pages";
+import { wikiPath } from "@/lib/wiki-page-slug";
 
 export default async function TrashPage({ params, searchParams }: {
   params: Promise<{ spaceKey: string }>;
@@ -22,13 +23,16 @@ export default async function TrashPage({ params, searchParams }: {
       <ul className="trash-list">
         {pages.map(p => {
           const changeAddress = item === p.id && (error === "taken" || error === "invalid");
+          // 위키 페이지 주소는 접두사(wiki-) 없는 path로 받는다. 복원할 때 서버가 접두사를 붙인다.
+          const isWiki = p.kind === "wiki";
+          const invalidHint = isWiki ? "다른 주소를 입력하세요." : "다른 문서 주소를 입력하세요. new와 settings는 스페이스 화면에서 사용합니다.";
           return <li key={p.id}>
-            <div><strong>{p.title}</strong> <span className="meta">/{p.slug}</span>{p.kind === "wiki" && <span className="meta"> · LLM Wiki</span>}</div>
+            <div><strong>{p.title}</strong> <span className="meta">/{p.slug}</span>{isWiki && <span className="meta"> · LLM Wiki</span>}</div>
             <p className="meta">{p.parentTitle ?? "최상위"} · {p.deletedBy} 삭제 · <time dateTime={p.deletedAt.toISOString()}>{p.deletedAt.toISOString().slice(0, 16).replace("T", " ")} UTC</time></p>
             <form action={restoreFromTrash.bind(null, spaceKey, p.id)}>
               {changeAddress && <>
-                <p className="notice notice-warn" role="alert">{error === "taken" ? "기존 주소를 다른 문서가 사용 중입니다." : "다른 문서 주소를 입력하세요. new와 settings는 스페이스 화면에서 사용합니다."}</p>
-                <label>복원할 주소 <input name="slug" className="input" required defaultValue={p.slug} /></label>
+                <p className="notice notice-warn" role="alert">{error === "taken" ? "기존 주소를 다른 문서가 사용 중입니다." : invalidHint}</p>
+                <label>복원할 주소 <input name="slug" className="input" required defaultValue={isWiki ? wikiPath(p.slug) : p.slug} /></label>
               </>}
               <button className="btn btn-ghost btn-sm">복원</button>
             </form>

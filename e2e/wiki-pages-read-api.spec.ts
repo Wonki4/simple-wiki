@@ -78,6 +78,12 @@ test("위키 페이지 조회·상태·반영 표시", async ({ request }) => {
     expect(typeof listedP.excerpt).toBe("string");
     expect(listedP.excerpt).toContain("핵심은 원문 A와 원문 B에 있다.");
     expect((await (await request.get(`${wiki}?q=${encodeURIComponent("핵심")}`, { headers: viewer })).json()).pages).toHaveLength(1);
+    // 웹 탭과 같은 검색어 검사: NUL이나 160자 초과는 400
+    for (const q of ["%00", "가".repeat(161)]) {
+      const bad = await request.get(`${wiki}?q=${q}`, { headers: viewer });
+      expect(bad.status(), q.slice(0, 5)).toBe(400);
+      expect((await bad.json()).error).toBe("검색어가 올바르지 않습니다.");
+    }
 
     // 4. 상태
     let s = await status();

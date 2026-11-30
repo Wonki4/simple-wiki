@@ -1,4 +1,4 @@
-import { Prisma, type WikiRole } from "@prisma/client";
+import { Prisma, type PageKind, type WikiRole } from "@prisma/client";
 import { prisma } from "./db";
 import { JsonInputError } from "./bounded-json";
 import { PageConflictError } from "./page-edits";
@@ -84,16 +84,21 @@ function roleTaken(holder: { slug: string } | null, role: WikiRole) {
   return new WikiPageError(`이 스페이스에는 ${role === "overview" ? "개요" : "작성 규칙"} 페이지가 이미 있습니다.`, 409, holder ? { slug: wikiPath(holder.slug) } : {});
 }
 
+// 새 위키 페이지의 주소(wiki-…)를 이미 쓰는 페이지가 있다. 위키 페이지면 그 path(slug)를 알려 고치게 하고,
+// 원문 문서면 위키 도구로 열 수 없는 주소이므로 conflictsWith로 다른 제목을 쓰게 한다.
+function addressTaken(kind: PageKind, slug: string) {
+  return kind === "wiki"
+    ? new WikiPageError("같은 주소의 페이지가 이미 있습니다. 다른 제목을 쓰거나 PUT으로 고치세요.", 409, { slug: wikiPath(slug) })
+    : new WikiPageError("이 제목의 주소를 이미 원문 문서가 쓰고 있습니다. 다른 제목을 쓰세요.", 409, { conflictsWith: slug });
+}
+
 export async function createWikiPage(input: WikiPageWrite & { role?: WikiRole }): Promise<{ slug: string; version: number }> {
   const title = checkedTitle(input.title);
   const slug = wikiSlug(title);
   if (!slug) throw new WikiPageError("제목으로 주소를 만들 수 없습니다. 글자나 숫자가 있는 다른 제목을 쓰세요(status, reviews는 쓸 수 없습니다).", 400);
 
   const existing = await prisma.page.findFirst({ where: { spaceId: input.spaceId, slug, deletedAt: null }, select: { kind: true } });
-  if (existing) {
-    throw new WikiPageError("같은 주소의 페이지가 이미 있습니다. 다른 제목을 쓰거나 PUT으로 고치세요.", 409,
-      { slug: existing.kind === "wiki" ? wikiPath(slug) : slug });
-  }
+  if (existing) throw addressTaken(existing.kind, slug);
   const conflictsWith = (await getWikiDestinations(input.spaceId)).get(slug);
   if (conflictsWith && conflictsWith !== slug) {
     throw new WikiPageError("이 제목의 위키 링크가 이미 원문 문서를 가리키고 있습니다. 다른 제목을 쓰세요.", 409, { conflictsWith });
@@ -113,9 +118,8 @@ export async function createWikiPage(input: WikiPageWrite & { role?: WikiRole })
     });
     if (!result.created) {
       // 사전 검사 뒤에 같은 주소나 같은 역할의 페이지가 먼저 만들어졌다(ON CONFLICT DO NOTHING).
-      if (await prisma.page.findFirst({ where: { spaceId: input.spaceId, slug, deletedAt: null }, select: { id: true } })) {
-        throw new WikiPageError("같은 주소의 페이지가 이미 있습니다. 다른 제목을 쓰거나 PUT으로 고치세요.", 409, { slug: wikiPath(slug) });
-      }
+      const holder = await prisma.page.findFirst({ where: { spaceId: input.spaceId, slug, deletedAt: null }, select: { kind: true } });
+      if (holder) throw addressTaken(holder.kind, slug);
       if (input.role) throw roleTaken(await roleHolder(input.spaceId, input.role), input.role);
       throw new PageConflictError(0);
     }

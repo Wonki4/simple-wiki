@@ -3,7 +3,7 @@ import { editSource, requireApiSpaceRole } from "@/lib/api-auth";
 import { getSpaceTree } from "@/lib/space-tree";
 import { prisma } from "@/lib/db";
 import { createPageInSpace } from "@/lib/pages";
-import { wikiWriteNotice } from "@/lib/wiki-pages";
+import { wikiWriteNoticeOrNull } from "@/lib/wiki-pages";
 
 // GET /api/spaces/{spaceKey}/pages — 스페이스의 페이지 목록(제목/slug/수정시각)
 export async function GET(req: NextRequest, ctx: { params: Promise<{ spaceKey: string }> }) {
@@ -43,8 +43,9 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ spaceKey: 
   const parentSlug = typeof body.parent === "string" && body.parent !== "" ? body.parent : null;
   let parentId: string | null = null;
   if (parentSlug) {
+    // LLM Wiki 페이지는 문서의 부모가 될 수 없다(없는 부모와 같은 응답).
     const parent = await prisma.page.findUnique({
-      where: { deletedAt: null, spaceId_slug: { spaceId: auth.space.id, slug: parentSlug } },
+      where: { deletedAt: null, kind: "document", spaceId_slug: { spaceId: auth.space.id, slug: parentSlug } },
       select: { id: true },
     });
     if (!parent) {
@@ -80,7 +81,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ spaceKey: 
       title: title.trim(),
       version: 1,
       url: `/s/${spaceKey}/${encodeURIComponent(result.slug)}`,
-      wiki: await wikiWriteNotice(auth.space.id, result.pageId!),
+      wiki: await wikiWriteNoticeOrNull(auth.space.id, result.pageId!),
     },
     { status: 201 },
   );

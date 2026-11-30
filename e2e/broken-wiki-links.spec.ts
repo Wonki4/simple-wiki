@@ -85,3 +85,21 @@ test("원본 문서별 누락 문서·소제목을 검사하고 복구 사항과
     await db.$disconnect();
   }
 });
+
+test("없는 LLM Wiki 페이지 링크에는 문서 만들기 링크를 주지 않는다", async ({ page }) => {
+  const db = new PrismaClient();
+  const space = await db.space.create({ data: { key: `wikilinks-${Date.now()}`, name: "위키 링크 검사" } });
+  try {
+    await login(page, "wiki-admin", "admin1234");
+    const source = await createPage(page, space.key, "안내", "[[wiki/없는 위키 페이지]] [[없는 문서]]");
+    await page.goto(`/s/${space.key}/-/broken-links`);
+    const group = page.getByRole("region", { name: source });
+    const issue = (target: string) => group.getByRole("listitem").filter({ hasText: `[[${target}]]` });
+    await expect(issue("wiki/없는 위키 페이지")).toContainText("대상 문서를 찾을 수 없음");
+    await expect(issue("wiki/없는 위키 페이지").getByRole("link")).toHaveCount(0);
+    await expect(issue("없는 문서").getByRole("link", { name: "대상 문서 만들기" })).toBeVisible();
+  } finally {
+    await db.space.delete({ where: { id: space.id } });
+    await db.$disconnect();
+  }
+});

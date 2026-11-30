@@ -7,13 +7,13 @@ export type SourceRef = { slug: string; version: number };
 
 // 본문이 인용한 같은 스페이스 원문 문서(slug 집합)와, 해석되지 않는 링크 이름.
 // 옛 제목·섹션 링크도 그 문서를 인용한 것이다. 다른 스페이스·위키 페이지·현재 문서 안의 섹션 링크는 보지 않는다.
+// 렌더러와 같이 해석한다: "2026: 회고"처럼 스페이스 접두사로 보이는 제목도 이 스페이스의 문서가 있으면 그 문서다.
 export function citedDocuments(content: string, spaceKey: string, names: Map<string, string>, wikiSlugs: Set<string>) {
   const cited = new Set<string>();
   const missing = new Set<string>();
   for (const link of extractWikiLinks(content)) {
-    if (link.space && link.space !== spaceKey) continue;
     const target = resolveWikiLink(link, { spaceKey, destinations: names });
-    if (!target) continue;
+    if (!target || target.spaceKey !== spaceKey) continue;
     if (target.kind === "missing") {
       if (!isWikiLinkName(target.title)) missing.add(target.title);
     } else if (target.slug && !wikiSlugs.has(target.slug)) {

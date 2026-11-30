@@ -331,14 +331,15 @@ export async function movePageInSpace(input: {
     await tx.$queryRaw`SELECT id FROM "Space" WHERE id = ${input.spaceId} FOR UPDATE`;
     const pages = await tx.page.findMany({
       where: { spaceId: input.spaceId },
-      select: { id: true, slug: true, parentId: true, deletedAt: true },
+      select: { id: true, slug: true, parentId: true, deletedAt: true, kind: true },
     });
     const page = pages.find(p => !p.deletedAt && p.slug === input.slug);
     if (!page) return { ok: false, reason: "not-found" };
 
     let parentId: string | null = null;
     if (input.parentSlug !== null) {
-      const parent = pages.find(p => !p.deletedAt && p.slug === input.parentSlug);
+      // LLM Wiki 페이지는 문서의 부모가 될 수 없다(없는 부모와 같게 처리).
+      const parent = pages.find(p => !p.deletedAt && p.kind === "document" && p.slug === input.parentSlug);
       if (!parent) return { ok: false, reason: "parent-not-found" };
       if (selfAndDescendantIds(pages, page.id).has(parent.id)) return { ok: false, reason: "cycle" };
       parentId = parent.id;
