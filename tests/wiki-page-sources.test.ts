@@ -16,6 +16,13 @@ it("같은 스페이스를 key로 쓴 링크와 현재 문서 섹션 링크를 �
   expect(r.missing).toEqual([]);
 });
 
+it("스페이스 접두사처럼 보이는 제목의 로컬 문서는 렌더러와 같이 인용으로 센다", () => {
+  const local = new Map([...names, ["2026-회고", "2026-회고"]]);
+  const r = citedDocuments("[[2026: 회고]] [[2026: 없는 회고]] [[other:회의록]]", "eng", local, wiki);
+  expect([...r.cited]).toEqual(["2026-회고"]);
+  expect(r.missing).toEqual([]);
+});
+
 it("본문 인용과 sources의 차이를 양쪽으로 알려 준다", () => {
   expect(diffSources(new Set(["a", "b"]), [{ slug: "b", version: 1 }, { slug: "c", version: 2 }]))
     .toEqual({ notInSources: ["a"], notInBody: ["c"] });

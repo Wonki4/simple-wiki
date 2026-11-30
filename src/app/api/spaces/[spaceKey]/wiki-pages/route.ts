@@ -3,7 +3,7 @@ import { editSource, requireApiSpaceRole } from "@/lib/api-auth";
 import { readWikiPageInput } from "@/lib/wiki-pages-input";
 import { createWikiPage, wikiPageErrorResponse } from "@/lib/wiki-pages-write";
 import { listWikiPages } from "@/lib/wiki-pages";
-import { pageWindow } from "@/lib/wiki-pages-query";
+import { pageWindow, wikiQuery } from "@/lib/wiki-pages-query";
 import { wikiLinkText, wikiSlugOfPath } from "@/lib/wiki-page-slug";
 
 // GET /api/spaces/{spaceKey}/wiki-pages?q=&offset=&limit= — 위키 페이지 목록 (viewer 권한)
@@ -13,7 +13,9 @@ export async function GET(request: NextRequest, ctx: { params: Promise<{ spaceKe
   if (!auth.ok) return auth.response;
   const window = pageWindow(request.nextUrl.searchParams);
   if (!window) return Response.json({ error: "offset과 limit이 올바르지 않습니다." }, { status: 400 });
-  return Response.json(await listWikiPages(auth.space.id, { q: request.nextUrl.searchParams.get("q") ?? "", ...window }));
+  const q = wikiQuery(request.nextUrl.searchParams.get("q"));
+  if (q === null) return Response.json({ error: "검색어가 올바르지 않습니다." }, { status: 400 });
+  return Response.json(await listWikiPages(auth.space.id, { q, ...window }));
 }
 
 // POST /api/spaces/{spaceKey}/wiki-pages — 새 LLM Wiki 페이지 (editor 권한)

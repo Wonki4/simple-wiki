@@ -25,7 +25,7 @@ test("문서 목록·링크 자동완성·링크 해석은 LLM Wiki 페이지를
 
     const source = await request.post(`${api}/pages`, { headers: write, data: { title: "장애 대응 절차", content: "장애 대응은 당번이 맡는다." } });
     expect(source.status()).toBe(201);
-    const content = "장애 대응 위키 페이지 본문";
+    const content = "장애 대응 위키 페이지 본문은 [[장애 대응 절차]]를 인용한다.";
     await db.page.create({ data: {
       spaceId: space.id, slug: "wiki-장애-대응", title: "장애 대응", content, kind: "wiki",
       createdById: userId, updatedById: userId,
@@ -59,6 +59,13 @@ test("문서 목록·링크 자동완성·링크 해석은 LLM Wiki 페이지를
     await expect(page.locator(`a.wiki-link[href$="${encodeURIComponent("wiki-장애-대응")}"]`)).toHaveText("장애 대응");
     await expect(page.locator("a.wiki-link-missing")).toHaveCount(1);
     await expect(page.locator("a.wiki-link:not(.wiki-link-missing)")).toHaveCount(1);
+
+    // 위키 페이지만 링크한 문서는 여전히 고아 문서다
+    await page.goto(`/s/${space.key}/-/orphan-pages`);
+    const orphans = page.locator("main .recent-list a");
+    await expect(orphans.filter({ hasText: "장애 대응 절차" })).toHaveCount(1);
+    await expect(orphans.filter({ hasText: "링크 확인" })).toHaveCount(1);
+    await expect(orphans).toHaveCount(2);
   } finally {
     await db.space.delete({ where: { id: space.id } });
     await db.user.deleteMany({ where: { id: userId } });

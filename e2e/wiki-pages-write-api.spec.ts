@@ -68,7 +68,9 @@ test("위키 페이지를 만들고 고치고 지우며 오류 표의 각 경우
     await doc("Wiki 사용법", "문서");
     const taken = await request.post(wikiUrl, { headers: write, data: { title: "사용법", content: "", expectedVersion: 0, sources: [] } });
     expect(taken.status()).toBe(409);
-    expect(await taken.json()).toMatchObject({ slug: "wiki-사용법" });
+    const takenBody = await taken.json();
+    expect(takenBody).toMatchObject({ conflictsWith: "wiki-사용법" });
+    expect(takenBody).not.toHaveProperty("slug");
     // 새 slug(wiki-개요)가 이미 원문 문서의 이름으로 해석된다: slug "개요-문서", 제목 "Wiki 개요"
     await doc("개요 문서", "");
     await db.page.update({ where: { spaceId_slug: { spaceId: space.id, slug: "개요-문서" } }, data: { title: "Wiki 개요" } });

@@ -3,6 +3,7 @@ import { SpaceCollectionNav } from "@/components/SpaceCollectionNav";
 import { listReadableSpaces, requireSpaceRole } from "@/lib/access";
 import { listBrokenWikiLinks } from "@/lib/broken-wiki-links";
 import { effectiveSpaceRole, hasRole } from "@/lib/permissions";
+import { isWikiLinkName } from "@/lib/wiki-page-slug";
 
 export default async function BrokenLinksPage({ params }: { params: Promise<{ spaceKey: string }> }) {
   const { spaceKey } = await params;
@@ -39,7 +40,7 @@ export default async function BrokenLinksPage({ params }: { params: Promise<{ sp
                 </div>
                 {issue.missing === "section"
                   ? <Link className="linklike text-sm" href={`${base}/${encodeURIComponent(issue.slug)}`}>대상 문서 열기</Link>
-                  : writable.has(issue.spaceKey) && <Link className="linklike text-sm" href={`${base}/new?title=${encodeURIComponent(issue.title)}`}>대상 문서 만들기</Link>}
+                  : writable.has(issue.spaceKey) && !isWikiLinkName(issue.title) && <Link className="linklike text-sm" href={`${base}/new?title=${encodeURIComponent(issue.title)}`}>대상 문서 만들기</Link>}
               </li>;
             })}</ul>
           </section>;

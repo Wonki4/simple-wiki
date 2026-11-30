@@ -49,14 +49,54 @@ test("문서 쓰기 경로는 LLM Wiki 페이지를 409로 거절하고 wiki/ �
     const after = await db.page.findUniqueOrThrow({ where: { id: wikiPage.id } });
     expect([after.content, after.version, after.deletedAt]).toEqual([content, 1, null]);
 
+    // 위키 페이지는 문서의 부모가 될 수 없다: 없는 부모와 같은 응답
+    const childOfWiki = await request.post(`${api}/pages`, { headers: write, data: { title: "하위 문서", content: "", parent: "wiki-장애-대응" } });
+    expect(childOfWiki.status()).toBe(422);
+    expect((await childOfWiki.json()).error).toBe("부모 문서가 없습니다.");
+    expect((await request.post(`${api}/pages`, { headers: write, data: { title: "옮길 문서", content: "" } })).status()).toBe(201);
+    const moved = await request.post(`${api}/pages/${encodeURIComponent("옮길-문서")}/move`, { headers: write, data: { parent: "wiki-장애-대응" } });
+    expect(moved.status()).toBe(422);
+    expect((await moved.json()).error).toBe("부모 문서가 없습니다.");
+    expect((await db.page.findFirstOrThrow({ where: { spaceId: space.id, slug: "옮길-문서" } })).parentId).toBeNull();
+
     // 휴지통에서 다른 주소로 복원하면 wiki- 접두사가 유지된다
-    await db.page.update({ where: { id: wikiPage.id }, data: { deletedSlug: "wiki-장애-대응", slug: `trash:${wikiPage.id}`, deletedAt: new Date(), deletedById: userId } });
+    const trash = (deletedSlug: string) => db.page.update({ where: { id: wikiPage.id }, data: { deletedSlug, slug: `trash:${wikiPage.id}`, deletedAt: new Date(), deletedById: userId } });
+    await trash("wiki-장애-대응");
     const restored = await request.post(`${api}/trash/${wikiPage.id}/restore?slug=${encodeURIComponent("새 주소")}`, { headers: write });
     expect(restored.status()).toBe(200);
     expect((await restored.json()).slug).toBe("wiki-새-주소");
+    // 저장된 slug처럼 wiki-가 붙은 주소를 넣어도 접두사가 두 번 붙지 않는다
+    await trash("wiki-새-주소");
+    const prefixed = await request.post(`${api}/trash/${wikiPage.id}/restore?slug=${encodeURIComponent("wiki-장애-대응-2")}`, { headers: write });
+    expect(prefixed.status()).toBe(200);
+    expect((await prefixed.json()).slug).toBe("wiki-장애-대응-2");
   } finally {
     await db.space.delete({ where: { id: space.id } });
     await db.user.deleteMany({ where: { id: userId } });
+    await db.$disconnect();
+  }
+});
+
+test("휴지통의 위키 페이지 복원 주소는 접두사 없는 path로 채워지고 문서용 안내를 보이지 않는다", async ({ page }) => {
+  const db = new PrismaClient();
+  const space = await db.space.create({ data: { key: `wikitrash-${randomUUID()}`, name: "위키 휴지통" } });
+  try {
+    const admin = await db.user.findFirstOrThrow({ select: { id: true } });
+    const trashed = await db.page.create({ data: {
+      spaceId: space.id, slug: `trash:${randomUUID()}`, deletedSlug: "wiki-배포-롤백", deletedAt: new Date(), deletedById: admin.id,
+      title: "배포 롤백", content: "본문", kind: "wiki", createdById: admin.id, updatedById: admin.id,
+      revisions: { create: { version: 1, title: "배포 롤백", content: "본문", authorId: admin.id, source: "web" } },
+    } });
+    await login(page, "wiki-admin", "admin1234");
+    await page.goto(`/s/${space.key}/-/trash?item=${trashed.id}&error=invalid`);
+    await expect(page.locator("main").getByRole("alert")).toHaveText("다른 주소를 입력하세요.");
+    const address = page.getByLabel("복원할 주소");
+    await expect(address).toHaveValue("배포-롤백");
+    await address.fill("배포-롤백-2");
+    await page.getByRole("button", { name: "복원" }).click();
+    await expect.poll(async () => (await db.page.findUniqueOrThrow({ where: { id: trashed.id } })).slug).toBe("wiki-배포-롤백-2");
+  } finally {
+    await db.space.delete({ where: { id: space.id } });
     await db.$disconnect();
   }
 });

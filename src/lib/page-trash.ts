@@ -4,7 +4,7 @@ import { prisma } from "./db";
 import { invalidateBacklinks, invalidateWikiNames } from "./wiki-link-destinations";
 import { invalidatePageCache } from "./page-render-cache";
 import { slugify } from "./slug";
-import { wikiSlug } from "./wiki-page-slug";
+import { wikiPath, wikiSlug } from "./wiki-page-slug";
 
 function refreshVisibility(spaceId: string, id: string) {
   invalidateBacklinks();
@@ -51,9 +51,10 @@ export async function restoreTrashedPage(spaceId: string, id: string, requestedS
     where: { spaceId, id, deletedAt: { not: null } }, select: { kind: true },
   });
   // 위키 페이지는 어떤 주소로 복원해도 wiki- 접두사를 유지한다. status·reviews는 위키 탭 하위 경로라 쓸 수 없다.
+  // 저장된 slug처럼 wiki-가 붙은 주소를 받으면 접두사를 한 번 떼고 다시 붙인다.
   const isWiki = trashed?.kind === "wiki";
   const base = alternate ? slugify(alternate) : undefined;
-  const newSlug = isWiki && base ? (wikiSlug(base) ?? undefined) : base;
+  const newSlug = isWiki && base ? (wikiSlug(wikiPath(base)) ?? undefined) : base;
   // 정적 라우트(new, settings)는 문서 주소로 열 수 없다.
   if (alternate && (!newSlug || (!isWiki && (newSlug === "new" || newSlug === "settings")))) {
     return { status: "invalid" } as const;

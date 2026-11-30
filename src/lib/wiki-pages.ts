@@ -218,6 +218,16 @@ export async function wikiWriteNotice(spaceId: string, pageId: string) {
   return { citedBy: rows.map(row => ({ slug: wikiPath(row.wikiPage.slug), title: row.wikiPage.title, citedVersion: row.sourceVersion })) };
 }
 
+// 문서 쓰기가 커밋된 뒤에 붙이는 안내라서 실패해도 쓰기 응답을 실패로 바꾸지 않는다.
+export async function wikiWriteNoticeOrNull(spaceId: string, pageId: string) {
+  try {
+    return await wikiWriteNotice(spaceId, pageId);
+  } catch (error) {
+    console.error("[llm-wiki] 문서 쓰기 응답의 위키 안내를 만들지 못했습니다.", error);
+    return null;
+  }
+}
+
 export async function recentWikiChanges(spaceId: string, limit: number) {
   const revisions = await prisma.pageRevision.findMany({
     where: { page: liveWiki(spaceId) },
