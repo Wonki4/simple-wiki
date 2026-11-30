@@ -110,3 +110,19 @@ it("없는 [[wiki/…]] 링크는 문서 만들기 링크 대신 안내 표시�
   expect(html).toContain("아직 없는 LLM Wiki 페이지");
   expect(html).toContain(`/s/eng/new?title=${encodeURIComponent("없는 문서")}`);
 });
+
+it("라벨 없는 [[wiki/…]] 링크는 wiki/ 접두사 없이 보이고 명시한 라벨과 일반 문서 링크는 그대로다", async () => {
+  const { renderMarkdown } = await import("@/lib/markdown");
+  const destinations = new Map([["wiki-배포-롤백", "wiki-배포-롤백"], ["배포-회의록", "배포-회의록"]]);
+  const html = (await renderMarkdown(
+    "[[wiki/배포 롤백]] [[wiki/배포 롤백#절차]] [[wiki/배포 롤백|다른 라벨]] [[배포 회의록]] [[wiki/없는 페이지]] [[wiki/없는 페이지|라벨]]",
+    { spaceKey: "eng", destinations },
+  )).html;
+  expect(html).toMatch(/>배포 롤백<\/a>/);
+  expect(html).toMatch(/>배포 롤백#절차<\/a>/);
+  expect(html).toMatch(/>다른 라벨<\/a>/);
+  expect(html).toMatch(/>배포 회의록<\/a>/);
+  expect(html).toMatch(/>없는 페이지<\/span>/);
+  expect(html).toMatch(/>라벨<\/span>/);
+  expect(html).not.toContain(">wiki/");
+});

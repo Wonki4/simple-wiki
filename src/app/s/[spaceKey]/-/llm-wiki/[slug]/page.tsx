@@ -97,7 +97,10 @@ export default async function WikiPageView({ params, searchParams }: {
           <ul className={styles.sources}>
             {wiki.sources.map(source => (
               <li key={source.slug}>
-                <Link href={`${home}/${encodeURIComponent(source.slug)}/history/${source.citedVersion}`} prefetch={false}>{source.title}</Link>
+                {/* 휴지통에 있는 원문의 옛 주소는 열리지 않으므로 링크로 두지 않는다 */}
+                {source.trashed
+                  ? <span>{source.title}</span>
+                  : <Link href={`${home}/${encodeURIComponent(source.slug)}/history/${source.citedVersion}`} prefetch={false}>{source.title}</Link>}
                 <span className={styles.meta}>v{source.citedVersion}</span>
                 {source.citedVersion !== source.currentVersion && <span className={styles.stale}>최신 v{source.currentVersion}</span>}
                 {source.trashed && <span className={styles.meta}>휴지통</span>}
@@ -109,7 +112,7 @@ export default async function WikiPageView({ params, searchParams }: {
       {wiki.linkedFrom.length > 0 && (
         <aside className={styles.below} aria-labelledby="wiki-linked">
           <h2 id="wiki-linked" className="eyebrow">이 페이지를 링크한 위키 페이지 <span className="backlinks__count">{wiki.linkedFrom.length}</span></h2>
-          <ul className={styles.linked}>
+          <ul className={styles.sources}>
             {wiki.linkedFrom.map(link => (
               <li key={link.slug}><Link href={wikiTabUrl(space.key, wikiSlugOfPath(link.slug))} title={link.title}>{link.title}</Link></li>
             ))}
