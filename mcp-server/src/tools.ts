@@ -5,6 +5,9 @@ import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
 import { basename, extname } from "node:path";
 
+// 작성 규칙 페이지가 없는 스페이스에서 위키를 처음 만들 때 LLM이 저장할 기본 규칙
+const DEFAULT_WIKI_RULES = "페이지는 업무 단위 하나를 다룬다. 원문 하나만 인용하는 페이지는 만들지 않고 가까운 페이지에 넣는다. 확정된 기준과 제안·미결 사항을 구분해 쓴다.";
+
 // ── 서버 사용 지침 (MCP initialize 응답의 instructions로 호스트에 전달된다) ──
 // 모델이 도구를 올바른 순서로 조합해 쓰도록 유도한다.
 export const SERVER_INSTRUCTIONS = `이 서버는 사내 마크다운 위키(simple-wiki)를 읽고 씁니다.
@@ -16,17 +19,54 @@ export const SERVER_INSTRUCTIONS = `이 서버는 사내 마크다운 위키(sim
 4. 새 문서는 create_page, 같은 제목이 있으면 409 → update_page로 전환합니다.
 
 LLM Wiki
-- 주제는 문서 하나가 아니라 여러 문서가 함께 채우는 업무 단위입니다(예: "배포 롤백 기준", "정산 대사"). 문서 제목을 주제 제목으로 쓰지 말고, 회의록 한 건이나 사건 한 건을 주제로 만들지 마세요. 문서 하나가 여러 주제에 항목을 보탤 수 있습니다.
-- 주제를 고르기 전에 list_wiki_topics로 스페이스의 기존 주제를 확인합니다. 이 문서의 내용이 속할 주제가 있으면 get_wiki_topic으로 읽고 그 key에 항목을 추가합니다. 새 주제는 맞는 주제가 없을 때만 만듭니다.
-- 주제가 이미 있는 스페이스에 새 주제(expectedVersion 0)를 보내면 저장되지 않고 existingTopics(보낸 내용과 가까운 순)와 createToken이 돌아옵니다. 목록에 맞는 주제가 있으면 그 주제에 항목을 추가하고, 없을 때만 새 주제에 createToken을 넣어 다시 보냅니다. llmWiki.status가 topic_review이면 문서는 이미 저장됐으므로 같은 작업에서 source를 그대로 써서 save_page_wiki_topics로 이어갑니다.
-- 주제 정리를 요청받으면 list_wiki_topics로 전체를 보고, 문서 하나만 인용하는 좁은 주제들을 함께 묶을 주제를 정합니다. 좁은 주제를 get_wiki_topic으로 읽어 항목과 원문을 확인하고, get_page로 원문 최신 버전을 읽어 save_page_wiki_topics로 묶을 주제에 항목을 다시 저장합니다. 옮긴 것을 확인한 뒤 delete_wiki_topic으로 좁은 주제를 지우고 묶은 주제의 본문을 정리합니다. 삭제는 되돌릴 수 없으므로 사용자가 정리나 삭제를 요청했을 때만 합니다.
-- 문서를 위키에 올리거나 고쳐 달라는 요청에는 기본적으로 관련 주제 본문 갱신까지 포함합니다. 별도 요청을 기다리지 마세요. 사용자가 원문만 저장하라고 하면 그 범위를 따릅니다.
-- 기존 원문을 수정할 때는 list_wiki_topics(space, sourceSlug)로 이 원문을 인용한 주제를 찾습니다. 새로 관련된 주제는 query로 검색합니다. 기존 주제는 get_wiki_topic으로 본문과 version, 항목 key를 읽고 바꿀 문단을 정합니다.
-- create_page, update_page, append_to_page, replace_in_page, revert_page에 wikiTopics를 함께 보내면 저장된 원문 버전으로 해당 주제의 변경 항목만 반영됩니다. 오탈자 수정처럼 지식 변화가 없으면 빈 배열을 보냅니다.
-- 각 항목에는 저장될 원문에서 그대로 인용한 evidence를 붙입니다. 단어 하나가 아니라 내용을 뒷받침하는 문장을 인용합니다(공백을 빼고 8자 이상). 확정된 기준은 current, 적용 사례는 example, 제안·미결 사항은 discussion입니다. 같은 기준의 변경·확정은 기존 항목 key를 재사용합니다. 새 주제는 expectedVersion을 0으로 지정합니다.
-- 주제가 바뀌면 같은 작업에서 get_wiki_topic으로 새 항목과 근거 버전을 읽고 save_wiki_topic_article로 독자가 읽을 본문을 편집합니다. 기존 글의 흐름을 살리고, 독자가 무엇을 판단하고 어떻게 행동할지 자연스러운 문단으로 설명합니다. 확정된 기준과 제안·미결 사항을 구분하고 각 문단의 refs에 근거 항목 key를 넣습니다. 원문 세부사항은 get_page로 인용된 버전을 확인합니다.
-- llmWiki.status가 article_review이면 topicKeys의 각 주제를 get_wiki_topic으로 확인합니다. 이미 현재 버전의 본문(article)이 있으면 그 주제는 완료입니다. article이 null이면 같은 작업에서 본문을 작성해 save_wiki_topic_article로 저장합니다. 이때 staleArticle이 있으면 주제가 바뀌기 전의 글이므로 새로 쓰지 말고 그 글에 changedKeys 항목의 변화를 반영해 고쳐 씁니다.
-- llmWiki.status가 pending이면 문서는 이미 저장됐습니다. 같은 작업에서 get_page(space, slug, version)로 응답의 source 원문을 확인하고 source의 pageId와 version을 그대로 save_page_wiki_topics에 넘깁니다. 409이면 최신 문서와 관련 주제를 읽어 병합합니다. pageId가 바뀌면 같은 주소에 새로 생긴 문서이므로 새 문서에서 근거를 다시 확인합니다.
+LLM Wiki는 스페이스의 원문 문서들을 LLM이 읽고 종합해 쓰는 위키 페이지 모음입니다. 사람은 원문을 하나하나 찾아 읽는 대신 위키 페이지에서 지금 무엇이 어떻게 정해져 있는지 파악합니다.
+
+무엇을 쓰나
+- 위키 페이지는 원문 여러 개를 종합해 쓰는 글입니다. 원문 하나를 요약한 페이지를 만들지 않습니다. 문서마다 요약 페이지가 하나씩 생기면 위키가 문서 목록의 복사본이 되어 읽을 이유가 없어집니다.
+- 페이지 하나는 업무 단위 하나를 다룹니다: 시스템·서비스, 팀·제품, 반복되는 절차, 기준과 정책, 여러 문서에 걸친 사안, 비교 등. 회의록 한 건, 사건 한 건은 페이지가 아니라 페이지의 근거입니다. 개요 페이지가 전체를 묶습니다.
+- 처음 온 사람이 읽고 따라갈 수 있는 설명으로 씁니다: 이것이 무엇인지, 지금의 기준이나 상태, 어떻게 여기까지 왔는지(언제 무엇이 왜 바뀌었는지), 아직 정해지지 않은 것. 원문별 한 줄 요약을 나열하지 말고 여러 원문의 내용을 주제의 흐름에 따라 엮습니다.
+- 첫 문단에는 그 페이지가 무엇을 다루는지 한두 문장으로 씁니다. 페이지 목록에서 요약으로 쓰입니다.
+- 확정된 기준과 제안·미결 사항을 구분합니다. 원문끼리 어긋나면 어느 쪽이 나중인지 밝혀 지금 기준을 쓰고, 예전 기준은 경과로 남깁니다.
+
+인용과 링크
+- 원문은 본문에서 [[문서 제목]]으로 인용합니다. 각주에 넣기를 권합니다: 문장 끝에 [^1]을 달고 본문 끝에 "[^1]: [[6월 운영 회의록]]".
+- save_wiki_page의 sources에는 본문이 인용한 원문 문서를 빠짐없이, 그것만, 읽은 버전과 함께 넣습니다. 서버는 본문의 원문 링크와 sources가 다르면 저장하지 않습니다. 그래서 모든 서술을 실제 문서의 실제 버전으로 따라갈 수 있습니다. 페이지를 고칠 때도 sources는 고친 본문 전체를 기준으로 다시 보냅니다. 다시 읽지 않은 기존 인용은 get_wiki_page의 sources에 있는 citedVersion을 그대로 씁니다.
+- 다른 위키 페이지로 가는 링크는 list_wiki_pages·get_wiki_page·save_wiki_page 응답의 link를 그대로 붙여 넣습니다. 보통 [[wiki/제목]]이지만 제목이 바뀐 페이지는 모양이 다르므로 직접 만들지 않습니다. 아직 없는 페이지는 만들 제목으로 [[wiki/제목]]을 써 두어도 저장되고, 나중에 그 제목으로 만들면 이어집니다.
+- 저장이 400이면 응답의 missing(없는 문서를 가리키는 링크), notInSources(본문이 인용했는데 sources에 없는 문서), notInBody(sources에 있는데 본문에 없는 문서), invalidSources(근거로 쓸 수 없는 항목과 이유)를 보고 본문이나 sources를 고쳐 다시 보냅니다. 409의 currentVersion은 그사이 다른 사람이 고쳤다는 뜻이니 다시 읽어 합칩니다. 409의 slug는 그 주소나 그 역할의 페이지가 이미 있다는 뜻이니 그 페이지를 읽어 고치고, conflictsWith는 그 제목이 이미 원문 문서를 가리킨다는 뜻이니 다른 제목을 씁니다.
+
+작업 전에
+- get_wiki_page(space, role: "rules")로 작성 규칙을 읽고 따릅니다. list_wiki_pages로 어떤 페이지가 있는지 봅니다.
+- 위키 페이지는 search_pages 결과에도 kind: "wiki"로 나옵니다. 그 slug에서 앞의 "wiki-"를 뗀 값이 위키 도구의 slug입니다. 위키 페이지는 문서 쓰기 도구로 고칠 수 없고 save_wiki_page로 고칩니다.
+
+위키 처음 만들기 — 위키가 없는 스페이스는 사용자가 요청했을 때만 시작합니다.
+1. 작성 규칙 페이지가 없으면 먼저 만듭니다: title "작성 규칙", role "rules", sources []. 사용자가 준 규칙이 없으면 본문은 다음 기본 규칙입니다.
+   "${DEFAULT_WIKI_RULES}"
+2. list_pages로 원문 문서 전체를 보고 get_page로 차례로 읽으며, 원문마다 무엇에 관한 것인지(어떤 시스템, 업무, 절차, 결정) 짧게 메모합니다. 위키가 생기기 전에는 get_wiki_status가 비어 있으므로 원문은 list_pages로 셉니다.
+3. 쓰기 전에 페이지 목록을 정합니다. 여러 원문이 되풀이해 다루는 업무 단위가 페이지가 됩니다. 페이지마다 원문 여러 개를 근거로 삼고, 원문 하나에만 나오는 내용은 가장 가까운 페이지에 넣습니다. 그래서 페이지 수는 원문 수보다 훨씬 적습니다(예: 원문 100개면 보통 10~25개). 원문 하나가 여러 페이지의 근거가 되는 것은 정상입니다.
+4. 페이지를 하나씩 씁니다. 그 업무 단위를 다루는 원문들을 (필요하면 다시) 읽고 종합하며, 관련 페이지끼리 link로 잇습니다.
+5. 개요는 마지막에 씁니다(role "overview"). 이 스페이스가 다루는 일을 설명하고 모든 페이지를 링크합니다.
+6. 읽은 원문을 mark_wiki_sources_reviewed로 표시합니다(한 번에 100개까지). 페이지에 넣을 내용이 없던 원문도 표시합니다.
+7. get_wiki_status로 빠진 원문과 점검 항목(특히 singleSourcePages, orphanPages)을 확인하고 처리합니다.
+
+원문 반영 — 새 원문이나 바뀐 원문을 위키에 넣을 때
+- 원문을 읽고, 관련 페이지들을 읽고(그 원문을 인용한 페이지 citedBy와 list_wiki_pages의 query로 찾은 페이지), 고칠 페이지를 고치고 필요하면 새 페이지를 만듭니다. 원문 하나가 페이지 여러 개에 영향을 주는 것이 정상입니다. 새 페이지를 만들면 개요에 링크를 넣습니다. 맞는 페이지가 없는데 원문이 하나뿐이면 가장 가까운 페이지에 넣었다가, 같은 주제의 원문이 쌓이면 페이지로 나눕니다.
+- 끝나면 mark_wiki_sources_reviewed로 원문과 읽은 버전을 표시합니다. 반영할 내용이 없어도 표시합니다. 표시하지 않은 원문은 계속 밀린 원문으로 남습니다. 여러 원문을 한 번에 표시할 수 있습니다.
+
+문서를 저장했을 때
+- 문서 쓰기 응답에 llmWiki.status: "pending"이 있으면 이 스페이스에 위키가 있다는 뜻입니다. 같은 작업에서 위 "원문 반영"을 합니다. 사용자가 원문만 저장하라고 했으면 건너뜁니다. llmWiki가 없으면 위키 작업은 없습니다.
+
+위키 갱신("위키 갱신해줘")
+- get_wiki_status의 backlog(아직 반영 표시하지 않은 원문)를 차례로 반영합니다. 같은 페이지에 들어갈 원문끼리 묶어 처리하면 페이지를 여러 번 고치지 않아도 됩니다. 표시한 원문은 backlog에서 빠지므로 다음 묶음은 offset 없이 다시 조회합니다. nextOffset은 표시하지 않고 넘겨 볼 때만 씁니다.
+
+점검("위키 점검해줘")
+- get_wiki_status의 항목을 처리합니다. changedPages는 바뀐 원문을 읽어 반영하고, trashedSourcePages는 휴지통 원문에 기댄 서술을 다른 근거로 바꾸거나 뺍니다(휴지통 원문은 sources에 넣을 수 없습니다). brokenLinks는 링크를 고치거나 그 페이지를 만들고, orphanPages는 개요나 관련 페이지에서 링크합니다. singleSourcePages는 가까운 페이지에 합친 뒤 delete_wiki_page로 지우거나, 같은 주제의 원문을 더 찾아 보강합니다.
+- 페이지들을 읽어 서로 어긋나는 서술을 찾고, 원문을 확인해 고칩니다.
+
+질문에 답할 때
+- 위키 페이지를 먼저 읽고, 필요하면 근거 원문을 확인합니다. 여러 페이지를 종합한 답이 다시 쓸 만하면 페이지로 남길지 사용자에게 제안합니다.
+
+사용자에게 보고
+- 반영한 뒤 어떤 페이지를 왜 고치거나 만들었는지 짧게 알립니다.
 
 스페이스 변경 이력
 - create_page, update_page, append_to_page, replace_in_page, revert_page가 성공하면 같은 작업에서 응답의 slug와 version으로 save_page_timeline을 호출합니다. 부분 수정이나 복원은 먼저 get_page(space, slug, version)로 그 버전의 원문을 확인하세요.
@@ -83,36 +123,20 @@ function toResult(r: ApiResult) {
   };
 }
 
-const wikiKey = z.string().transform(key => key.normalize("NFC"))
-  .pipe(z.string().min(1).max(80).regex(/^[\p{L}\p{N}_-]+$/u));
-const topicPatches = z.array(z.object({
-  key: wikiKey.describe("같은 주제를 계속 가리키는 1~80자의 고정 키. 문자·숫자와 _ 또는 - 사용. 기존 주제에 보탤 때는 list_wiki_topics에서 본 key를 그대로 사용"),
-  title: z.string().trim().min(1).max(160).describe("주제 제목. 여러 문서가 함께 채우는 업무 단위의 이름으로 짓고 문서 제목을 그대로 쓰지 않습니다"),
-  expectedVersion: z.number().int().nonnegative().describe("get_wiki_topic의 현재 version. 처음 만드는 주제는 0이며, 스페이스에 다른 주제가 있으면 createToken도 필요"),
-  createToken: z.string().min(1).max(64).optional().describe("새 주제를 만들 때만 사용. 서버가 existingTopics와 함께 돌려준 값을 그대로 넣습니다. 목록에 맞는 주제가 없다고 확인한 뒤에만 넣고, 처음 보낼 때는 생략"),
-  changes: z.array(z.object({
-    key: wikiKey.describe("주제 안의 1~80자 고정 항목 키. 기존 기준을 바꾸거나 제안이 확정되면 해당 키를 재사용"),
-    kind: z.enum(["current", "example", "discussion"]).describe("현재 기준, 적용 사례, 논의 중에서 선택"),
-    text: z.string().trim().min(1).max(2000).describe("독자가 이 주제에서 읽을 간결한 내용"),
-    evidence: z.string().min(1).max(2000)
-      .refine(quote => quote.replace(/\s/gu, "").length >= 8, "근거 문장은 공백을 빼고 8자 이상이어야 합니다.")
-      .describe("지정한 문서 버전의 마크다운 본문에서 그대로 가져온 근거 문장. 공백을 빼고 8자 이상"),
-  })).min(1).max(30),
-})).max(12);
-const inlineTopics = topicPatches.optional().describe(
-  "문서 저장 시 기본으로 관련 주제를 확인합니다. 주제를 고르기 전에 list_wiki_topics로 기존 주제를 확인하세요. 기존 주제는 get_wiki_topic으로 본문을 먼저 읽고 변경 항목만 전달하세요. 지식 변화가 없으면 []. 생략하면 저장 응답의 llmWiki 안내를 따르세요.",
-);
+// 위키 페이지가 인용한(또는 반영한) 원문 문서와 그 버전
+const sourceRef = z.object({
+  slug: z.string().min(1).max(300).describe("원문 문서의 slug(get_page·list_pages의 slug). 위키 페이지는 넣을 수 없습니다"),
+  version: z.number().int().positive().describe("읽은 원문 버전"),
+});
+const wikiPath = z.string().min(1).describe("위키 페이지의 slug(list_wiki_pages의 slug)");
+const wikiRole = z.enum(["overview", "rules"]);
 
-function wikiArticleReview(topics: z.infer<typeof topicPatches>) {
-  if (topics.length === 0) return { status: "complete" };
-  return {
-    status: "article_review",
-    nextTool: "get_wiki_topic",
-    thenTool: "save_wiki_topic_article",
-    topicKeys: topics.map(topic => topic.key),
-    message: "근거 항목을 저장했습니다. 같은 스페이스에서 topicKeys의 각 주제를 읽으세요. 현재 본문(article)이 있으면 건너뛰세요. null이고 staleArticle이 있으면 그 이전 글을 살려 changedKeys 항목의 변화만 반영하고, 둘 다 null이면 새로 씁니다. 확정된 기준과 제안을 구분해 독자의 판단과 행동을 문단으로 설명하고 문단별 refs와 함께 저장하세요.",
-  };
-}
+const PENDING_MESSAGE = "원문을 저장했습니다. 이 스페이스에는 LLM Wiki가 있습니다. 같은 작업에서 citedBy의 페이지와 관련 페이지를 읽어 고치고, 끝나면 mark_wiki_sources_reviewed로 이 원문을 표시하세요. 사용자가 원문만 저장하라고 했으면 건너뜁니다.";
+
+const ROLE_MISSING: Record<z.infer<typeof wikiRole>, string> = {
+  overview: "이 스페이스에는 아직 개요 페이지가 없습니다. 위키 페이지들을 쓴 뒤 마지막에 save_wiki_page(role: \"overview\", expectedVersion: 0)로 만들고 모든 페이지를 링크하세요.",
+  rules: `이 스페이스에는 아직 작성 규칙 페이지가 없습니다. 아래 기본 규칙을 따르세요. 위키를 처음 만드는 중이면 이 문안으로 작성 규칙 페이지를 먼저 저장합니다: save_wiki_page(title: "작성 규칙", role: "rules", expectedVersion: 0, sources: []).\n\n${DEFAULT_WIKI_RULES}`,
+};
 
 const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
 // content_base64는 모델 컨텍스트를 통과하므로 서버 상한(20MB)보다 훨씬 작게 잡는다.
@@ -212,45 +236,25 @@ export function createWikiMcpServer(token: string, baseUrl: string, publicUrl = 
     return { ok: res.ok, status: res.status, data };
   }
 
-  function saveTopics(space: string, slug: string, version: number, topics: z.infer<typeof topicPatches>, pageId?: string) {
-    return api(`/api/spaces/${encodeURIComponent(space)}/pages/${encodeURIComponent(slug)}/llm-wiki`, {
-      method: "PUT", body: JSON.stringify({ version, topics, pageId }),
-    });
-  }
-
-  async function writeMarkdown(
-    space: string, path: string, method: "POST" | "PUT", body: object, topics: z.infer<typeof inlineTopics>,
-  ) {
+  // 문서 쓰기 뒤, 응답의 wiki(이 문서를 인용한 위키 페이지. 위키가 없는 스페이스면 null)를
+  // LLM이 따를 llmWiki 안내로 바꿔 싣는다. 위키가 없으면 아무것도 붙이지 않는다.
+  async function writeMarkdown(space: string, path: string, method: "POST" | "PUT", body: object) {
     const result = await api(`/api/spaces/${encodeURIComponent(space)}/pages${path}`, {
       method, body: JSON.stringify(body),
     });
     if (!result.ok) return toResult(result);
-    const page = result.data as { slug: string; version: number; pageId?: string };
-    const withWiki = (llmWiki: object) => toResult({ ...result, data: { ...page, llmWiki } });
-    const pending = {
-      status: "pending", nextTool: "save_page_wiki_topics", source: { space, slug: page.slug, version: page.version, pageId: page.pageId },
-      message: "원문을 저장했습니다. 같은 작업에서 이 버전을 읽고 list_wiki_topics로 관련 주제를 찾으세요. 기존 주제는 get_wiki_topic으로 본문을 먼저 읽고 변경 항목을 저장한 뒤 응답의 llmWiki 안내를 따르세요. 지식 변화가 없으면 topics: []를 보내세요.",
+    const { wiki, ...page } = result.data as { slug: string; version: number; wiki?: { citedBy: unknown[] } | null };
+    if (!wiki) return toResult({ ...result, data: page });
+    const llmWiki = {
+      status: "pending", source: { space, slug: page.slug, version: page.version }, citedBy: wiki.citedBy, message: PENDING_MESSAGE,
     };
-    if (topics === undefined) return withWiki(pending);
-    try {
-      const wiki = await saveTopics(space, page.slug, page.version, topics, page.pageId);
-      if (wiki.ok) return withWiki({ ...wikiArticleReview(topics), result: wiki.data });
-      const review = wiki.data as { createToken?: unknown } | null;
-      if (wiki.status === 409 && typeof review?.createToken === "string") {
-        const { error: _reason, ...shown } = review as Record<string, unknown>;
-        return withWiki({
-          status: "topic_review", nextTool: pending.nextTool, source: pending.source, ...shown,
-          message: "원문은 저장했지만 주제는 저장하지 않았습니다. 이 스페이스에는 이미 주제가 있습니다. existingTopics(보낸 내용과 가까운 순)에서 이 문서의 내용이 속할 주제를 찾아 get_wiki_topic으로 읽고 그 key와 version으로 항목을 추가하세요. 목록이 잘렸으면(omittedTopics) list_wiki_topics로 더 찾습니다. 맞는 주제가 없을 때만 새 주제(newTopicKeys)에 createToken을 넣어 save_page_wiki_topics로 다시 보내세요.",
-        });
-      }
-      return withWiki({ ...pending, httpStatus: wiki.status, error: wiki.data });
-    } catch {
-      return withWiki({ ...pending, error: "주제 저장 응답을 받지 못했습니다. 같은 원문 버전으로 주제 저장만 재시도하세요." });
-    }
+    return toResult({ ...result, data: { ...page, llmWiki } });
   }
 
+  const wikiPagesPath = (space: string) => `/api/spaces/${encodeURIComponent(space)}/wiki-pages`;
+
   const server = new McpServer(
-    { name: "simple-wiki", version: "1.7.0" },
+    { name: "simple-wiki", version: "2.0.0" },
     { instructions: SERVER_INSTRUCTIONS },
   );
 
@@ -341,92 +345,122 @@ export function createWikiMcpServer(token: string, baseUrl: string, publicUrl = 
   );
 
   server.registerTool(
-    "list_wiki_topics",
+    "list_wiki_pages",
     {
-      title: "LLM Wiki 주제 찾기",
-      description: "스페이스의 주제 제목, key, version을 조회합니다. query는 제목·key·항목 내용에서 찾고 띄어 쓴 단어가 모두 들어 있는 주제만 나오므로 핵심 단어 한두 개로 검색하세요. 관련 주제를 찾아 get_wiki_topic으로 항목을 확인하세요.",
+      title: "LLM Wiki 페이지 목록",
+      description: "스페이스의 LLM Wiki 페이지를 제목순으로 반환합니다. 각 항목: slug(위키 도구에 쓰는 주소), title, role, link(다른 페이지 본문에 그대로 붙여 넣을 위키링크), excerpt(첫 문단), version, sourceCount(인용한 원문 수), changedSourceCount(인용한 뒤 바뀐 원문 수). overview·rules에는 개요·작성 규칙 페이지의 slug가 옵니다(없으면 null). nextOffset이 있으면 더 있습니다.",
       inputSchema: {
-        space: z.string().min(1), query: z.string().max(160).optional().describe("주제 검색어"),
-        sourceSlug: z.string().min(1).max(4096).optional().describe("현재 항목에서 이 문서를 근거로 인용한 주제로 제한"),
-        offset: z.number().int().min(0).max(2147483647).optional().describe("같은 검색의 직전 응답에서 받은 nextOffset"),
+        space: z.string().min(1).describe("스페이스 키"),
+        query: z.string().max(160).optional().describe("제목·본문에서 찾을 말"),
+        offset: z.number().int().min(0).max(999999999).optional().describe("같은 검색의 직전 응답에서 받은 nextOffset"),
         limit: z.number().int().min(1).max(100).optional().describe("기본 30, 최대 100"),
       },
     },
-    async ({ space, query, sourceSlug, offset, limit }) => {
+    async ({ space, query, offset, limit }) => {
       const params = new URLSearchParams();
       if (query) params.set("q", query);
-      if (sourceSlug) params.set("sourceSlug", sourceSlug);
       if (offset !== undefined) params.set("offset", String(offset));
       if (limit !== undefined) params.set("limit", String(limit));
-      return toResult(await api(`/api/spaces/${encodeURIComponent(space)}/llm-wiki${params.size ? "?" + params : ""}`));
+      return toResult(await api(wikiPagesPath(space) + (params.size ? "?" + params : "")));
     },
   );
 
   server.registerTool(
-    "get_wiki_topic",
+    "get_wiki_page",
     {
-      title: "LLM Wiki 주제와 근거 읽기",
-      description: "주제의 version, 근거 항목, 읽기 본문(article)과 articleVersion을 반환합니다. 주제가 바뀐 뒤 본문을 아직 고치지 않았으면 article은 null이고 staleArticle에 이전 글의 sections, 그 글이 기준으로 삼은 topicVersion, 이후 바뀐 항목 changedKeys가 들어 있습니다. 원문은 get_page로 읽고 본문은 save_wiki_topic_article로 편집합니다.",
-      inputSchema: { space: z.string().min(1), key: wikiKey },
-    },
-    async ({ space, key }) => toResult(await api(`/api/spaces/${encodeURIComponent(space)}/llm-wiki/${encodeURIComponent(key)}`)),
-  );
-
-  server.registerTool(
-    "delete_wiki_topic",
-    {
-      title: "LLM Wiki 주제 삭제",
-      description: "주제와 그 항목·본문을 지웁니다(editor 권한). 원문 문서는 그대로 남지만 삭제는 되돌릴 수 없습니다. 사용자가 주제 정리나 삭제를 요청했을 때만 쓰고, 남길 항목은 먼저 다른 주제에 저장하세요. get_wiki_topic에서 읽은 version을 expectedVersion으로 보내며 그사이 주제가 바뀌었으면 409입니다.",
+      title: "LLM Wiki 페이지 읽기",
+      description: "위키 페이지의 본문(content), version, role, link, 근거 sources(원문 slug, title, citedVersion=인용한 버전, currentVersion, changed=인용한 뒤 바뀜, trashed=휴지통), 이 페이지로 링크한 페이지 linkedFrom을 반환합니다. slug와 role 중 하나만 지정합니다. role로 찾은 페이지가 아직 없으면 오류 대신 그렇다고 알려 줍니다.",
       inputSchema: {
-        space: z.string().min(1), key: wikiKey,
-        expectedVersion: z.number().int().min(1).max(2147483647).describe("get_wiki_topic의 version"),
+        space: z.string().min(1).describe("스페이스 키"),
+        slug: wikiPath.optional().describe("위키 페이지의 slug(list_wiki_pages의 slug). search_pages 결과(kind: \"wiki\")의 slug라면 앞의 \"wiki-\"를 뗀 값"),
+        role: wikiRole.optional().describe("overview는 개요, rules는 작성 규칙 페이지"),
       },
     },
-    async ({ space, key, expectedVersion }) => toResult(await api(
-      `/api/spaces/${encodeURIComponent(space)}/llm-wiki/${encodeURIComponent(key)}?expectedVersion=${expectedVersion}`, { method: "DELETE" },
+    async ({ space, slug, role }) => {
+      if ((slug === undefined) === (role === undefined)) {
+        return { content: [{ type: "text" as const, text: "slug와 role 중 하나만 지정하세요." }], isError: true };
+      }
+      let path = slug;
+      if (role) {
+        const list = await api(`${wikiPagesPath(space)}?limit=1`);
+        if (!list.ok) return toResult(list);
+        const found = (list.data as Record<string, unknown> | null)?.[role];
+        if (typeof found !== "string") return { content: [{ type: "text" as const, text: ROLE_MISSING[role] }] };
+        path = found;
+      }
+      return toResult(await api(`${wikiPagesPath(space)}/${encodeURIComponent(path!)}`));
+    },
+  );
+
+  server.registerTool(
+    "save_wiki_page",
+    {
+      title: "LLM Wiki 페이지 저장",
+      description: "위키 페이지를 새로 만들거나(slug 생략) 고칩니다(slug 지정). editor 권한이 필요합니다. 고칠 때도 본문 전체를 보냅니다. sources는 본문이 [[문서 제목]]으로 인용한 원문 문서와 정확히 같아야 합니다. 본문에 인용했는데 sources에 없거나 sources에 있는데 본문에 없으면 저장되지 않습니다. 400이면 응답의 notInSources(sources에 더할 문서), notInBody(sources에서 뺄 문서 또는 본문에 인용할 문서), missing(없는 문서를 가리키는 링크), invalidSources(근거로 쓸 수 없는 항목과 이유)를 보고 고쳐 다시 보내세요. 409에 currentVersion이 있으면 get_wiki_page로 다시 읽어 합칩니다. 성공하면 slug, version, link를 반환합니다.",
+      inputSchema: {
+        space: z.string().min(1).describe("스페이스 키"),
+        title: z.string().min(1).describe("페이지 제목. 다루는 업무 단위의 이름이며 원문 문서 제목을 그대로 쓰지 않습니다. 새 페이지의 주소가 제목에서 정해지고, 고칠 때 제목을 바꿔도 주소는 그대로입니다"),
+        content: z.string().describe("마크다운 본문 전체. 첫 문단에 이 페이지가 무엇을 다루는지 한두 문장. 원문은 [[문서 제목]]으로 인용하고, 다른 위키 페이지는 그 페이지의 link를 그대로 씁니다"),
+        expectedVersion: z.number().int().min(0).describe("새 페이지는 0, 고칠 때는 get_wiki_page로 읽은 version"),
+        sources: z.array(sourceRef).max(100).describe("본문이 인용한 원문 문서 전부와 읽은 버전. 다시 읽지 않은 기존 인용은 get_wiki_page sources의 citedVersion. 인용이 없으면 []"),
+        slug: wikiPath.optional().describe("고칠 페이지의 slug(list_wiki_pages의 slug). 생략하면 새 페이지"),
+        role: wikiRole.optional().describe("새 페이지를 개요(overview)나 작성 규칙(rules)으로 만들 때만. 스페이스마다 하나"),
+      },
+    },
+    async ({ space, slug, ...page }) => toResult(await api(
+      slug === undefined ? wikiPagesPath(space) : `${wikiPagesPath(space)}/${encodeURIComponent(slug)}`,
+      { method: slug === undefined ? "POST" : "PUT", body: JSON.stringify(page) },
     )),
   );
 
   server.registerTool(
-    "save_wiki_topic_article",
+    "delete_wiki_page",
     {
-      title: "LLM Wiki 주제 본문 편집",
-      description: "기존 주제 주소에 보여줄 글을 저장합니다. get_wiki_topic에서 읽은 두 버전과 모든 현재 항목을 뒷받침하는 문단별 refs를 보냅니다. 첫 절 heading은 null입니다. 409이면 최신 주제를 읽고 다시 편집하세요.",
+      title: "LLM Wiki 페이지 삭제",
+      description: "위키 페이지를 휴지통으로 옮깁니다(editor 권한). 내용을 다른 페이지에 합친 뒤나 사용자가 요청했을 때 씁니다. 원문 문서는 그대로입니다. 이 페이지로 오던 링크는 끊기므로 고치세요.",
       inputSchema: {
-        space: z.string().min(1), key: wikiKey,
-        expectedVersion: z.number().int().min(1).max(2147483647).describe("get_wiki_topic의 version"),
-        expectedArticleVersion: z.number().int().min(0).max(2147483646).describe("get_wiki_topic의 articleVersion"),
-        sections: z.array(z.object({
-          heading: z.string().trim().min(1).max(160).nullable(),
-          paragraphs: z.array(z.object({
-            text: z.string().trim().min(1).max(4000).describe("출처 번호나 마크다운 표시가 없는 일반 문장"),
-            refs: z.array(wikiKey).min(1).max(32).describe("이 문단의 근거가 되는 항목 key들"),
-          })).min(1).max(32),
-        })).min(1).max(24),
+        space: z.string().min(1).describe("스페이스 키"),
+        slug: wikiPath,
+        expectedVersion: z.number().int().min(1).describe("get_wiki_page로 읽은 version. 그사이 바뀌었으면 409"),
       },
     },
-    async ({ space, key, expectedVersion, expectedArticleVersion, sections }) =>
-      toResult(await api(`/api/spaces/${encodeURIComponent(space)}/llm-wiki/${encodeURIComponent(key)}/article`, {
-        method: "PUT", body: JSON.stringify({ expectedVersion, expectedArticleVersion, sections }),
-      })),
+    async ({ space, slug, expectedVersion }) => toResult(await api(
+      `${wikiPagesPath(space)}/${encodeURIComponent(slug)}?expectedVersion=${expectedVersion}`, { method: "DELETE" },
+    )),
   );
 
   server.registerTool(
-    "save_page_wiki_topics",
+    "get_wiki_status",
     {
-      title: "원문 버전으로 LLM Wiki 주제 갱신",
-      description: "저장된 문서가 영향을 주는 주제·항목만 갱신합니다(editor 권한). 지식 변화가 없으면 빈 목록을 사용하세요. 저장 후 응답의 llmWiki 안내에 따라 관련 주제 본문까지 확인하세요.",
+      title: "LLM Wiki 반영·점검 상태",
+      description: "위키에 반영할 것과 점검할 것을 반환합니다. backlog: 아직 반영 표시하지 않은 원문 문서(slug, title, version, reviewedVersion, 이 원문을 인용한 페이지 citedBy), backlogTotal, nextOffset. changedPages: 인용한 원문이 그 뒤 바뀐 페이지. trashedSourcePages: 근거가 휴지통에 있는 페이지. brokenLinks: 본문의 끊긴 링크(targets는 본문에 적힌 대상). orphanPages: 다른 위키 페이지에서 링크되지 않은 페이지. singleSourcePages: 원문 하나만 인용한 페이지. 위키가 없는 스페이스면 hasWiki가 false이고 나머지는 비어 있습니다. offset·limit은 backlog에만 적용됩니다.",
       inputSchema: {
-        space: z.string().min(1), slug: z.string().min(1),
-        version: z.number().int().positive().describe("근거를 읽은 마크다운 문서 버전"), topics: topicPatches,
-        pageId: z.string().min(1).optional().describe("원문 저장 응답 또는 get_page의 pageId. 원문 주소가 재사용되면 갱신을 중단합니다."),
+        space: z.string().min(1).describe("스페이스 키"),
+        offset: z.number().int().min(0).max(999999999).optional().describe("직전 응답의 nextOffset. 반영 표시를 한 뒤에는 생략하고 처음부터 다시 조회"),
+        limit: z.number().int().min(1).max(100).optional().describe("backlog 개수. 기본 30, 최대 100"),
       },
     },
-    async ({ space, slug, version, topics, pageId }) => {
-      const result = await saveTopics(space, slug, version, topics, pageId);
-      if (!result.ok) return toResult(result);
-      return toResult({ ...result, data: { ...result.data as object, llmWiki: wikiArticleReview(topics) } });
+    async ({ space, offset, limit }) => {
+      const params = new URLSearchParams();
+      if (offset !== undefined) params.set("offset", String(offset));
+      if (limit !== undefined) params.set("limit", String(limit));
+      return toResult(await api(`${wikiPagesPath(space)}/status${params.size ? "?" + params : ""}`));
     },
+  );
+
+  server.registerTool(
+    "mark_wiki_sources_reviewed",
+    {
+      title: "원문을 위키에 반영했다고 표시",
+      description: "원문 문서들을 그 버전까지 위키에 반영했다고 표시합니다(editor 권한). 반영할 내용이 없던 원문도 읽었으면 표시합니다. 표시한 원문은 get_wiki_status의 backlog에서 빠집니다. 전부 되거나 전부 안 됩니다. 400이면 invalidSources(없는 문서, 없는 버전, 이미 기록된 것보다 낮은 버전, 위키 페이지)를 고치거나 빼고 다시 보내세요.",
+      inputSchema: {
+        space: z.string().min(1).describe("스페이스 키"),
+        sources: z.array(sourceRef).min(1).max(100).describe("반영한 원문 문서와 읽은 버전. 1~100개"),
+      },
+    },
+    async ({ space, sources }) => toResult(await api(`${wikiPagesPath(space)}/reviews`, {
+      method: "PUT", body: JSON.stringify({ sources }),
+    })),
   );
 
   server.registerTool(
@@ -516,17 +550,16 @@ export function createWikiMcpServer(token: string, baseUrl: string, publicUrl = 
     {
       title: "페이지 생성",
       description:
-        "새 마크다운 페이지를 만들고 wikiTopics의 관련 주제를 갱신합니다(editor 권한 필요). 같은 제목이 있으면 409입니다. 성공하면 응답의 slug·version으로 save_page_timeline을 호출해 논의와 결정을 기록하세요.",
+        "새 마크다운 페이지를 만듭니다(editor 권한 필요). 같은 제목이 있으면 409입니다. 응답에 llmWiki가 있으면 그 안내를 따르세요. 성공하면 응답의 slug·version으로 save_page_timeline을 호출해 논의와 결정을 기록하세요.",
       inputSchema: {
         space: z.string().describe("스페이스 키"),
         title: z.string().describe("페이지 제목"),
         content: z.string().optional().describe("마크다운 본문 (생략 시 빈 문서)"),
         parent: z.string().optional().describe("부모 페이지 slug(생략 시 최상위). 페이지 트리의 위치를 정합니다."),
-        wikiTopics: inlineTopics,
       },
     },
-    async ({ space, title, content, parent, wikiTopics }) =>
-      writeMarkdown(space, "", "POST", { title, content: content ?? "", parent }, wikiTopics),
+    async ({ space, title, content, parent }) =>
+      writeMarkdown(space, "", "POST", { title, content: content ?? "", parent }),
   );
 
   server.registerTool(
@@ -541,11 +574,10 @@ export function createWikiMcpServer(token: string, baseUrl: string, publicUrl = 
         title: z.string().describe("페이지 제목"),
         content: z.string().optional().describe("교체할 마크다운 본문 전체"),
         expectedVersion: z.number().int().positive().optional().describe("get_page로 읽은 현재 version"),
-        wikiTopics: inlineTopics,
       },
     },
-    async ({ space, slug, title, content, expectedVersion, wikiTopics }) =>
-      writeMarkdown(space, `/${encodeURIComponent(slug)}`, "PUT", { title, content: content ?? "", expectedVersion }, wikiTopics),
+    async ({ space, slug, title, content, expectedVersion }) =>
+      writeMarkdown(space, `/${encodeURIComponent(slug)}`, "PUT", { title, content: content ?? "", expectedVersion }),
   );
 
   server.registerTool(
@@ -574,11 +606,10 @@ export function createWikiMcpServer(token: string, baseUrl: string, publicUrl = 
         slug: z.string().describe("페이지 slug"),
         content: z.string().describe("덧붙일 마크다운"),
         expectedVersion: z.number().int().positive().optional().describe("get_page로 읽은 현재 version"),
-        wikiTopics: inlineTopics,
       },
     },
-    async ({ space, slug, content, expectedVersion, wikiTopics }) =>
-      writeMarkdown(space, `/${encodeURIComponent(slug)}/append`, "POST", { content, expectedVersion }, wikiTopics),
+    async ({ space, slug, content, expectedVersion }) =>
+      writeMarkdown(space, `/${encodeURIComponent(slug)}/append`, "POST", { content, expectedVersion }),
   );
 
   server.registerTool(
@@ -592,11 +623,10 @@ export function createWikiMcpServer(token: string, baseUrl: string, publicUrl = 
         old_string: z.string().describe("바꿀 기존 문자열(정확히 1곳 매치)"),
         new_string: z.string().describe("새 문자열"),
         expectedVersion: z.number().int().positive().optional().describe("get_page로 읽은 현재 version"),
-        wikiTopics: inlineTopics,
       },
     },
-    async ({ space, slug, old_string, new_string, expectedVersion, wikiTopics }) =>
-      writeMarkdown(space, `/${encodeURIComponent(slug)}/replace`, "POST", { old_string, new_string, expectedVersion }, wikiTopics),
+    async ({ space, slug, old_string, new_string, expectedVersion }) =>
+      writeMarkdown(space, `/${encodeURIComponent(slug)}/replace`, "POST", { old_string, new_string, expectedVersion }),
   );
 
   server.registerTool(
@@ -609,11 +639,10 @@ export function createWikiMcpServer(token: string, baseUrl: string, publicUrl = 
         slug: z.string().describe("페이지 slug"),
         version: z.number().int().positive().describe("복원할 과거 리비전 번호"),
         expectedVersion: z.number().int().positive().optional().describe("현재 version(충돌 방지)"),
-        wikiTopics: inlineTopics,
       },
     },
-    async ({ space, slug, version, expectedVersion, wikiTopics }) =>
-      writeMarkdown(space, `/${encodeURIComponent(slug)}/revert`, "POST", { version, expectedVersion }, wikiTopics),
+    async ({ space, slug, version, expectedVersion }) =>
+      writeMarkdown(space, `/${encodeURIComponent(slug)}/revert`, "POST", { version, expectedVersion }),
   );
 
   server.registerTool(

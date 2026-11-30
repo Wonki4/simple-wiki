@@ -19,11 +19,12 @@ MCP 클라이언트에서 위키 문서를 읽고 쓸 수 있습니다.
 | `create_page` | 새 페이지 생성 | editor |
 | `update_page` | 페이지 수정(새 리비전) | editor |
 | `save_page_html` | 에이전트가 작성한 HTML을 문서에 저장하고 HTML Viewer 링크를 반환 | editor |
-| `list_wiki_topics` | 스페이스에서 관련 주제를 찾고 제목, 고정 키, 버전 조회 (제목·키·항목 내용 검색) | viewer |
-| `get_wiki_topic` | 주제의 항목과 각 항목의 근거 문장, 원문 버전 조회 | viewer |
-| `save_wiki_topic_article` | 근거를 연결한 설명을 주제 상세 화면의 본문으로 저장 | editor |
-| `save_page_wiki_topics` | 저장한 문서 버전을 근거로 관련 주제의 항목 갱신 | editor |
-| `delete_wiki_topic` | 주제와 그 항목·본문 삭제. 원문 문서는 유지, 되돌릴 수 없음 | editor |
+| `list_wiki_pages` | LLM Wiki 페이지 목록(제목·본문 검색). 각 페이지의 `link`, 첫 문단, 근거 수와 개요·작성 규칙 페이지의 주소 | viewer |
+| `get_wiki_page` | 위키 페이지 본문·버전과 근거 원문 목록. `slug` 또는 `role`(overview·rules)로 조회 | viewer |
+| `save_wiki_page` | 위키 페이지 생성(`slug` 생략)·수정(`slug` 지정). 본문 인용과 `sources`가 같아야 저장 | editor |
+| `delete_wiki_page` | 위키 페이지를 휴지통으로 이동 | editor |
+| `get_wiki_status` | 아직 반영하지 않은 원문과 점검 항목(원문이 바뀐 페이지, 끊긴 링크, 고아 페이지 등) | viewer |
+| `mark_wiki_sources_reviewed` | 원문들을 그 버전까지 위키에 반영했다고 표시(최대 100개, 전부 되거나 전부 안 됨) | editor |
 | `save_page_timeline` | 원문 버전의 회의·논의와 결정을 근거 문장과 함께 저장 | editor |
 | `list_timeline_sources` | 기간 내에 저장한 버전 중 변경 이력의 논의·결정을 아직 정리하지 않은 버전 조회 | viewer |
 | `delete_page` | 문서를 휴지통으로 이동 | editor |
@@ -32,53 +33,69 @@ MCP 클라이언트에서 위키 문서를 읽고 쓸 수 있습니다.
 
 권한은 발급자의 현재 권한과 토큰의 발급 범위를 함께 적용합니다. 범위 밖 스페이스는 목록과 검색에서 제외되며 직접 조회하면 404가 반환됩니다.
 
-### 문서와 LLM Wiki 주제를 함께 저장하기
+### LLM Wiki
 
-사용자가 “회의록을 위키에 올려줘”라고만 해도 MCP는 에이전트에게 관련 주제 본문까지 같은 작업에서 갱신하도록 안내합니다. 예를 들어 롤백 기준을 새로 채택한 회의록이면 에이전트가 기존 `배포와 롤백` 글을 읽고 바뀐 기준을 반영합니다. 글을 작성하고 후속 도구를 호출하는 주체는 연결된 에이전트입니다.
+LLM Wiki는 연결된 에이전트가 스페이스의 원문 문서들을 읽고 종합해 쓰는 위키 페이지 모음입니다. 페이지는 원문 하나의 요약이 아니라 여러 원문을 엮은 설명입니다(예: `배포 롤백`, `정산 대사`). 원문은 `[[문서 제목]]`으로, 다른 위키 페이지는 `[[wiki/제목]]`으로 링크합니다. 웹에서는 스페이스의 **LLM Wiki** 탭에서 읽습니다.
 
-주제는 문서 하나가 아니라 여러 문서가 함께 채우는 업무 단위입니다(예: `배포 롤백 기준`, `정산 대사`). 문서 제목을 주제 제목으로 쓰거나 회의록 한 건을 주제로 만들면 주제 목록이 문서 목록과 같아져 쓸모가 없어집니다. 그래서 주제가 이미 있는 스페이스에서는 기존 주제 목록을 확인한 뒤에만 새 주제를 만들 수 있습니다(아래 "새 주제 만들기").
+글을 쓰고 도구를 부르는 주체는 에이전트이고, 서버의 `instructions`가 아래 흐름을 안내합니다.
 
-1. 주제를 고르기 전에 `list_wiki_topics`로 스페이스의 기존 주제를 확인합니다. `query`는 제목·키·항목 내용에서 찾고, 띄어 쓴 단어가 모두 들어 있는 주제만 나오므로 핵심 단어 한두 개로 검색합니다. 기존 문서를 수정할 때는 `sourceSlug`로 이 문서를 인용 중인 주제를 확인합니다. 새로 관련된 주제는 `query`로 찾아보고, `get_wiki_topic(space, key)`에서 기존 본문, 현재 버전과 항목 키를 읽습니다. 기존 글에서 바꿀 문단을 정한 뒤 원문을 저장합니다.
-2. `create_page`, `update_page`, `append_to_page`, `replace_in_page`, `revert_page`에 `wikiTopics`를 함께 전달합니다. 아래 예시에서는 기존 주제의 버전이 3이고, 회의록에 변경 결정이 명시되어 있습니다.
-3. 원문과 주제 항목을 함께 저장하거나 `save_page_wiki_topics`를 따로 호출하면 같은 후속 안내를 받습니다. `llmWiki.status`가 `article_review`이면 `topicKeys`의 각 주제를 `get_wiki_topic`으로 읽습니다. 이미 현재 버전의 `article`이 있으면 그 주제는 완료입니다. `article`이 null이면 다음 단계로 진행합니다. 주제가 바뀌기 전에 쓴 글이 있으면 `staleArticle`에 그 글의 `sections`, 기준 `topicVersion`, 이후 바뀐 항목 `changedKeys`가 함께 오므로, 처음부터 다시 쓰지 않고 바뀐 항목만 반영해 고칩니다. 인용한 원문이 휴지통에 있으면 `staleArticle`도 null입니다. 지식 변화가 없어 빈 목록을 보낸 경우에는 `complete`로 끝납니다.
-4. `save_wiki_topic_article`에 주제 `key`, 현재 `expectedVersion`과 `expectedArticleVersion`, 본문 `sections`를 보냅니다. 첫 절은 `heading: null`로 시작하고 이후 절에는 제목을 붙입니다. 각 절의 `paragraphs`는 `{text, refs}`의 배열입니다. 관련 항목을 하나의 설명에 엮고 각 문단의 `refs`에 해당 항목 키들을 적어 현재 근거를 모두 다룹니다. 저장한 글은 목록에서 들어가는 주제 주소에 표시됩니다.
+#### 만들기
+
+위키가 없는 스페이스에서 "위키 만들어줘"라고 요청합니다. 에이전트는 사용자가 요청했을 때만 위키를 시작합니다.
+
+1. 작성 규칙 페이지(`role: "rules"`)가 없으면 기본 규칙으로 먼저 만듭니다. 사람이 웹에서 규칙을 고칠 수 있고, 에이전트는 이후 모든 작업에서 규칙을 먼저 읽습니다.
+2. `list_pages`·`get_page`로 원문을 읽고, 원문들이 되풀이해 다루는 업무 단위로 페이지 목록을 정한 뒤 페이지를 씁니다.
+3. 마지막으로 개요(`role: "overview"`)를 써서 모든 페이지를 링크하고, 읽은 원문을 `mark_wiki_sources_reviewed`로 표시합니다.
+
+#### 저장 규칙
 
 ```json
 {
   "space": "eng",
-  "title": "6월 운영 회의록",
-  "content": "배포 후 오류율이 1%를 넘으면 롤백하기로 확정했다.",
-  "wikiTopics": [{
-    "key": "배포-롤백", "title": "배포와 롤백", "expectedVersion": 3,
-    "changes": [{
-      "key": "오류율-기준", "kind": "current", "text": "배포 후 오류율이 1%를 넘으면 롤백한다.",
-      "evidence": "배포 후 오류율이 1%를 넘으면 롤백하기로 확정했다."
-    }]
-  }]
+  "title": "배포 롤백",
+  "content": "배포 뒤 서비스를 이전 버전으로 되돌리는 기준과 절차를 다룬다.\n\n오류율이 1%를 넘으면 롤백한다.[^1] …\n\n[^1]: [[6월 운영 회의록]]",
+  "expectedVersion": 0,
+  "sources": [{ "slug": "6월-운영-회의록", "version": 3 }]
 }
 ```
 
-`evidence`는 저장한 원문에 그대로 있는 문장이어야 하고, 공백을 빼고 8자 이상이어야 합니다. `expectedVersion`은 **주제** 버전입니다. 처음 만드는 주제에는 0을 씁니다. 적용 사례는 `example`, 제안은 `discussion`, 확정된 기준은 `current`로 기록합니다. 항목을 고칠 때는 기존 키를 재사용하고 `changes`에 수정할 항목만 담습니다. 지식 변화가 없는 원문은 `wikiTopics: []`로 저장합니다.
+- `slug`를 생략하면 새 페이지를 만들고, 넣으면 그 페이지를 고칩니다. `expectedVersion`은 새 페이지면 0, 고칠 때는 읽은 버전입니다(다르면 409와 `currentVersion`).
+- `sources`는 본문이 인용한 원문 문서와 **정확히 같아야** 합니다. 다르면 400과 차이 목록(`notInSources`, `notInBody`)이 돌아옵니다. 없는 문서를 가리키는 링크는 `missing`, 쓸 수 없는 근거(없는 버전, 휴지통 문서, 위키 페이지)는 `invalidSources`로 돌아옵니다. MCP는 이 상세를 그대로 에이전트에 전달하고 에이전트가 고쳐 다시 보냅니다. 모든 인용이 실제 문서의 실제 버전이 되게 하는 장치입니다.
+- 위키 페이지끼리의 링크는 목록·조회·저장 응답의 `link`를 그대로 씁니다. 아직 없는 페이지로 가는 `[[wiki/…]]` 링크도 저장되고, 점검에서 끊긴 링크로 보입니다.
+- 위키 페이지의 주소(`slug`)는 제목에서 정해지며 저장된 slug에서 `wiki-` 접두사를 뺀 값입니다. `search_pages` 결과에는 위키 페이지가 `kind: "wiki"`와 저장된 slug(`wiki-…`)로 나옵니다. 위키 페이지는 문서 쓰기 도구로 고칠 수 없고(409와 `wikiPage`), `list_pages`에는 나오지 않습니다. `get_page`와 `get_page_history`로는 읽을 수 있습니다.
 
-`wikiTopics`를 생략했거나 주제 갱신이 실패하면 마크다운 저장은 완료된 채 `llmWiki.status`가 `pending`으로 돌아옵니다. 응답의 `source`에 있는 `space`, `slug`, `pageId`, **원문** `version`을 복사하고 `topics`를 더해 `save_page_wiki_topics`를 호출합니다. 409 응답이면 최신 원문과 주제를 읽어 적용할 변경을 다시 판단하세요. `pageId`가 바뀌면 같은 주소에 새 문서가 생겼으므로 근거도 새로 확인합니다. 같은 원문 버전에 동일한 요청을 다시 보내도 중복되지 않습니다. 재전송은 처음 보낸 `expectedVersion`으로 구분합니다. 같은 원문으로 항목을 예전 내용으로 되돌릴 때는 현재 주제 버전을 `expectedVersion`에 넣어 새 변경으로 보냅니다.
+#### 원문 반영
 
-#### 새 주제 만들기
+위키가 있는 스페이스에서 문서를 저장하면(`create_page`, `update_page`, `append_to_page`, `replace_in_page`, `revert_page`) 응답에 다음이 붙습니다. 위키가 없는 스페이스에서는 붙지 않습니다.
 
-스페이스의 첫 주제는 `expectedVersion: 0`으로 바로 만들어집니다. 주제가 이미 있는 스페이스에 새 주제를 보내면 저장되지 않고 409와 함께 다음이 돌아옵니다(원문과 함께 보냈다면 원문은 저장된 채 `llmWiki.status`가 `topic_review`).
+```json
+"llmWiki": {
+  "status": "pending",
+  "source": { "space": "eng", "slug": "6월-운영-회의록", "version": 3 },
+  "citedBy": [{ "slug": "배포-롤백", "title": "배포 롤백", "citedVersion": 2 }],
+  "message": "원문을 저장했습니다. …"
+}
+```
 
-- `existingTopics`: 기존 주제의 `key`, `title`, `itemCount`. 보낸 내용과 가까운 순이며 최대 30개입니다. 더 있으면 `omittedTopics`에 개수가 오고 `list_wiki_topics`로 찾습니다.
-- `newTopicKeys`: 확인이 필요한 새 주제의 키.
-- `createToken`: 지금의 주제 목록을 가리키는 값.
+에이전트는 같은 작업에서 `citedBy`의 페이지와 관련 페이지를 읽어 고치고(필요하면 새 페이지를 만들고), `mark_wiki_sources_reviewed`로 이 원문 버전을 표시합니다. 반영할 내용이 없어도 표시합니다. 사용자가 "원문만 저장해줘"라고 하면 건너뜁니다.
 
-목록에 이 내용이 속할 주제가 있으면 `get_wiki_topic`으로 읽고 그 `key`와 `version`으로 항목을 추가합니다. 맞는 주제가 없을 때만 새 주제에 `createToken`을 넣어 `save_page_wiki_topics`로 다시 보냅니다. 그사이 다른 주제가 생기면 토큰이 바뀌므로 새 목록을 다시 확인합니다. 순서는 단어 겹침으로 정한 참고용이라 관련 주제가 맨 위가 아닐 수 있습니다.
+#### 갱신
 
-#### 주제 정리와 삭제
+"위키 갱신해줘"라고 요청하면 에이전트가 `get_wiki_status`의 `backlog`(아직 반영 표시하지 않은 원문)를 차례로 반영합니다. 사람이 웹에서 고친 문서나 원문만 저장한 문서도 여기서 따라잡습니다. 표시한 원문은 `backlog`에서 빠지므로 다음 묶음은 처음부터 다시 조회합니다.
 
-`delete_wiki_topic(space, key, expectedVersion)`은 주제와 그 항목, 변경 기록, 본문을 지웁니다. 원문 문서는 그대로 남으므로 주제는 원문에서 다시 만들 수 있지만, 삭제 자체는 되돌릴 수 없습니다. `expectedVersion`에는 `get_wiki_topic`에서 읽은 `version`을 보내고, 그사이 주제가 바뀌었으면 409와 `currentVersion`이 돌아옵니다. 웹에서는 편집 권한이 있는 사용자가 주제 화면의 더보기 메뉴에서 삭제할 수 있습니다.
+#### 점검
 
-문서당 하나씩 만들어진 좁은 주제를 정리할 때는 에이전트에게 "주제 정리해줘"라고 요청합니다. 에이전트는 좁은 주제의 항목과 원문을 읽고, 원문 최신 버전을 근거로 `save_page_wiki_topics`를 호출해 묶을 주제에 항목을 다시 저장한 뒤 좁은 주제를 삭제합니다. 에이전트는 사용자가 정리나 삭제를 요청했을 때만 삭제하도록 안내받습니다.
+"위키 점검해줘"라고 요청하면 에이전트가 `get_wiki_status`의 점검 항목을 처리합니다. 인용한 원문이 바뀐 페이지(`changedPages`), 근거가 휴지통에 있는 페이지(`trashedSourcePages`), 끊긴 링크(`brokenLinks`), 다른 페이지에서 링크되지 않은 페이지(`orphanPages`), 원문 하나만 인용한 페이지(`singleSourcePages`, 가까운 페이지에 합침)입니다. 페이지끼리 어긋나는 서술도 찾아 고칩니다.
 
-모든 근거 문서가 휴지통에 있으면 그 주제는 목록과 조회에서 숨겨집니다. 새 원문으로 같은 키를 다시 사용할 때 생성이 409이고 상세 조회가 404라면, 충돌 응답의 `currentVersion`을 `expectedVersion`에 넣어 새 근거의 항목을 저장할 수 있습니다.
+#### 1.x에서 올릴 때
+
+2.0.0은 LLM Wiki의 "주제"를 "위키 페이지"로 바꿉니다.
+
+- 없어진 도구: `list_wiki_topics`, `get_wiki_topic`, `delete_wiki_topic`, `save_wiki_topic_article`, `save_page_wiki_topics`. 문서 쓰기 도구의 `wikiTopics` 인자와 `llmWiki.status`의 `topic_review`·`article_review`도 없어졌습니다.
+- 새 도구는 위 표의 여섯 개이며 위키의 새 API(`/api/spaces/<키>/wiki-pages…`)를 씁니다.
+- `llmWiki.status: "pending"`은 위키가 있는 스페이스에서만 붙고, `nextTool`·`pageId` 대신 `citedBy`가 옵니다.
+- 위키가 새 버전으로 올라가면 1.x 서버의 주제 도구는 410과 "위키 MCP 서버를 2.0.0 이상으로 올리세요"를 받습니다. 문서 읽기·쓰기 도구는 1.x에서도 그대로 동작합니다. 원격(HTTP) 서버는 위키와 함께 올리고, stdio로 설치한 서버는 각자 PC에서 바꿔야 합니다.
+- 예전 주제·항목·본문은 변환하지 않고 지워집니다. 위키 페이지는 "위키 만들어줘"로 새로 만듭니다.
 
 ### 회의록을 스페이스 변경 이력에 기록하기
 
