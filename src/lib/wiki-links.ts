@@ -27,7 +27,8 @@ export function splitWikiTarget(target: string) {
 }
 
 // 렌더링과 백링크 색인이 같은 텍스트 노드를 해석한다. 기존 링크 안에는 링크를 중첩하지 않는다.
-function walkWikiLinks(tree: Root, onLink: (link: WikiLink) => PhrasingContent | void, source?: string) {
+// explicitLabel: [[대상|라벨]]처럼 라벨을 직접 적었는가
+function walkWikiLinks(tree: Root, onLink: (link: WikiLink, explicitLabel: boolean) => PhrasingContent | void, source?: string) {
   visit(tree, (node, index, parent) => {
     if (node.type === "link" || node.type === "linkReference") return SKIP;
     if (node.type !== "text" || index === undefined || !parent) return;
@@ -51,7 +52,7 @@ function walkWikiLinks(tree: Root, onLink: (link: WikiLink) => PhrasingContent |
       const slug = slugify(name);
       if (!slug && !(section && !space && !name)) continue;
       const link = onLink({ target, slug, label: (match[2] ?? target).trim(),
-        ...(space && { space }), ...(section !== undefined && { section }) });
+        ...(space && { space }), ...(section !== undefined && { section }) }, match[2] !== undefined);
       if (!link) continue;
       if (end < match.index) children.push({ type: "text", value: node.value.slice(end, match.index) });
       children.push(link);
@@ -101,9 +102,11 @@ export function resolveWikiLink(link: WikiLink, options: WikiLinkOptions): Resol
 }
 
 export function remarkWikiLinks(options: WikiLinkOptions) {
-  return (tree: Root, file: { value?: unknown }) => walkWikiLinks(tree, link => {
+  return (tree: Root, file: { value?: unknown }) => walkWikiLinks(tree, (link, explicitLabel) => {
     const target = resolveWikiLink(link, options);
-    const text = { type: "text" as const, value: link.label };
+    // 라벨 없는 [[wiki/…]]는 주소 접두사 없이 이름만 보인다(섹션 링크는 일반 링크와 같은 모양에서 접두사만 뺀다).
+    const shown = !explicitLabel && isWikiLinkName(link.label) ? link.label.replace(/^\s*wiki\//i, "") : link.label;
+    const text = { type: "text" as const, value: shown };
     if (!target || (link.space && target.kind === "missing")) return text;
 
     const home = `/s/${target.spaceKey}`;

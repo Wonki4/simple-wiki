@@ -54,7 +54,9 @@ test("문서 목록·링크 자동완성·링크 해석은 LLM Wiki 페이지를
     await expect(page.getByRole("link", { name: "장애 대응", exact: true })).toHaveCount(0);
     await page.goto(`/s/${space.key}/링크-확인`);
     await expect(page.getByRole("link", { name: "장애 대응 절차" }).first()).toBeVisible();
-    await expect(page.getByRole("link", { name: "장애 대응", exact: true })).toHaveCount(1);
+    // [[wiki/장애 대응]]은 접두사 없이 "장애 대응"으로 보이고 위키 페이지 주소로, [[장애 대응]]은 없는 문서 만들기 링크로 이어진다
+    await expect(page.getByRole("link", { name: "장애 대응", exact: true })).toHaveCount(2);
+    await expect(page.locator(`a.wiki-link[href$="${encodeURIComponent("wiki-장애-대응")}"]`)).toHaveText("장애 대응");
     await expect(page.locator("a.wiki-link-missing")).toHaveCount(1);
     await expect(page.locator("a.wiki-link:not(.wiki-link-missing)")).toHaveCount(1);
   } finally {

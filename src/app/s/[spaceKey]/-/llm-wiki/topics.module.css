@@ -48,9 +48,6 @@
 .sources a { color: var(--link); }
 .sources a:hover { text-decoration: underline; }
 .stale { color: var(--accent-strong); font-size: .8rem; font-weight: 620; }
-.linked { display: grid; gap: .25rem 1.25rem; }
-.linked a { display: block; padding-block: .3rem; color: var(--ink-2); font-size: .875rem; line-height: 1.5; overflow-wrap: anywhere; }
-.linked a:hover { color: var(--link); text-decoration: underline; }
 
 @media (max-width: 860px) {
   .copy { justify-items: start; }

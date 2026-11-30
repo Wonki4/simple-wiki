@@ -54,6 +54,9 @@ test("LLM Wiki 탭은 위키 페이지 목록과 본문을 보여 주고 문서 
     await expect(page.getByText("이 스페이스는 배포 운영을 다룬다.")).toBeVisible();
     await expect(page.getByText("반영 안 된 원문 1개 · 원문이 바뀐 페이지 1개")).toBeVisible();
     await expect(page.getByRole("link", { name: "작성 규칙", exact: true })).toBeVisible();
+    // 개요의 [[wiki/배포 롤백]]은 접두사 없이 이름만 링크로 보인다
+    await expect(page.locator("article.prose-wiki").getByRole("link", { name: "배포 롤백", exact: true })).toBeVisible();
+    await expect(page.getByText("wiki/배포 롤백")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "요청 복사" })).toBeVisible();
     // 개요·작성 규칙은 "페이지" 목록에서 빠진다
     await expect(page.getByRole("heading", { name: "페이지 1", exact: true })).toBeVisible();
@@ -70,6 +73,18 @@ test("LLM Wiki 탭은 위키 페이지 목록과 본문을 보여 주고 문서 
     await expect(page.getByRole("heading", { name: "이 페이지를 링크한 위키 페이지" })).toBeVisible();
     expect((await page.locator("h1.document-title").boundingBox())!.y).toBe(listTitleY);
     await page.screenshot({ path: "test-results/wiki-tab-page.png", fullPage: true });
+
+    // 원문 하나를 휴지통에 넣으면 알림이 뜨고 그 원문은 링크가 아니다
+    expect((await request.delete(`${api}/pages/${encodeURIComponent("롤백-기록")}`, { headers: write })).status()).toBe(200);
+    await page.reload();
+    await expect(page.getByRole("status").filter({ hasText: "인용한 원문 1개가 휴지통에 있습니다" })).toBeVisible();
+    const trashedSource = page.locator("section[aria-labelledby=wiki-sources] li").filter({ hasText: "롤백 기록" });
+    await expect(trashedSource.getByText("휴지통")).toBeVisible();
+    await expect(trashedSource.getByRole("link")).toHaveCount(0);
+    await page.goto(`/s/${space.key}/-/trash`);
+    await page.locator(".trash-list li").filter({ hasText: "롤백 기록" }).getByRole("button", { name: "복원" }).click();
+    await expect(page).toHaveURL(new RegExp(`/s/${space.key}/${encodeURIComponent("롤백-기록")}$`));
+    await page.goto(`${tab}/${encodeURIComponent("배포-롤백")}`);
 
     // 문서 보기·HTML Viewer 주소는 탭으로 간다
     await page.goto(`/s/${space.key}/${encodeURIComponent("wiki-배포-롤백")}`);
