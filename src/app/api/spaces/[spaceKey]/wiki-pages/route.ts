@@ -2,7 +2,7 @@ import type { NextRequest } from "next/server";
 import { editSource, requireApiSpaceRole } from "@/lib/api-auth";
 import { readWikiPageInput } from "@/lib/wiki-pages-input";
 import { createWikiPage, wikiPageErrorResponse } from "@/lib/wiki-pages-write";
-import { wikiLinkText } from "@/lib/wiki-page-slug";
+import { wikiLinkText, wikiSlugOfPath } from "@/lib/wiki-page-slug";
 
 // POST /api/spaces/{spaceKey}/wiki-pages — 새 LLM Wiki 페이지 (editor 권한)
 export async function POST(request: NextRequest, ctx: { params: Promise<{ spaceKey: string }> }) {
@@ -18,7 +18,7 @@ export async function POST(request: NextRequest, ctx: { params: Promise<{ spaceK
       spaceId: auth.space.id, spaceKey, title: input.title, content: input.content, sources: input.sources,
       role: input.role, authorId: auth.actor.userId, ...editSource(auth.actor),
     });
-    return Response.json({ slug, title: input.title.trim(), version, link: wikiLinkText(input.title.trim()) }, { status: 201 });
+    return Response.json({ slug, title: input.title.trim(), version, link: wikiLinkText(wikiSlugOfPath(slug), input.title.trim()) }, { status: 201 });
   } catch (error) {
     const response = wikiPageErrorResponse(error);
     if (response) return response;

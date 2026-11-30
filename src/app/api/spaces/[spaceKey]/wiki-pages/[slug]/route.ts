@@ -2,7 +2,7 @@ import type { NextRequest } from "next/server";
 import { editSource, requireApiSpaceRole } from "@/lib/api-auth";
 import { readWikiPageInput } from "@/lib/wiki-pages-input";
 import { deleteWikiPage, updateWikiPage, wikiPageErrorResponse } from "@/lib/wiki-pages-write";
-import { wikiLinkText } from "@/lib/wiki-page-slug";
+import { wikiLinkText, wikiSlugOfPath } from "@/lib/wiki-page-slug";
 
 type Ctx = { params: Promise<{ spaceKey: string; slug: string }> };
 
@@ -29,7 +29,7 @@ export async function PUT(request: NextRequest, ctx: Ctx) {
       expectedVersion: input.expectedVersion, authorId: auth.actor.userId, ...editSource(auth.actor),
     });
     if (!saved) return notFound();
-    return Response.json({ slug: saved.slug, title: input.title.trim(), version: saved.version, link: wikiLinkText(input.title.trim()) });
+    return Response.json({ slug: saved.slug, title: input.title.trim(), version: saved.version, link: wikiLinkText(wikiSlugOfPath(saved.slug), input.title.trim()) });
   } catch (error) {
     const response = wikiPageErrorResponse(error);
     if (response) return response;

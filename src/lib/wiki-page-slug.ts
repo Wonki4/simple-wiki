@@ -36,11 +36,11 @@ export function wikiTabUrl(spaceKey: string, slug?: string): string {
   return slug ? `${base}/${encodeURIComponent(wikiPath(slug))}` : base;
 }
 
-// 위키 페이지로 가는 링크 문구. 제목에 링크 문법 문자가 있으면 slug 형식으로 쓴다.
-export function wikiLinkText(title: string): string {
-  if (/[[\]|#:\r\n]/.test(title)) {
-    const slug = wikiSlug(title);
-    if (slug) return `[[${slug}|${title.replace(/\s+/g, " ").trim()}]]`;
-  }
-  return `[[wiki/${title}]]`;
+// 위키 페이지로 가는 링크 문구. slug는 저장된 slug(wiki-…)이고 title은 지금 제목이다.
+// 제목이 바뀌었거나 제목에 링크 문법 문자가 있으면 저장된 path로 연결하고 제목은 표시 문구로 쓴다.
+// 결과는 항상 [[wiki/로 시작해 저장된 slug로 해석된다.
+export function wikiLinkText(slug: string, title: string): string {
+  if (wikiSlug(title) === slug && !/[[\]|#:\r\n]/.test(title)) return `[[wiki/${title}]]`;
+  const label = title.replace(/\s+/g, " ").trim();
+  return /[[\]|]/.test(label) || !label ? `[[wiki/${wikiPath(slug)}]]` : `[[wiki/${wikiPath(slug)}|${label}]]`;
 }

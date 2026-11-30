@@ -33,7 +33,7 @@ async function setup(db: PrismaClient, request: APIRequestContext) {
     await db.user.deleteMany({ where: { id: { in: [userId, viewerId] } } });
     await db.$disconnect();
   };
-  return { space, api, write, read, viewer, doc, cleanup };
+  return { space, userId, api, write, read, viewer, doc, cleanup };
 }
 
 const body = "기준은 [[배포 회의록]]에서 정했다.[^1]\n\n[^1]: [[롤백 기록]]";
@@ -44,7 +44,8 @@ const page = (extra: object) => ({
 
 test("위키 페이지를 만들고 고치고 지우며 오류 표의 각 경우를 돌려준다", async ({ request }) => {
   const db = new PrismaClient();
-  const { space, api, write, read, viewer, doc, cleanup } = await setup(db, request);
+  const { space, api, write, read, viewer, userId, doc, cleanup } = await setup(db, request);
+  let other: { id: string } | null = null;
   try {
     await doc("배포 회의록", "첫 회의");
     expect((await request.put(`${api}/pages/${encodeURIComponent("배포-회의록")}`, { headers: write, data: { title: "배포 회의록", content: "둘째 회의" } })).status()).toBe(200);
@@ -90,9 +91,15 @@ test("위키 페이지를 만들고 고치고 지우며 오류 표의 각 경우
     expect(mismatch.status()).toBe(400);
     expect(await mismatch.json()).toMatchObject({ notInSources: ["배포-회의록"], notInBody: [] });
     const extra = await request.post(wikiUrl, { headers: write, data: page({ title: "초과", content: "[[롤백 기록]]" }) });
+    expect(extra.status()).toBe(400);
     expect(await extra.json()).toMatchObject({ notInSources: [], notInBody: ["배포-회의록"] });
 
     // 근거 항목 오류: 없는 문서, 없는 버전, 위키 페이지, 다른 스페이스 문서, 휴지통
+    other = await db.space.create({ data: { key: `wikiother-${randomUUID()}`, name: "다른 스페이스" } });
+    await db.page.create({ data: {
+      spaceId: other.id, slug: "other-space-doc", title: "다른 스페이스 문서", content: "x", createdById: userId, updatedById: userId,
+      revisions: { create: { version: 1, title: "다른 스페이스 문서", content: "x", authorId: userId, source: "web" } },
+    } });
     await doc("버려질 문서", "x");
     expect((await request.delete(`${api}/pages/${encodeURIComponent("버려질-문서")}`, { headers: write })).status()).toBe(200);
     const invalid = await request.post(wikiUrl, { headers: write, data: {
@@ -104,6 +111,7 @@ test("위키 페이지를 만들고 고치고 지우며 오류 표의 각 경우
     const { invalidSources } = await invalid.json();
     expect(invalidSources.map((s: { slug: string }) => s.slug)).toEqual(["없는-문서", "롤백-기록", "wiki-배포-롤백", "other-space-doc", "버려질-문서"]);
     expect(invalidSources.every((s: { reason: string }) => s.reason)).toBe(true);
+    expect(invalidSources.find((s: { slug: string }) => s.slug === "other-space-doc").reason).toContain("없는 문서");
     // 다른 스페이스 링크만 추가한 본문은 저장된다
     const cross = await request.post(wikiUrl, { headers: write, data: page({ title: "교차", content: "[[other-space:문서]]", sources: [] }) });
     expect(cross.status()).toBe(201);
@@ -130,6 +138,15 @@ test("위키 페이지를 만들고 고치고 지우며 오류 표의 각 경우
     expect(stale.status()).toBe(409);
     expect(await stale.json()).toMatchObject({ currentVersion: 2 });
     expect((await request.put(url, { headers: write, data: page({ expectedVersion: 2, role: "rules" }) })).status()).toBe(400);
+    // 제목을 바꿔도 link는 같은 페이지(저장된 slug)로 이어지고, 그 링크를 본문에 쓴 다른 페이지가 저장된다
+    const renamed = await request.put(url, { headers: write, data: page({ expectedVersion: 2, title: "배포 되돌리기" }) });
+    expect(renamed.status()).toBe(200);
+    const renamedBody = await renamed.json();
+    expect(renamedBody).toMatchObject({ slug: "배포-롤백", version: 3, link: "[[wiki/배포-롤백|배포 되돌리기]]" });
+    const citing = await request.post(wikiUrl, { headers: write, data: { title: "참조 페이지", content: `자세한 내용은 ${renamedBody.link}를 보라.`, expectedVersion: 0, sources: [] } });
+    expect(citing.status()).toBe(201);
+    const linkRows = await db.pageLink.findMany({ where: { fromPage: { spaceId: space.id, slug: "wiki-참조-페이지" } }, select: { toSlug: true } });
+    expect(linkRows.map(r => r.toSlug)).toEqual(["wiki-배포-롤백"]);
     expect((await request.put(`${wikiUrl}/없음`, { headers: write, data: page({ expectedVersion: 1 }) })).status()).toBe(404);
     expect((await request.put(`${wikiUrl}/${encodeURIComponent("배포-회의록")}`, { headers: write, data: page({ expectedVersion: 2 }) })).status()).toBe(404);
 
@@ -143,13 +160,14 @@ test("위키 페이지를 만들고 고치고 지우며 오류 표의 각 경우
     // 삭제
     expect((await request.delete(`${url}?expectedVersion=1`, { headers: write })).status()).toBe(409);
     expect((await request.delete(url, { headers: write })).status()).toBe(400);
-    const del = await request.delete(`${url}?expectedVersion=2`, { headers: write });
+    const del = await request.delete(`${url}?expectedVersion=3`, { headers: write });
     expect(del.status()).toBe(200);
-    expect(await del.json()).toMatchObject({ slug: "배포-롤백", version: 2 });
+    expect(await del.json()).toMatchObject({ slug: "배포-롤백", version: 3 });
     expect((await db.page.findFirstOrThrow({ where: { spaceId: space.id, deletedSlug: "wiki-배포-롤백" } })).deletedAt).not.toBeNull();
     expect((await request.get(`${api}/pages/wiki-${encodeURIComponent("배포-롤백")}`, { headers: read })).status()).toBe(404);
-    expect((await request.delete(`${url}?expectedVersion=2`, { headers: write })).status()).toBe(404);
+    expect((await request.delete(`${url}?expectedVersion=3`, { headers: write })).status()).toBe(404);
   } finally {
+    if (other) await db.space.delete({ where: { id: other.id } });
     await cleanup();
   }
 });
