@@ -8,7 +8,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const [DB, SPACE = "release-lab", LOG_ARG] = process.argv.slice(2);
-if (!DB) { console.error("사용법: node report.mjs <복사본 DB> [스페이스 키]"); process.exit(2); }
+if (!DB) { console.error("사용법: node report.mjs <복사본 DB> [스페이스 키] [호출 로그 경로]"); process.exit(2); }
 if (!/^[a-z][a-z0-9_]*$/.test(DB) || !/^[A-Za-z0-9_-]+$/.test(SPACE)) { console.error("DB 이름이나 스페이스 키 형식이 올바르지 않습니다."); process.exit(2); }
 const HERE = dirname(fileURLToPath(import.meta.url));
 const LOG = LOG_ARG ?? process.env.WIKI_MCP_LOG ?? resolve(HERE, ".run/calls.jsonl");

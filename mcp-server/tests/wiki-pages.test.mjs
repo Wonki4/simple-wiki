@@ -187,7 +187,8 @@ test("목록·상태·삭제·반영 표시가 올바른 경로와 인자로 간
 test("안내문과 도구 설명이 위키 페이지를 쓰는 법을 알려 준다", async t => {
   const { instructions, descriptionOf } = await connect(t);
   for (const phrase of ["원문 하나를 요약한 페이지를 만들지 않", "mark_wiki_sources_reviewed", "[[wiki/", "작성 규칙", "원문 하나만 인용하는 페이지는 만들지 않고 가까운 페이지에 넣는다",
-    "get_wiki_status", "list_wiki_pages", "link", "pending", "notInSources"])
+    "get_wiki_status", "list_wiki_pages", "link", "pending", "notInSources",
+    "원문 문서가 이미 그 주소를 쓰고", "currentVersion이 0", "글자나 숫자", "그사이 새 버전", "두 번", "이전 버전에서 온", "확인이 필요"])
     assert.ok(instructions.includes(phrase), phrase);
   for (const old of ["save_page_wiki_topics", "list_wiki_topics", "get_wiki_topic", "save_wiki_topic_article", "delete_wiki_topic", "wikiTopics"])
     assert.ok(!instructions.includes(old), old);
