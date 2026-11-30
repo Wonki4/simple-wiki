@@ -3,6 +3,7 @@ import type { SourceRef } from "./wiki-page-sources";
 
 const BODY_LIMIT = 1024 * 1024;
 const MAX_SOURCES = 100;
+const REVIEW_BODY_LIMIT = 64 * 1024;
 
 export interface WikiPageInput {
   title: string;
@@ -19,7 +20,7 @@ function text(value: unknown, name: string, max: number, required: boolean): str
   return value;
 }
 
-function parseSource(value: unknown): SourceRef {
+export function parseSource(value: unknown): SourceRef {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new JsonInputError("sources 항목은 { slug, version } 객체여야 합니다.");
   const { slug, version } = value as Record<string, unknown>;
   if (typeof version !== "number" || !Number.isInteger(version) || version < 1) {
@@ -48,4 +49,17 @@ export async function readWikiPageInput(request: Request): Promise<WikiPageInput
     sources: parsed,
     ...(role && { role }),
   };
+}
+
+// PUT /wiki-pages/reviews 본문: { sources: [{ slug, version }] } (1~100개, 같은 문서는 한 번만)
+export async function readWikiReviewInput(request: Request): Promise<SourceRef[]> {
+  const body = await readBoundedJson(request, REVIEW_BODY_LIMIT, "요청 본문이 너무 큽니다.");
+  if (!body || typeof body !== "object" || Array.isArray(body)) throw new JsonInputError("JSON 객체가 필요합니다.");
+  const { sources } = body as Record<string, unknown>;
+  if (!Array.isArray(sources) || sources.length < 1 || sources.length > MAX_SOURCES) {
+    throw new JsonInputError(`sources는 1~${MAX_SOURCES}개의 배열이어야 합니다.`);
+  }
+  const parsed = sources.map(parseSource);
+  if (new Set(parsed.map(source => source.slug)).size !== parsed.length) throw new JsonInputError("같은 문서가 sources에 두 번 들어 있습니다.");
+  return parsed;
 }

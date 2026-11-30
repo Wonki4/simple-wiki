@@ -2,6 +2,7 @@ import type { NextRequest } from "next/server";
 import { editSource, requireApiSpaceRole } from "@/lib/api-auth";
 import { readWikiPageInput } from "@/lib/wiki-pages-input";
 import { deleteWikiPage, updateWikiPage, wikiPageErrorResponse } from "@/lib/wiki-pages-write";
+import { getWikiPage } from "@/lib/wiki-pages";
 import { wikiLinkText, wikiSlugOfPath } from "@/lib/wiki-page-slug";
 
 type Ctx = { params: Promise<{ spaceKey: string; slug: string }> };
@@ -11,6 +12,17 @@ function pathOf(raw: string): string | null {
 }
 
 const notFound = () => Response.json({ error: "위키 페이지가 없습니다." }, { status: 404 });
+
+// GET /api/spaces/{spaceKey}/wiki-pages/{path} — 본문·근거·이 페이지로 링크한 페이지 (viewer 권한)
+export async function GET(request: NextRequest, ctx: Ctx) {
+  const { spaceKey, slug: rawPath } = await ctx.params;
+  const auth = await requireApiSpaceRole(request, spaceKey, "viewer");
+  if (!auth.ok) return auth.response;
+  const path = pathOf(rawPath);
+  if (!path) return Response.json({ error: "페이지 주소가 올바르지 않습니다." }, { status: 400 });
+  const page = await getWikiPage(auth.space.id, path);
+  return page ? Response.json(page) : notFound();
+}
 
 // PUT /api/spaces/{spaceKey}/wiki-pages/{path} — 기존 페이지 수정 (editor 권한)
 export async function PUT(request: NextRequest, ctx: Ctx) {

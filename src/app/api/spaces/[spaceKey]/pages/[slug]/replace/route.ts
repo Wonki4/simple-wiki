@@ -3,6 +3,7 @@ import { editSource, requireApiSpaceRole } from "@/lib/api-auth";
 import { replaceInPage } from "@/lib/pages";
 import { PageConflictError, ReplaceError } from "@/lib/page-edits";
 import { rejectWikiPage } from "@/lib/wiki-page-guard";
+import { wikiWriteNotice } from "@/lib/wiki-pages";
 
 // POST /api/spaces/{spaceKey}/pages/{slug}/replace — old_string을 정확히 1곳 치환 (editor 권한)
 // body: { old_string: string, new_string: string, expectedVersion?: number }
@@ -45,6 +46,7 @@ export async function POST(
       version: result.version,
       pageId: result.pageId,
       url: `/s/${spaceKey}/${encodeURIComponent(slug)}`,
+      wiki: await wikiWriteNotice(auth.space.id, result.pageId),
     });
   } catch (e) {
     if (e instanceof ReplaceError) {

@@ -5,6 +5,7 @@ import { deletePageInSpace } from "@/lib/page-trash";
 import { updatePageInSpace } from "@/lib/pages";
 import { PageConflictError } from "@/lib/page-edits";
 import { rejectWikiPage } from "@/lib/wiki-page-guard";
+import { wikiWriteNotice } from "@/lib/wiki-pages";
 
 // GET /api/spaces/{spaceKey}/pages/{slug} — 페이지 마크다운 원문
 export async function GET(
@@ -111,6 +112,7 @@ export async function PUT(
     version: result.version,
     pageId: result.pageId,
     url: `/s/${spaceKey}/${encodeURIComponent(slug)}`,
+    wiki: await wikiWriteNotice(auth.space.id, result.pageId),
   });
 }
 

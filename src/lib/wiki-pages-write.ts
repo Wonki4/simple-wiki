@@ -152,6 +152,37 @@ export async function deleteWikiPage(spaceId: string, path: string, expectedVers
   return (await deletePageInSpace(spaceId, slug, userId)) ? { slug: path, version: page.version } : null;
 }
 
+// 원문들을 그 버전까지 위키에 반영했다고 표시한다. 하나라도 올바르지 않으면 아무것도 기록하지 않는다.
+export async function markSourcesReviewed(spaceId: string, sources: SourceRef[]): Promise<void> {
+  const slugs = sources.map(source => source.slug);
+  const pages = await prisma.page.findMany({
+    where: { spaceId, slug: { in: slugs }, deletedAt: null },
+    select: { id: true, slug: true, kind: true, version: true, wikiReview: { select: { version: true } } },
+  });
+  const revisions = await prisma.pageRevision.findMany({
+    where: { OR: pages.map(page => ({ pageId: page.id, version: { in: sources.map(source => source.version) } })) },
+    select: { pageId: true, version: true },
+  });
+  const hasRevision = new Set(revisions.map(rev => `${rev.pageId}:${rev.version}`));
+  const invalidSources: { slug: string; reason: string }[] = [];
+  const rows: { pageId: string; version: number }[] = [];
+  for (const source of sources) {
+    const page = pages.find(p => p.slug === source.slug);
+    const reason = !page || page.kind !== "document" ? "이 스페이스에 없는 원문 문서입니다."
+      : !hasRevision.has(`${page.id}:${source.version}`) ? `v${source.version}이 없습니다.`
+      : page.wikiReview && source.version < page.wikiReview.version ? `이미 v${page.wikiReview.version}까지 반영했다고 기록되어 있어 낮출 수 없습니다.`
+      : null;
+    if (reason) invalidSources.push({ slug: source.slug, reason });
+    else rows.push({ pageId: page!.id, version: source.version });
+  }
+  if (invalidSources.length) throw new WikiPageError("반영 표시할 수 없는 항목이 있습니다.", 400, { invalidSources });
+  await prisma.$transaction(rows.map(row => prisma.wikiSourceReview.upsert({
+    where: { pageId: row.pageId },
+    create: row,
+    update: { version: row.version, reviewedAt: new Date() },
+  })));
+}
+
 // 쓰기 API 공통 오류 응답. 처리할 수 없는 오류면 null.
 export function wikiPageErrorResponse(error: unknown): Response | null {
   if (error instanceof WikiPageError) return Response.json({ error: error.message, ...error.details }, { status: error.status });

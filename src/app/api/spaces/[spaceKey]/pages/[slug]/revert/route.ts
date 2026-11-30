@@ -3,6 +3,7 @@ import { editSource, requireApiSpaceRole } from "@/lib/api-auth";
 import { revertPage } from "@/lib/pages";
 import { PageConflictError } from "@/lib/page-edits";
 import { rejectWikiPage } from "@/lib/wiki-page-guard";
+import { wikiWriteNotice } from "@/lib/wiki-pages";
 
 // POST /api/spaces/{spaceKey}/pages/{slug}/revert — vN 내용을 새 리비전으로 복원 (editor 권한)
 // body: { version: number, expectedVersion?: number }
@@ -46,6 +47,7 @@ export async function POST(
       version: result.version,
       pageId: result.pageId,
       url: `/s/${spaceKey}/${encodeURIComponent(slug)}`,
+      wiki: await wikiWriteNotice(auth.space.id, result.pageId),
     });
   } catch (e) {
     if (e instanceof PageConflictError) {
