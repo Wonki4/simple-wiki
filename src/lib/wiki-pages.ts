@@ -1,7 +1,8 @@
 import type { WikiRole } from "@prisma/client";
 import { prisma } from "./db";
 import { getWikiDestinations } from "./wiki-link-destinations";
-import { extractWikiLinks } from "./wiki-links";
+import { slugify } from "./slug";
+import { extractWikiLinks, splitWikiTarget } from "./wiki-links";
 import { wikiLinkText, wikiPath, wikiSlugOfPath } from "./wiki-page-slug";
 
 const EXCERPT_LENGTH = 160;
@@ -157,27 +158,34 @@ export async function wikiStatus(spaceId: string, opts: { offset: number; limit:
   };
 }
 
-// 위키 페이지에서 같은 스페이스로 나간 PageLink 중 살아 있는 페이지가 없는 toSlug.
-// 색인에는 섹션·스코프 링크의 보조 행도 있으므로, 본문의 일반 링크 slug로 한 번 더 확인한다.
+// 위키 페이지 본문의 링크 중 렌더러(resolveWikiLink)가 "없는 페이지"로 보여 주는 것.
+// 같은 스페이스(스코프가 자기 키인 것 포함)로 나가는 링크만 보고, 섹션·스코프 링크는 본문 그대로의
+// 제목(slugify(target))으로도 찾는다. 후보는 PageLink가 있는 페이지로 좁히고, 색인의 보조 행은 쓰지 않는다.
+// targets는 본문에 적힌 대상(섹션·스페이스 키 제외), 중복 없이.
 async function brokenLinks(
   spaceId: string,
   wikiPages: { id: string; slug: string; title: string; content: string }[],
-  links: { fromPageId: string; toSlug: string }[],
+  links: { fromPageId: string }[],
 ) {
-  const targets = [...new Set(links.map(link => link.toSlug))];
-  if (!targets.length) return [];
+  const linking = new Set(links.map(link => link.fromPageId));
+  const space = await prisma.space.findUniqueOrThrow({ where: { id: spaceId }, select: { key: true } });
+  const parsed = wikiPages.filter(page => linking.has(page.id)).map(page => ({
+    page,
+    links: extractWikiLinks(page.content).filter(link => link.slug && (!link.space || link.space === space.key)),
+  }));
+  const names = [...new Set(parsed.flatMap(p => p.links.flatMap(link => [link.slug, slugify(link.target)])))];
+  if (!names.length) return [];
   const [live, destinations] = await Promise.all([
-    prisma.page.findMany({ where: { spaceId, deletedAt: null, slug: { in: targets } }, select: { slug: true } }),
+    prisma.page.findMany({ where: { spaceId, deletedAt: null, slug: { in: names } }, select: { slug: true } }),
     getWikiDestinations(spaceId),
   ]);
   const alive = new Set(live.map(page => page.slug));
-  const broken = (slug: string) => !alive.has(slug) && !destinations.has(slug);
-  return wikiPages.flatMap(page => {
-    const candidates = links.filter(link => link.fromPageId === page.id && broken(link.toSlug)).map(link => link.toSlug);
-    if (!candidates.length) return [];
-    const written = new Set(extractWikiLinks(page.content).filter(link => !link.space && link.section === undefined).map(link => link.slug));
-    const confirmed = candidates.filter(slug => written.has(slug)).sort();
-    return confirmed.length ? [{ slug: wikiPath(page.slug), title: page.title, targets: confirmed }] : [];
+  const exists = (slug: string) => alive.has(slug) || destinations.has(slug);
+  return parsed.flatMap(({ page, links }) => {
+    const targets = [...new Set(links
+      .filter(link => !exists(link.slug) && (!(link.space || link.section !== undefined) || !exists(slugify(link.target))))
+      .map(link => splitWikiTarget(link.target).name))].sort();
+    return targets.length ? [{ slug: wikiPath(page.slug), title: page.title, targets }] : [];
   });
 }
 

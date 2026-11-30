@@ -168,7 +168,8 @@ export async function markSourcesReviewed(spaceId: string, sources: SourceRef[])
   const rows: { pageId: string; version: number }[] = [];
   for (const source of sources) {
     const page = pages.find(p => p.slug === source.slug);
-    const reason = !page || page.kind !== "document" ? "이 스페이스에 없는 원문 문서입니다."
+    const reason = !page ? "이 스페이스에 없는 원문 문서입니다."
+      : page.kind !== "document" ? "LLM Wiki 페이지입니다. 원문 문서가 아니라서 반영 표시할 수 없습니다."
       : !hasRevision.has(`${page.id}:${source.version}`) ? `v${source.version}이 없습니다.`
       : page.wikiReview && source.version < page.wikiReview.version ? `이미 v${page.wikiReview.version}까지 반영했다고 기록되어 있어 낮출 수 없습니다.`
       : null;
