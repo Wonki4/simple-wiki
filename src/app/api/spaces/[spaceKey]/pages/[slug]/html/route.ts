@@ -3,6 +3,7 @@ import { requireApiSpaceRole } from "@/lib/api-auth";
 import { PageConflictError } from "@/lib/page-edits";
 import { savePageHtml } from "@/lib/page-html";
 import { PageHtmlInputError, readPageHtmlInput } from "@/lib/page-html-input";
+import { rejectWikiPage } from "@/lib/wiki-page-guard";
 
 export async function PUT(request: NextRequest, ctx: { params: Promise<{ spaceKey: string; slug: string }> }) {
   const { spaceKey, slug: rawSlug } = await ctx.params;
@@ -15,6 +16,8 @@ export async function PUT(request: NextRequest, ctx: { params: Promise<{ spaceKe
   } catch {
     return Response.json({ error: "페이지 주소가 올바르지 않습니다." }, { status: 400 });
   }
+  const wikiPage = await rejectWikiPage(auth.space.id, slug);
+  if (wikiPage) return wikiPage;
   try {
     const { html, baseVersion } = await readPageHtmlInput(request);
     const found = await savePageHtml({ spaceId: auth.space.id, slug, html, baseVersion });

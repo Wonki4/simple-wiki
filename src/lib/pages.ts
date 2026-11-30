@@ -1,6 +1,7 @@
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { slugify } from "@/lib/slug";
+import { isWikiLinkName } from "@/lib/wiki-page-slug";
 import { extractWikiLinks } from "@/lib/wiki-links";
 import { invalidateBacklinks, invalidateWikiNames } from "@/lib/wiki-link-destinations";
 import { invalidatePageCache } from "@/lib/page-render-cache";
@@ -126,6 +127,7 @@ export async function createPageInSpace(
 ): Promise<{ slug: string; created: boolean; pageId: string | null }> {
   const title = input.title.trim();
   if (!title) throw new Error("제목을 입력하세요.");
+  if (isWikiLinkName(title)) throw new Error("'wiki/'로 시작하는 제목은 LLM Wiki 페이지 링크에 쓰입니다. 다른 제목을 쓰세요.");
   const slug = slugify(title);
   if (!slug) throw new Error("제목에 사용할 수 있는 문자가 없습니다.");
 

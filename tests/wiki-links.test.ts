@@ -102,3 +102,11 @@ it("인용문의 이어지는 줄과 엔티티를 포함한 이름에서도 원�
   const source = "> 줄\n> \\[[제외]] [[A &amp; B]]\n> [[포함]]";
   expect(extractWikiLinks(source).map(link => link.target)).toEqual(["A & B", "포함"]);
 });
+
+it("없는 [[wiki/…]] 링크는 문서 만들기 링크 대신 안내 표시로 낸다", async () => {
+  const { renderMarkdown } = await import("@/lib/markdown");
+  const html = (await renderMarkdown("[[wiki/없는 페이지]] [[없는 문서]]", { spaceKey: "eng", destinations: new Map() })).html;
+  expect(html).not.toContain("new?title=wiki");
+  expect(html).toContain("아직 없는 LLM Wiki 페이지");
+  expect(html).toContain(`/s/eng/new?title=${encodeURIComponent("없는 문서")}`);
+});

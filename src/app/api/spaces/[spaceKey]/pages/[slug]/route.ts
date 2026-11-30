@@ -4,6 +4,7 @@ import { prisma } from "@/lib/db";
 import { deletePageInSpace } from "@/lib/page-trash";
 import { updatePageInSpace } from "@/lib/pages";
 import { PageConflictError } from "@/lib/page-edits";
+import { rejectWikiPage } from "@/lib/wiki-page-guard";
 
 // GET /api/spaces/{spaceKey}/pages/{slug} — 페이지 마크다운 원문
 export async function GET(
@@ -67,6 +68,8 @@ export async function PUT(
   const slug = decodeURIComponent(rawSlug);
   const auth = await requireApiSpaceRole(req, spaceKey, "editor");
   if (!auth.ok) return auth.response;
+  const wikiPage = await rejectWikiPage(auth.space.id, slug);
+  if (wikiPage) return wikiPage;
 
   let body: { title?: unknown; content?: unknown; expectedVersion?: unknown };
   try {
@@ -120,6 +123,8 @@ export async function DELETE(
   const slug = decodeURIComponent(rawSlug);
   const auth = await requireApiSpaceRole(req, spaceKey, "editor");
   if (!auth.ok) return auth.response;
+  const wikiPage = await rejectWikiPage(auth.space.id, slug);
+  if (wikiPage) return wikiPage;
 
   const trashId = await deletePageInSpace(auth.space.id, slug, auth.actor.userId);
   if (!trashId) return Response.json({ error: "페이지가 없습니다." }, { status: 404 });

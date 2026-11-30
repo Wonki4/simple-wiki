@@ -5,6 +5,7 @@ import remarkGfm from "remark-gfm";
 import type { Root, PhrasingContent } from "mdast";
 import { sectionId, slugify } from "./slug";
 import { textSourceOffsets } from "./markdown-text";
+import { isWikiLinkName } from "./wiki-page-slug";
 
 const parser = unified().use(remarkParse).use(remarkGfm);
 const wikiLinkPattern = /\[\[([^\[\]|\r\n]+)(?:\|([^\[\]\r\n]+))?\]\]/g;
@@ -106,6 +107,10 @@ export function remarkWikiLinks(options: WikiLinkOptions) {
     if (!target || (link.space && target.kind === "missing")) return text;
 
     const home = `/s/${target.spaceKey}`;
+    // 없는 LLM Wiki 페이지는 문서 만들기 링크로 이어 주지 않는다.
+    if (target.kind === "missing" && isWikiLinkName(target.title)) return {
+      ...text, data: { hName: "span", hProperties: { className: ["wiki-link", "wiki-link-missing"], title: "아직 없는 LLM Wiki 페이지" } },
+    };
     if (target.kind === "missing") return {
       type: "link", url: `${home}/new?title=${encodeURIComponent(target.title)}`,
       data: { hProperties: { className: ["wiki-link", "wiki-link-missing"] } }, children: [text],

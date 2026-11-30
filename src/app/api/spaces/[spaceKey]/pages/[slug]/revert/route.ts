@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { editSource, requireApiSpaceRole } from "@/lib/api-auth";
 import { revertPage } from "@/lib/pages";
 import { PageConflictError } from "@/lib/page-edits";
+import { rejectWikiPage } from "@/lib/wiki-page-guard";
 
 // POST /api/spaces/{spaceKey}/pages/{slug}/revert — vN 내용을 새 리비전으로 복원 (editor 권한)
 // body: { version: number, expectedVersion?: number }
@@ -13,6 +14,8 @@ export async function POST(
   const slug = decodeURIComponent(rawSlug);
   const auth = await requireApiSpaceRole(req, spaceKey, "editor");
   if (!auth.ok) return auth.response;
+  const wikiPage = await rejectWikiPage(auth.space.id, slug);
+  if (wikiPage) return wikiPage;
 
   let body: { version?: unknown; expectedVersion?: unknown };
   try {
