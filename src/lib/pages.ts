@@ -1,8 +1,9 @@
-import type { Prisma } from "@prisma/client";
+import type { PageKind, Prisma, WikiRole } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { slugify } from "@/lib/slug";
 import { isWikiLinkName, WikiTitleReservedError } from "@/lib/wiki-page-slug";
 import { extractWikiLinks } from "@/lib/wiki-links";
+import { humanWikiSources, rewriteWikiSources } from "@/lib/wiki-page-sources";
 import { invalidateBacklinks, invalidateWikiNames } from "@/lib/wiki-link-destinations";
 import { invalidatePageCache } from "@/lib/page-render-cache";
 import { selfAndDescendantIds } from "@/lib/page-tree";
@@ -32,6 +33,15 @@ async function syncLinks(tx: Prisma.TransactionClient, pageId: string, spaceId: 
   if (rows.length) await tx.pageLink.createMany({ data: rows, skipDuplicates: true });
 }
 
+export type PageTransactionHook = (tx: Prisma.TransactionClient, pageId: string) => Promise<void>;
+
+// 사람이 위키 페이지를 고치거나 복원할 때: 근거를 서버가 본문에서 다시 정한다.
+function humanSourcesHook(page: { spaceId: string }, content: string): PageTransactionHook {
+  return async (tx, pageId) => {
+    await rewriteWikiSources(tx, pageId, await humanWikiSources(tx, { id: pageId, spaceId: page.spaceId }, content));
+  };
+}
+
 // 페이지 본문 교체를 한 트랜잭션으로 커밋한다: Page 갱신 + 새 리비전 + 링크 동기화.
 // 경합(같은 다음 version을 동시에 쓰는 경우)은 (pageId, version) 유니크 위반으로 감지해
 // PageConflictError로 번역한다. 반환값은 새로 만들어진 버전 번호.
@@ -42,6 +52,8 @@ async function commitRevision(input: {
   authorId: string;
   source: EditSource;
   viaLabel: string | null;
+  // 같은 트랜잭션에서 실행할 추가 처리(위키 페이지의 근거 재작성)
+  inTransaction?: PageTransactionHook;
 }): Promise<number> {
   const nextV = input.page.version + 1;
   try {
@@ -69,6 +81,7 @@ async function commitRevision(input: {
         },
       });
       await syncLinks(tx, input.page.id, input.page.spaceId, input.content);
+      await input.inTransaction?.(tx, input.page.id);
     });
   } catch (e) {
     if (isVersionConflict(e)) {
@@ -115,6 +128,12 @@ export interface WritePageInput {
   viaLabel?: string | null;
   // 페이지 트리: 부모 페이지 id(null/생략 = 최상위). 같은 스페이스인지는 호출자가 검증한다.
   parentId?: string | null;
+  // LLM Wiki 페이지: kind "wiki"이면 호출자가 정한 slug와 역할로 만든다.
+  kind?: PageKind;
+  slug?: string;
+  wikiRole?: WikiRole | null;
+  // 같은 트랜잭션에서 실행할 추가 처리. 새로 만들었거나 고친 경우에만 호출한다.
+  inTransaction?: PageTransactionHook;
 }
 
 /**
@@ -127,8 +146,9 @@ export async function createPageInSpace(
 ): Promise<{ slug: string; created: boolean; pageId: string | null }> {
   const title = input.title.trim();
   if (!title) throw new Error("제목을 입력하세요.");
-  if (isWikiLinkName(title)) throw new WikiTitleReservedError();
-  const slug = slugify(title);
+  const wiki = input.kind === "wiki";
+  if (!wiki && isWikiLinkName(title)) throw new WikiTitleReservedError();
+  const slug = wiki ? input.slug : slugify(title);
   if (!slug) throw new Error("제목에 사용할 수 있는 문자가 없습니다.");
 
   const source = input.source ?? "web";
@@ -148,6 +168,7 @@ export async function createPageInSpace(
         updatedSource: source,
         updatedViaLabel: viaLabel,
         parentId: input.parentId ?? null,
+        ...(wiki && { kind: "wiki" as const, wikiRole: input.wikiRole ?? null }),
       },
     });
     if (!page) return null;
@@ -155,6 +176,7 @@ export async function createPageInSpace(
       data: { pageId: page.id, version: 1, title, content: input.content, authorId: input.authorId, source, viaLabel },
     });
     await syncLinks(tx, page.id, input.spaceId, input.content);
+    await input.inTransaction?.(tx, page.id);
     return page.id;
   });
 
@@ -194,6 +216,7 @@ export async function updatePageInSpace(
     authorId: input.authorId,
     source: input.source ?? "web",
     viaLabel: input.viaLabel ?? null,
+    inTransaction: input.inTransaction ?? (page.kind === "wiki" ? humanSourcesHook(page, input.content) : undefined),
   });
 
   return { found: true, pageId: page.id, version };
@@ -232,6 +255,8 @@ export async function editPageContent(
     authorId: input.authorId,
     source: input.source ?? "web",
     viaLabel: input.viaLabel ?? null,
+
+    inTransaction: page.kind === "wiki" ? humanSourcesHook(page, newContent) : undefined,
   });
   return { found: true, pageId: page.id, version };
 }
@@ -283,6 +308,7 @@ export async function revertPage(input: {
     authorId: input.authorId,
     source: input.source ?? "web",
     viaLabel: input.viaLabel ?? null,
+    inTransaction: page.kind === "wiki" ? humanSourcesHook(page, rev.content) : undefined,
   });
   return { found: true, pageId: page.id, version };
 }
