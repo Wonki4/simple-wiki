@@ -3,6 +3,7 @@ import { editSource, requireApiSpaceRole } from "@/lib/api-auth";
 import { appendToPage } from "@/lib/pages";
 import { PageConflictError } from "@/lib/page-edits";
 import { rejectWikiPage } from "@/lib/wiki-page-guard";
+import { wikiWriteNotice } from "@/lib/wiki-pages";
 
 // POST /api/spaces/{spaceKey}/pages/{slug}/append — 본문 끝에 마크다운 추가 (editor 권한)
 // body: { content: string, expectedVersion?: number }
@@ -43,6 +44,7 @@ export async function POST(
       version: result.version,
       pageId: result.pageId,
       url: `/s/${spaceKey}/${encodeURIComponent(slug)}`,
+      wiki: await wikiWriteNotice(auth.space.id, result.pageId),
     });
   } catch (e) {
     if (e instanceof PageConflictError) {

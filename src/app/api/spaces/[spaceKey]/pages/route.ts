@@ -3,6 +3,7 @@ import { editSource, requireApiSpaceRole } from "@/lib/api-auth";
 import { getSpaceTree } from "@/lib/space-tree";
 import { prisma } from "@/lib/db";
 import { createPageInSpace } from "@/lib/pages";
+import { wikiWriteNotice } from "@/lib/wiki-pages";
 
 // GET /api/spaces/{spaceKey}/pages — 스페이스의 페이지 목록(제목/slug/수정시각)
 export async function GET(req: NextRequest, ctx: { params: Promise<{ spaceKey: string }> }) {
@@ -79,6 +80,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ spaceKey: 
       title: title.trim(),
       version: 1,
       url: `/s/${spaceKey}/${encodeURIComponent(result.slug)}`,
+      wiki: await wikiWriteNotice(auth.space.id, result.pageId!),
     },
     { status: 201 },
   );
