@@ -171,6 +171,8 @@ mark {
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
   padding: 0.35rem 0.85rem 0.5rem;
 }
 /* 하단 고정: 새 문서 / 스페이스 설정 */
@@ -1080,12 +1082,16 @@ mark {
   position: absolute; inset: 2px 2px 2px auto; width: 1.8rem;
   display: grid; place-items: center; border-radius: 5px; cursor: pointer;
 }
-.lnb__space-results { display: flex; flex-direction: column; gap: .25rem; min-height: 0; overflow-y: auto; }
-.lnb__space-group { display: flex; flex-direction: column; min-height: 4rem; }
-.lnb__space-group:has([aria-expanded="false"]) { flex: none; min-height: 0; }
-.lnb__space-group .lnb__list { min-height: 0; max-height: 40dvh; overflow-y: auto; scrollbar-width: thin; }
+/* 스페이스 목록은 이 영역 하나만 스크롤한다. 즐겨찾기·그룹마다 따로 스크롤하면 스크롤바가 겹쳐 보인다. */
+.lnb__space-results {
+  display: flex; flex-direction: column; gap: .25rem; min-height: 0; overflow-y: auto;
+  scroll-padding-top: 2rem; scrollbar-width: thin; scrollbar-color: var(--border) transparent;
+}
+.lnb__space-group { display: flex; flex-direction: column; flex: none; }
 .lnb__space-group .lnb__list[hidden] { display: none; }
+/* 스크롤 중에도 지금 보는 그룹의 제목이 위에 남는다. */
 .lnb__group-title {
+  position: sticky; top: 0; z-index: 1; background: var(--bg);
   flex: none; display: flex; align-items: center; gap: .4rem; min-height: 1.85rem;
   padding-inline: .55rem; border-radius: 6px; color: var(--muted);
   font-size: .76rem; font-weight: 550; cursor: pointer;
@@ -1139,7 +1145,6 @@ mark {
 }
 .lnb__favorites-head button { padding: .25rem; color: var(--muted); cursor: pointer; }
 .lnb__favorites-head button:hover { color: var(--ink); text-decoration: underline; }
-.lnb__favorites .lnb__list { max-height: min(13rem, 23dvh); overflow-y: auto; scrollbar-width: thin; }
 .lnb__private-mark { display: inline-flex; flex: none; }
 .lnb__private-mark .wiki-icon { width: .8rem; height: .8rem; }
 .lnb__favorite-error { padding: .2rem .55rem; font-size: .8rem; color: var(--danger); }
@@ -1314,7 +1319,6 @@ mark {
   .lnb__resizer { display: none; }
   .lnb__item, .lnb__add { min-height: 2.65rem; align-content: center; }
   .lnb__group-title, .lnb__space-search input { min-height: 2.4rem; }
-  .lnb__space-group { min-height: 5.05rem; }
   .lnb__favorites-head button { min-height: 2.4rem; }
   .lnb__bottom { padding-bottom: max(1rem, env(safe-area-inset-bottom)); }
   .shell__inner { padding-inline: clamp(1.25rem, 4vw, 2.5rem); }
