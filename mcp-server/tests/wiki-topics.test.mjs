@@ -241,3 +241,27 @@ test("안내문과 입력 설명이 주제의 크기와 새 주제 확인 절차
   }
   assert.match(tools.find(tool => tool.name === "list_wiki_topics").description, /항목/);
 });
+
+test("주제 삭제는 읽은 버전을 붙여 삭제 경로를 호출하고 충돌을 그대로 전달한다", async t => {
+  const key = topics[0].key;
+  const { client, requests } = await connect(t, req =>
+    req.url.searchParams.get("expectedVersion") === "3"
+      ? Response.json({ key, version: 3 })
+      : Response.json({ error: "현재 버전은 v3입니다.", topicKey: key, currentVersion: 3 }, { status: 409 }));
+  const removed = await client.callTool({ name: "delete_wiki_topic", arguments: { space, key, expectedVersion: 3 } });
+  assert.equal(removed.isError, false);
+  assert.deepEqual(JSON.parse(removed.content[0].text), { key, version: 3 });
+  assert.equal(requests[0].method, "DELETE");
+  assert.equal(requests[0].url.pathname, "/api/spaces/eng/llm-wiki/" + encodeURIComponent(key));
+  assert.equal(requests[0].body, undefined);
+  const stale = await client.callTool({ name: "delete_wiki_topic", arguments: { space, key, expectedVersion: 2 } });
+  assert.equal(stale.isError, true);
+  assert.match(stale.content[0].text, /currentVersion/);
+  const missing = await client.callTool({ name: "delete_wiki_topic", arguments: { space, key } });
+  assert.equal(missing.isError, true);
+  assert.equal(requests.length, 2);
+
+  const tool = (await client.listTools()).tools.find(tool => tool.name === "delete_wiki_topic");
+  for (const phrase of ["원문", "되돌릴 수 없"]) assert.ok(tool.description.includes(phrase), phrase);
+  for (const phrase of ["delete_wiki_topic", "주제 정리"]) assert.ok(client.getInstructions().includes(phrase), phrase);
+});

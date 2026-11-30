@@ -116,3 +116,20 @@ export async function saveWikiTopics(spaceId: string, slug: string, { pageId, ve
     return { version, topics: topics.map(({ key }) => ({ key, version: versions.get(key)! })) };
   }, { timeout: 15000 });
 }
+
+/**
+ * Removes a topic with its items, update log and article. Source documents are untouched, so the topic
+ * can be rebuilt from them. Returns null when no topic has the key.
+ */
+export async function deleteWikiTopic(spaceId: string, key: string, expectedVersion: number) {
+  return prisma.$transaction(async tx => {
+    const [topic] = await tx.$queryRaw<{ id: string; version: number }[]>`
+      SELECT id, version FROM "WikiTopic" WHERE "spaceId" = ${spaceId} AND key = ${key} FOR UPDATE
+    `;
+    if (!topic) return null;
+    // A topic that changed after it was read may now hold something worth keeping.
+    if (topic.version !== expectedVersion) throw new WikiTopicConflict(key, topic.version);
+    await tx.wikiTopic.delete({ where: { id: topic.id } });
+    return { key, version: topic.version };
+  });
+}

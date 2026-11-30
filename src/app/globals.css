@@ -1062,7 +1062,7 @@ mark {
 }
 .disclosure__panel :is(a, .menu-item, .userbar__link):hover { background: var(--surface-2); }
 .disclosure__panel .danger-text { color: var(--danger); }
-.disclosure__panel form:has(.danger-text) { margin-top: .25rem; padding-top: .25rem; border-top: 1px solid var(--border); }
+.disclosure__panel form:not(:first-child):has(.danger-text) { margin-top: .25rem; padding-top: .25rem; border-top: 1px solid var(--border); }
 .nav-trigger, .nav-heading { display: none; }
 .lnb__item--active { font-weight: 650; }
 .lnb__label, .lnb__add { font-family: var(--font-sans); }
@@ -1178,6 +1178,9 @@ mark {
 }
 .document-toolbar .btn-ghost { background: transparent; border-color: transparent; color: var(--muted); }
 .document-toolbar .btn-ghost:hover { background: var(--surface-2); color: var(--ink); }
+/* A collection page shows its path as a bare line, so the menu beside it must not make that line taller. */
+.collection .document-toolbar { min-height: 0; }
+.collection .document-actions { margin-block: -.6rem; }
 .document-actions .wiki-icon { width: .95rem; height: .95rem; }
 .document-actions .icon-button .wiki-icon { width: 1.2rem; height: 1.2rem; }
 .document-heading {

@@ -19,6 +19,7 @@ LLM Wiki
 - 주제는 문서 하나가 아니라 여러 문서가 함께 채우는 업무 단위입니다(예: "배포 롤백 기준", "정산 대사"). 문서 제목을 주제 제목으로 쓰지 말고, 회의록 한 건이나 사건 한 건을 주제로 만들지 마세요. 문서 하나가 여러 주제에 항목을 보탤 수 있습니다.
 - 주제를 고르기 전에 list_wiki_topics로 스페이스의 기존 주제를 확인합니다. 이 문서의 내용이 속할 주제가 있으면 get_wiki_topic으로 읽고 그 key에 항목을 추가합니다. 새 주제는 맞는 주제가 없을 때만 만듭니다.
 - 주제가 이미 있는 스페이스에 새 주제(expectedVersion 0)를 보내면 저장되지 않고 existingTopics(보낸 내용과 가까운 순)와 createToken이 돌아옵니다. 목록에 맞는 주제가 있으면 그 주제에 항목을 추가하고, 없을 때만 새 주제에 createToken을 넣어 다시 보냅니다. llmWiki.status가 topic_review이면 문서는 이미 저장됐으므로 같은 작업에서 source를 그대로 써서 save_page_wiki_topics로 이어갑니다.
+- 주제 정리를 요청받으면 list_wiki_topics로 전체를 보고, 문서 하나만 인용하는 좁은 주제들을 함께 묶을 주제를 정합니다. 좁은 주제를 get_wiki_topic으로 읽어 항목과 원문을 확인하고, get_page로 원문 최신 버전을 읽어 save_page_wiki_topics로 묶을 주제에 항목을 다시 저장합니다. 옮긴 것을 확인한 뒤 delete_wiki_topic으로 좁은 주제를 지우고 묶은 주제의 본문을 정리합니다. 삭제는 되돌릴 수 없으므로 사용자가 정리나 삭제를 요청했을 때만 합니다.
 - 문서를 위키에 올리거나 고쳐 달라는 요청에는 기본적으로 관련 주제 본문 갱신까지 포함합니다. 별도 요청을 기다리지 마세요. 사용자가 원문만 저장하라고 하면 그 범위를 따릅니다.
 - 기존 원문을 수정할 때는 list_wiki_topics(space, sourceSlug)로 이 원문을 인용한 주제를 찾습니다. 새로 관련된 주제는 query로 검색합니다. 기존 주제는 get_wiki_topic으로 본문과 version, 항목 key를 읽고 바꿀 문단을 정합니다.
 - create_page, update_page, append_to_page, replace_in_page, revert_page에 wikiTopics를 함께 보내면 저장된 원문 버전으로 해당 주제의 변경 항목만 반영됩니다. 오탈자 수정처럼 지식 변화가 없으면 빈 배열을 보냅니다.
@@ -369,6 +370,21 @@ export function createWikiMcpServer(token: string, baseUrl: string, publicUrl = 
       inputSchema: { space: z.string().min(1), key: wikiKey },
     },
     async ({ space, key }) => toResult(await api(`/api/spaces/${encodeURIComponent(space)}/llm-wiki/${encodeURIComponent(key)}`)),
+  );
+
+  server.registerTool(
+    "delete_wiki_topic",
+    {
+      title: "LLM Wiki 주제 삭제",
+      description: "주제와 그 항목·본문을 지웁니다(editor 권한). 원문 문서는 그대로 남지만 삭제는 되돌릴 수 없습니다. 사용자가 주제 정리나 삭제를 요청했을 때만 쓰고, 남길 항목은 먼저 다른 주제에 저장하세요. get_wiki_topic에서 읽은 version을 expectedVersion으로 보내며 그사이 주제가 바뀌었으면 409입니다.",
+      inputSchema: {
+        space: z.string().min(1), key: wikiKey,
+        expectedVersion: z.number().int().min(1).max(2147483647).describe("get_wiki_topic의 version"),
+      },
+    },
+    async ({ space, key, expectedVersion }) => toResult(await api(
+      `/api/spaces/${encodeURIComponent(space)}/llm-wiki/${encodeURIComponent(key)}?expectedVersion=${expectedVersion}`, { method: "DELETE" },
+    )),
   );
 
   server.registerTool(
