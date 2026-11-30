@@ -53,7 +53,7 @@ export async function listTimelineSources(spaceId: string, params: URLSearchPara
   const cursor = token === null ? null : decodeCursor(token, spaceId, from, to);
   const rows = await prisma.pageRevision.findMany({
     where: {
-      page: { spaceId, deletedAt: null }, timelineReview: null,
+      page: { spaceId, deletedAt: null, kind: "document" }, timelineReview: null,
       createdAt: { gte: kstDayStart(from), lt: kstDayEnd(to) },
       ...(cursor && { OR: [
         { createdAt: { gt: cursor.createdAt } },

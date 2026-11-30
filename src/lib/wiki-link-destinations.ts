@@ -33,14 +33,14 @@ export async function getWikiDestinations(spaceId: string) {
     const names = await prisma.$queryRaw<{ name: string; slug: string; priority: number }[]>`
       SELECT slug AS name, slug, 0 AS priority FROM "Page" WHERE "deletedAt" IS NULL AND "spaceId" = ${spaceId}
       UNION ALL
-      SELECT title, slug, 1 FROM "Page" WHERE "deletedAt" IS NULL AND "spaceId" = ${spaceId}
+      SELECT title, slug, 1 FROM "Page" WHERE "deletedAt" IS NULL AND "spaceId" = ${spaceId} AND kind = 'document'
       UNION ALL
       SELECT DISTINCT r.title, p.slug, 2 FROM "PageRevision" r
       JOIN "Page" p ON r."pageId" = p.id
-      WHERE p."deletedAt" IS NULL AND p."spaceId" = ${spaceId} AND r.title <> p.title
+      WHERE p."deletedAt" IS NULL AND p."spaceId" = ${spaceId} AND p.kind = 'document' AND r.title <> p.title
     `;
     return [...resolveWikiNames(names)];
-  }, ["wiki-destinations-v1", spaceId], { tags: [spaceLinksTag(spaceId)], revalidate: 60 })();
+  }, ["wiki-destinations-v2", spaceId], { tags: [spaceLinksTag(spaceId)], revalidate: 60 })();
   return new Map(entries);
 }
 

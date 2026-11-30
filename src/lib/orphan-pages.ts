@@ -6,7 +6,7 @@ type SpaceRef = { id: string; key: string };
 
 export async function listOrphanPages(space: SpaceRef, readable: SpaceRef[]) {
   const pages = await prisma.page.findMany({
-    where: { spaceId: space.id, deletedAt: null },
+    where: { spaceId: space.id, deletedAt: null, kind: "document" },
     select: { slug: true, title: true, updatedAt: true },
     orderBy: [{ title: "asc" }, { slug: "asc" }],
   });
