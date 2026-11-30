@@ -1,9 +1,10 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { NavigationLink as Link } from "@/components/NavigationLink";
 import { requireSpaceRole } from "@/lib/access";
 import { prisma } from "@/lib/db";
 import { buildHtmlPreview } from "@/lib/html-preview";
 import { hasRole } from "@/lib/permissions";
+import { wikiTabUrl } from "@/lib/wiki-page-slug";
 import { HtmlRequestExample } from "./HtmlRequestExample";
 import styles from "./preview.module.css";
 
@@ -20,9 +21,10 @@ export default async function HtmlPreviewPage({ params }: {
   }
   const page = await prisma.page.findUnique({
     where: { spaceId_slug: { spaceId: space.id, slug }, deletedAt: null },
-    select: { title: true, version: true, htmlPreview: { select: { html: true, baseVersion: true } } },
+    select: { title: true, version: true, kind: true, htmlPreview: { select: { html: true, baseVersion: true } } },
   });
   if (!page) notFound();
+  if (page.kind === "wiki") redirect(wikiTabUrl(space.key, slug));
   const preview = page.htmlPreview;
   const documentUrl = `/s/${encodeURIComponent(space.key)}/${encodeURIComponent(slug)}`;
 

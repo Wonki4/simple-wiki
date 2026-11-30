@@ -21,6 +21,8 @@ import { listComments } from "@/lib/comments";
 import { deleteComment } from "@/actions/comments";
 import { CommentForm } from "@/components/CommentForm";
 import { UserAvatar } from "@/components/UserAvatar";
+import { redirect } from "next/navigation";
+import { wikiTabUrl } from "@/lib/wiki-page-slug";
 import { buildTree, flattenTree, selfAndDescendantIds } from "@/lib/page-tree";
 
 export default async function PageView({
@@ -58,6 +60,9 @@ export default async function PageView({
       </main>
     );
   }
+
+  // 위키 페이지는 LLM Wiki 탭에서 읽는다(권한 확인 뒤, 본문을 그리기 전에 보낸다).
+  if (page.kind === "wiki") redirect(wikiTabUrl(space.key, page.slug));
 
   const [author, likeState, comments] = await Promise.all([
     prisma.user.findUnique({

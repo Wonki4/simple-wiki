@@ -4,6 +4,7 @@ import { WikiShell } from "@/components/WikiShell";
 import { listReadableSpaces, requireSession } from "@/lib/access";
 import { parseSearchPage, searchPages, searchSpaceIds, WEB_PAGE_SIZE } from "@/lib/search";
 import { snippetParts } from "@/lib/search-snippet";
+import { wikiTabUrl } from "@/lib/wiki-page-slug";
 
 type Params = Partial<Record<"q" | "from" | "space" | "page", string | string[]>>;
 function first(value: string | string[] | undefined) {
@@ -55,7 +56,7 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
             {results.map((r) => (
               <li key={`${r.spaceKey}/${r.slug}`}>
                 <p className="document-meta">{r.spaceName}</p>
-                <Link href={`/s/${r.spaceKey}/${encodeURIComponent(r.slug)}`} className="title-link">{r.title}</Link>
+                <Link href={r.kind === "wiki" ? wikiTabUrl(r.spaceKey, r.slug) : `/s/${r.spaceKey}/${encodeURIComponent(r.slug)}`} className="title-link">{r.title}</Link>
                 {r.kind === "wiki" && <span className="document-meta"> · LLM Wiki</span>}
                 <p className="result-excerpt">{snippetParts(r.snippet).map(({ value, highlighted }, i) =>
                   highlighted ? <mark key={i}>{value}</mark> : value

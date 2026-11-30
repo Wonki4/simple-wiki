@@ -88,7 +88,7 @@ const findBacklinks = unstable_cache(async (space: LinkSpace, slug: string, read
         ] },
       ],
     },
-    select: { slug: true, title: true, content: true, space: { select: { key: true, id: true } } },
+    select: { slug: true, title: true, kind: true, content: true, space: { select: { key: true, id: true } } },
     orderBy: [{ title: "asc" }, { slug: "asc" }],
   });
   const localNames = new Map([[space.id, destinations]]);
@@ -102,8 +102,8 @@ const findBacklinks = unstable_cache(async (space: LinkSpace, slug: string, read
     const options = { spaceKey: page.space.key, destinations: localNames.get(page.space.id)!, otherSpaces };
     return linkedPageSlugs(page.content, source, space.key, options).has(slug);
   });
-  return matches.map(page => ({ title: page.title, slug: page.slug, spaceKey: page.space.key }));
-}, ["document-backlinks-v1"], { tags: [backlinksTag], revalidate: 60 });
+  return matches.map(page => ({ title: page.title, slug: page.slug, kind: page.kind, spaceKey: page.space.key }));
+}, ["document-backlinks-v2"], { tags: [backlinksTag], revalidate: 60 });
 
 export function getBacklinks(space: LinkSpace, slug: string, readable: LinkSpace[]) {
   return findBacklinks({ id: space.id, key: space.key }, slug, readable.map(s => s.id).sort());

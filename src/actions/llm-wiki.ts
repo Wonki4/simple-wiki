@@ -3,21 +3,22 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireSpaceRole } from "@/lib/access";
-import { validWikiKey } from "@/lib/llm-wiki-input";
-import { deleteWikiTopic, WikiTopicConflict } from "@/lib/llm-wiki-write";
+import { PageConflictError } from "@/lib/page-edits";
+import { deleteWikiPage } from "@/lib/wiki-pages-write";
+import { wikiTabUrl } from "@/lib/wiki-page-slug";
 
-export async function deleteTopic(spaceKey: string, topicKey: string, version: number) {
-  const { space } = await requireSpaceRole(spaceKey, "editor");
-  const key = validWikiKey(topicKey);
-  const topics = `/s/${encodeURIComponent(space.key)}/-/llm-wiki`;
-  if (!key || !Number.isInteger(version) || version < 1) redirect(topics);
+// path는 탭 주소의 [slug](wiki- 접두사 없는 값). 휴지통으로 옮기며 복원할 수 있다.
+export async function deleteWikiPageAction(spaceKey: string, path: string, version: number) {
+  const { session, space } = await requireSpaceRole(spaceKey, "editor");
+  const list = wikiTabUrl(space.key);
+  if (!Number.isInteger(version) || version < 1) redirect(list);
   try {
-    await deleteWikiTopic(space.id, key, version);
+    await deleteWikiPage(space.id, path, version, session.userId);
   } catch (error) {
-    if (!(error instanceof WikiTopicConflict)) throw error;
-    // The page the reader confirmed on no longer shows what would be removed.
-    redirect(`${topics}/${encodeURIComponent(key)}?changed=1`);
+    if (!(error instanceof PageConflictError)) throw error;
+    // 확인한 뒤 페이지가 바뀌었다. 지워질 내용을 다시 보게 한다.
+    redirect(`${list}/${encodeURIComponent(path)}?changed=1`);
   }
-  revalidatePath(topics);
-  redirect(topics);
+  revalidatePath(`/s/${space.key}`, "layout");
+  redirect(list);
 }

@@ -23,7 +23,7 @@ export default async function TrashPage({ params, searchParams }: {
         {pages.map(p => {
           const changeAddress = item === p.id && (error === "taken" || error === "invalid");
           return <li key={p.id}>
-            <div><strong>{p.title}</strong> <span className="meta">/{p.slug}</span></div>
+            <div><strong>{p.title}</strong> <span className="meta">/{p.slug}</span>{p.kind === "wiki" && <span className="meta"> · LLM Wiki</span>}</div>
             <p className="meta">{p.parentTitle ?? "최상위"} · {p.deletedBy} 삭제 · <time dateTime={p.deletedAt.toISOString()}>{p.deletedAt.toISOString().slice(0, 16).replace("T", " ")} UTC</time></p>
             <form action={restoreFromTrash.bind(null, spaceKey, p.id)}>
               {changeAddress && <>

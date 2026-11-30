@@ -2,10 +2,12 @@
 
 import { useId, useState } from "react";
 import { NavigationLink as Link } from "./NavigationLink";
+import { wikiTabUrl } from "@/lib/wiki-page-slug";
 
 interface Backlink {
   title: string;
   slug: string;
+  kind: "document" | "wiki";
   spaceKey: string;
 }
 
@@ -25,8 +27,11 @@ export function DocumentBacklinks({ backlinks, spaceKey }: { backlinks: Backlink
       <ul id={listId} className={`backlinks__list${expanded ? " is-expanded" : ""}`}>
         {visible.map(link => {
           const label = link.spaceKey === spaceKey ? link.title : `${link.spaceKey} · ${link.title}`;
+          const href = link.kind === "wiki" ? wikiTabUrl(link.spaceKey, link.slug) : `/s/${link.spaceKey}/${encodeURIComponent(link.slug)}`;
           return <li key={`${link.spaceKey}/${link.slug}`}>
-            <Link href={`/s/${link.spaceKey}/${encodeURIComponent(link.slug)}`} title={label}>{label}</Link>
+            <Link href={href} title={label}>
+              {label}{link.kind === "wiki" && <span className="backlinks__kind"> · LLM Wiki</span>}
+            </Link>
           </li>;
         })}
       </ul>

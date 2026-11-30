@@ -1,75 +1,58 @@
 .emptyTitle { margin-bottom: .45rem; color: var(--ink); font-weight: 620; }
-.topics li { border-bottom: 1px solid var(--border); }
-.topics a {
-  display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between;
-  gap: .25rem 1rem; padding-block: 1rem; overflow-wrap: anywhere;
+
+/* 제목 줄: 제목 옆에 작성 규칙 링크 */
+.titleRow { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .35rem 1rem; }
+.titleRow :global(.document-title) { width: auto; min-width: 0; }
+.titleRow .rules { flex: none; color: var(--link); font-size: .9rem; }
+.titleRow .rules:hover { text-decoration: underline; }
+
+/* 편집 권한이 있을 때: 반영 상태 한 줄과 요청 복사 */
+.status { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1rem; margin-bottom: 1.5rem; }
+.status p { min-width: 0; color: var(--ink-2); font-size: .9rem; font-variant-numeric: tabular-nums; }
+.copy { display: grid; justify-items: end; min-width: 0; gap: .35rem; }
+.copy [role="status"] { color: var(--muted); font-size: .8rem; }
+.copy [role="status"]:empty { height: 0; margin-top: -.35rem; }
+.copy textarea {
+  width: min(28rem, 100%); max-width: 100%; padding: .5rem; border: 1px solid var(--border);
+  color: var(--ink); background: var(--surface); border-radius: var(--radius); resize: vertical;
 }
-.topicTitle { color: var(--ink); font-size: 1.04rem; font-weight: 620; }
-.topics a:hover .topicTitle { color: var(--accent); }
-.topicMeta { color: var(--muted); font-size: .8rem; font-variant-numeric: tabular-nums; }
-.reader {
-  max-width: 44rem;
-  color: var(--ink-2);
-  font-size: 1.0625rem;
-  line-height: 1.8;
-  word-break: keep-all;
-  overflow-wrap: anywhere;
+.emptyCopy { justify-items: start; margin-top: 1rem; }
+.emptyCopy [role="status"]:empty { display: none; }
+
+.overview { margin-bottom: 2.5rem; }
+
+/* 페이지 목록 · 최근 변경: 한 줄은 제목, 둘째 줄은 요약 */
+.pages li, .recent li { border-bottom: 1px solid var(--border); }
+.pages a { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: .2rem 1rem; padding-block: 1rem; overflow-wrap: anywhere; }
+.pageTitle { color: var(--ink); font-size: 1.04rem; font-weight: 620; }
+.pages a:hover .pageTitle { color: var(--accent); }
+.changed { margin-inline-start: .6rem; color: var(--accent-strong); font-size: .78rem; font-weight: 620; white-space: nowrap; }
+.meta { color: var(--muted); font-size: .8rem; font-variant-numeric: tabular-nums; }
+.excerpt {
+  grid-column: 1 / -1; color: var(--ink-2); font-size: .9rem; line-height: 1.6;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
 }
-.reader section + section { margin-block-start: 2rem; }
-.reader p + p { margin-block-start: .8em; }
-.introduction { color: var(--ink); }
-.introduction p:first-child { font-size: 1.16rem; }
-.section h2 {
-  margin-block-end: .6em;
-  color: var(--ink);
-  font-size: 1.42rem;
-  font-weight: 680;
-  letter-spacing: -.035em;
-  line-height: 1.4;
-}
-.pending {
-  margin-block-end: 1.75rem;
-  padding: .7rem .9rem;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  color: var(--ink-2);
-  font-size: .94rem;
-  line-height: 1.6;
-}
-.kind { margin-inline-end: .6em; color: var(--muted); font-size: .8em; font-weight: 620; }
-.earlier { padding-block-start: 1.5rem; border-block-start: 1px solid var(--border); }
-.earlier > h2 { margin-block-end: 1rem; color: var(--muted); font-size: .85rem; font-weight: 620; }
-.earlier .section h2 { font-size: 1.2rem; }
-.earlier .introduction p:first-child { font-size: inherit; }
-.markers {
-  position: static;
-  vertical-align: super;
-  font-size: .7em;
-  line-height: 0;
-  font-variant-numeric: tabular-nums;
-}
-.markers a { margin-inline-start: .12em; padding: .25em .15em; color: var(--link); }
-.markers a + a { margin-inline-start: .4em; }
-.markers a:hover, .sources a:hover { text-decoration: underline; }
-.sources {
-  margin-block-start: 2.25rem;
-  border-block-start: 1px solid var(--border);
-  font-size: .94rem;
-}
-.sources summary { width: fit-content; padding-block: .75rem; color: var(--ink-2); cursor: pointer; }
-.sources summary span { margin-inline-start: .25rem; color: var(--muted); font-size: .85rem; }
-.sources ol { padding-inline-start: 1.8rem; list-style-type: decimal; }
-.sources li {
-  margin-block: .8rem;
-  padding-inline-start: .25rem;
-  scroll-margin-block-start: calc(var(--masthead-h) + 1.5rem);
-}
-.sources li::marker { color: var(--muted); font-variant-numeric: tabular-nums; }
-.sources li:target::marker { color: var(--accent); font-weight: 700; }
+.section { margin-top: 2.5rem; }
+.recent li { display: flex; flex-wrap: wrap; align-items: baseline; gap: .2rem 1rem; padding-block: .85rem; overflow-wrap: anywhere; }
+.recent a { color: var(--ink); font-weight: 560; }
+.recent a:hover { color: var(--accent); }
+.recent .meta { margin-inline-start: auto; text-align: end; }
+.recent .version { color: var(--muted); font-size: .8rem; font-variant-numeric: tabular-nums; }
+
+/* 페이지 화면 */
+.alerts { display: grid; gap: .6rem; margin-bottom: 1.5rem; }
+.alerts :global(.notice) { margin-bottom: 0; line-height: 1.6; overflow-wrap: anywhere; }
+.below { margin-top: 3rem; padding-top: 1.25rem; border-top: 1px solid var(--border); }
+.below h2 { margin-bottom: .75rem; }
+.sources li { display: flex; flex-wrap: wrap; align-items: baseline; gap: .1rem .75rem; padding-block: .45rem; overflow-wrap: anywhere; }
 .sources a { color: var(--link); }
-.sources blockquote {
-  margin-block-start: .3rem;
-  padding-inline-start: .75rem;
-  border-inline-start: 2px solid var(--border-strong);
-  white-space: pre-wrap;
+.sources a:hover { text-decoration: underline; }
+.stale { color: var(--accent-strong); font-size: .8rem; font-weight: 620; }
+.linked { display: grid; gap: .25rem 1.25rem; }
+.linked a { display: block; padding-block: .3rem; color: var(--ink-2); font-size: .875rem; line-height: 1.5; overflow-wrap: anywhere; }
+.linked a:hover { color: var(--link); text-decoration: underline; }
+
+@media (max-width: 860px) {
+  .copy { justify-items: start; }
+  .recent .meta { margin-inline-start: 0; text-align: start; flex-basis: 100%; }
 }
