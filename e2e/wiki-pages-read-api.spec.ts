@@ -1,18 +1,19 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { PrismaClient } from "@prisma/client";
+import { wikiSlugOfPath } from "../src/lib/wiki-page-slug";
 import { expect, test, type APIRequestContext } from "@playwright/test";
 
-async function issue(db: PrismaClient, userId: string, spaceId: string) {
+async function issue(db: PrismaClient, userId: string, spaceId: string, readOnly = false) {
   const secret = "swk_" + randomBytes(32).toString("base64url");
   await db.apiToken.create({ data: {
-    userId, spaceId, name: "토큰", readOnly: false, prefix: secret.slice(0, 12),
+    userId, spaceId, name: "토큰", readOnly, prefix: secret.slice(0, 12),
     tokenHash: createHash("sha256").update(secret).digest("hex"),
   } });
   return { Authorization: `Bearer ${secret}` };
 }
 
 async function setup(db: PrismaClient, request: APIRequestContext) {
-  const space = await db.space.create({ data: { key: `wikiread-${randomUUID()}`, name: "위키 페이지 조회", visibility: "restricted" } });
+  const space = await db.space.create({ data: { key: `wr-${randomUUID().slice(0, 8)}`, name: "위키 페이지 조회", visibility: "restricted" } });
   const editorId = randomUUID();
   const viewerId = randomUUID();
   await db.user.create({ data: { id: editorId, name: "편집자" } });
@@ -21,6 +22,7 @@ async function setup(db: PrismaClient, request: APIRequestContext) {
   await db.spacePermission.create({ data: { spaceId: space.id, subjectType: "user", subjectRef: viewerId, role: "viewer" } });
   const write = await issue(db, editorId, space.id);
   const viewer = await issue(db, viewerId, space.id);
+  const readOnly = await issue(db, editorId, space.id, true);
   const api = `/api/spaces/${space.key}`;
   const doc = async (title: string, content = "내용") => {
     const res = await request.post(`${api}/pages`, { headers: write, data: { title, content } });
@@ -32,16 +34,17 @@ async function setup(db: PrismaClient, request: APIRequestContext) {
     await db.user.deleteMany({ where: { id: { in: [editorId, viewerId] } } });
     await db.$disconnect();
   };
-  return { space, api, write, viewer, doc, cleanup };
+  return { space, api, write, viewer, readOnly, doc, cleanup };
 }
 
 test("위키 페이지 조회·상태·반영 표시", async ({ request }) => {
   const db = new PrismaClient();
-  const { api, write, viewer, doc, cleanup } = await setup(db, request);
+  const { space, api, write, viewer, readOnly, doc, cleanup } = await setup(db, request);
   const wiki = `${api}/wiki-pages`;
   const put = (url: string, data: unknown, headers = write) => request.put(url, { headers, data });
   const status = async () => (await request.get(`${wiki}/status`, { headers: write })).json();
   const reviews = (sources: { slug: string; version: number }[], headers = write) => put(`${wiki}/reviews`, { sources }, headers);
+  let other: { id: string; key: string } | null = null;
   try {
     // 1. 위키 없는 스페이스
     const empty = await request.get(`${wiki}/status`, { headers: write });
@@ -112,10 +115,13 @@ test("위키 페이지 조회·상태·반영 표시", async ({ request }) => {
     expect(after.sources.find((x: { slug: string }) => x.slug === "원문-a")).toMatchObject({ citedVersion: 1, currentVersion: 2, changed: false });
 
     // 8. 잘못된 반영 표시는 전부 거절된다
-    for (const bad of [{ slug: "원문-a", version: 1 }, { slug: "원문-a", version: 9 }, { slug: P.slug, version: 1 }, { slug: "없는-문서", version: 1 }]) {
+    for (const bad of [{ slug: "원문-a", version: 1 }, { slug: "원문-a", version: 9 }, { slug: wikiSlugOfPath(P.slug), version: 1 }, { slug: "없는-문서", version: 1 }]) {
       const res = await reviews([{ slug: "원문-c", version: 1 }, bad]);
       expect(res.status()).toBe(400);
-      expect(await res.json()).toMatchObject({ invalidSources: [expect.objectContaining({ slug: bad.slug })] });
+      const { invalidSources } = await res.json();
+      expect(invalidSources).toEqual([expect.objectContaining({ slug: bad.slug })]);
+      if (bad.slug === wikiSlugOfPath(P.slug)) expect(invalidSources[0].reason).toContain("LLM Wiki 페이지입니다");
+      else expect(invalidSources[0].reason).not.toContain("LLM Wiki");
     }
     expect((await db.wikiSourceReview.findFirstOrThrow({ where: { page: { slug: "원문-c" } } })).version).toBe(1);
     // 반영 기록이 없는 문서에 처음 보내는 묶음도 일부만 적용되지 않는다
@@ -132,7 +138,18 @@ test("위키 페이지 조회·상태·반영 표시", async ({ request }) => {
     });
     expect(saved.status(), await saved.text()).toBe(200);
     s = await status();
-    expect(s.brokenLinks).toEqual([expect.objectContaining({ slug: "페이지-p", targets: ["wiki-없는-페이지"] })]);
+    expect(s.brokenLinks).toEqual([expect.objectContaining({ slug: "페이지-p", targets: ["wiki/없는 페이지"] })]);
+
+    // 10b. 섹션·같은 스페이스 스코프 링크도 끊긴 링크다. 있는 페이지의 섹션 링크와 다른 스페이스 링크는 아니다.
+    other = await db.space.create({ data: { key: `wx-${randomUUID().slice(0, 8)}`, name: "다른 스페이스" } });
+    const withLinks = await put(`${wiki}/${encodeURIComponent(P.slug)}`, {
+      title: "페이지 P", expectedVersion: 2,
+      content: `[[원문 A]] [[원문 B]] [[wiki/없는 페이지#섹션]] [[${space.key}:wiki/또 없는 페이지]] [[wiki/페이지 Q#섹션]] [[${other.key}:wiki/남의 페이지]]`,
+      sources: [{ slug: "원문-a", version: 2 }, { slug: "원문-b", version: 1 }],
+    });
+    expect(withLinks.status(), await withLinks.text()).toBe(200);
+    s = await status();
+    expect(s.brokenLinks).toEqual([expect.objectContaining({ slug: "페이지-p", targets: ["wiki/또 없는 페이지", "wiki/없는 페이지"] })]);
 
     // 9. B를 휴지통으로
     expect((await request.delete(`${api}/pages/${encodeURIComponent("원문-b")}`, { headers: write })).status()).toBe(200);
@@ -143,12 +160,14 @@ test("위키 페이지 조회·상태·반영 표시", async ({ request }) => {
     expect(trashedDetail.sources.find((x: { slug: string }) => x.slug === "원문-b")).toMatchObject({ trashed: true });
 
     // 11. 권한
+    expect((await reviews([{ slug: "원문-d", version: 1 }], readOnly)).status()).toBe(403);
     expect((await request.get(wiki, { headers: viewer })).status()).toBe(200);
     expect((await request.get(`${wiki}/status`, { headers: viewer })).status()).toBe(200);
     expect((await request.get(`${wiki}/${encodeURIComponent(P.slug)}`, { headers: viewer })).status()).toBe(200);
     expect((await reviews([{ slug: "원문-d", version: 1 }], viewer)).status()).toBe(403);
     expect((await request.get(`${wiki}/없는-페이지`, { headers: viewer })).status()).toBe(404);
   } finally {
+    if (other) await db.space.delete({ where: { id: other.id } });
     await cleanup();
   }
 });
