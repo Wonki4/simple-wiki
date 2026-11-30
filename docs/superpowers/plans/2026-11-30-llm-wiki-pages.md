@@ -26,7 +26,7 @@
   - E2E는 임시 DB에서만 돌린다(개발 DB `wiki`를 쓰지 않는다):
     ```bash
     docker exec simple-wiki-postgres-1 psql -U wiki -d wiki -qc "CREATE DATABASE wiki_pages_e2e"
-    set -a && source /Users/wongibaek/Documents/simple-wiki/.env && set +a && base="${DATABASE_URL%%\?*}" && export DATABASE_URL="${base%/*}/wiki_pages_e2e"
+    set -a && source "$WIKI_ENV_FILE" && set +a && base="${DATABASE_URL%%\?*}" && export DATABASE_URL="${base%/*}/wiki_pages_e2e"   # WIKI_ENV_FILE = 메인 체크아웃의 .env
     npx prisma migrate deploy && npm run db:seed
     npx playwright test e2e/<spec>
     ```
