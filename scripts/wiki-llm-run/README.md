@@ -6,7 +6,7 @@
 |---|---|
 | `setup.sh <DB 이름> [--recreate]` | 복사본 DB 생성, `prisma migrate deploy`, MCP 서버 빌드, 쓰기 토큰 발급(`.run/token`, 권한 0600, 값은 출력하지 않음) |
 | `wiki-mcp.mjs info \| call <tool>` | 실제 MCP 서버(HTTP)를 SDK 클라이언트로 호출하는 다리. 호출마다 `.run/calls.jsonl`에 기록. 도구 오류·연결 실패는 종료 코드 1 |
-| `report.mjs <DB 이름> [스페이스 키]` | DB를 직접 세어 위키 페이지 수, 근거 분포, 인용되지 않은 원문, backlog, 도구 호출 통계를 출력 |
+| `report.mjs <DB 이름> [스페이스 키] [로그 경로]` | DB를 직접 세어 위키 페이지 수, 근거 분포, 인용되지 않은 원문, backlog, 도구 호출 통계를 출력 |
 
 실행 중 생기는 파일(토큰, `calls.jsonl`, pid·로그)은 `.run/`에 모이며 git이 무시합니다.
 
@@ -72,4 +72,4 @@ source scripts/wiki-llm-run/env.sh
   && npx next dev -p 3000 )
 ```
 
-`http://localhost:3000`에서 개발 Keycloak(`localhost:8080`, docker 컨테이너 `simple-wiki-keycloak-1`)으로 로그인합니다. 전역 관리자 `wiki-admin`이면 모든 스페이스를 볼 수 있습니다(개발 realm 계정은 `keycloak/realm-export.json`에 있음). 로그인하면 사용자 행이 복사본 DB에 만들어집니다. 이후 스페이스 `release-lab`의 **LLM Wiki** 탭을 엽니다. 3000 서버는 3190 서버와 같은 DB를 쓰므로 LLM이 쓴 내용이 바로 보입니다. 이 3000 로그인 경로는 실제로 시험하지 않았습니다.
+`http://localhost:3000`에서 개발 Keycloak(`localhost:8080`, docker 컨테이너 `simple-wiki-keycloak-1`)으로 로그인합니다. 전역 관리자 `wiki-admin`이면 모든 스페이스를 볼 수 있습니다(개발 realm 계정은 `keycloak/realm-export.json`에 있음). 로그인하면 사용자 행이 복사본 DB에 만들어집니다. 이후 스페이스 `release-lab`의 **LLM Wiki** 탭을 엽니다. 3000 서버는 3190 서버와 같은 DB를 쓰므로 LLM이 쓴 내용이 바로 보입니다. 이 경로는 실제로 확인했습니다: 복사본 DB를 3000 포트로 띄우고 `wiki-admin`으로 로그인해 **LLM Wiki** 탭을 열었습니다.

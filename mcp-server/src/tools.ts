@@ -26,13 +26,16 @@ LLM Wiki는 스페이스의 원문 문서들을 LLM이 읽고 종합해 쓰는 �
 - 페이지 하나는 업무 단위 하나를 다룹니다: 시스템·서비스, 팀·제품, 반복되는 절차, 기준과 정책, 여러 문서에 걸친 사안, 비교 등. 회의록 한 건, 사건 한 건은 페이지가 아니라 페이지의 근거입니다. 개요 페이지가 전체를 묶습니다.
 - 처음 온 사람이 읽고 따라갈 수 있는 설명으로 씁니다: 이것이 무엇인지, 지금의 기준이나 상태, 어떻게 여기까지 왔는지(언제 무엇이 왜 바뀌었는지), 아직 정해지지 않은 것. 원문별 한 줄 요약을 나열하지 말고 여러 원문의 내용을 주제의 흐름에 따라 엮습니다.
 - 첫 문단에는 그 페이지가 무엇을 다루는지 한두 문장으로 씁니다. 페이지 목록에서 요약으로 쓰입니다.
+- 제목은 "wiki/"로 시작할 수 없습니다. 새 페이지 제목에는 글자나 숫자가 있어야 하고, 주소가 status나 reviews가 되는 제목은 쓸 수 없습니다.
 - 확정된 기준과 제안·미결 사항을 구분합니다. 원문끼리 어긋나면 어느 쪽이 나중인지 밝혀 지금 기준을 쓰고, 예전 기준은 경과로 남깁니다.
+- 원문의 수치나 기준이 이유 없이 바뀌었으면 지금 원문을 따르고, 경과에 언제 무엇이 바뀌었는지 쓰고 확인이 필요하다고 적습니다.
 
 인용과 링크
 - 원문은 본문에서 [[문서 제목]]으로 인용합니다. 각주에 넣기를 권합니다: 문장 끝에 [^1]을 달고 본문 끝에 "[^1]: [[6월 운영 회의록]]".
-- save_wiki_page의 sources에는 본문이 인용한 원문 문서를 빠짐없이, 그것만, 읽은 버전과 함께 넣습니다. 서버는 본문의 원문 링크와 sources가 다르면 저장하지 않습니다. 그래서 모든 서술을 실제 문서의 실제 버전으로 따라갈 수 있습니다. 페이지를 고칠 때도 sources는 고친 본문 전체를 기준으로 다시 보냅니다. 다시 읽지 않은 기존 인용은 get_wiki_page의 sources에 있는 citedVersion을 그대로 씁니다.
+- save_wiki_page의 sources에는 본문이 인용한 원문 문서를 빠짐없이, 그것만, 읽은 버전과 함께 넣습니다. 서버는 본문의 원문 링크와 sources가 다르면 저장하지 않습니다. 그래서 모든 서술을 실제 문서의 실제 버전으로 따라갈 수 있습니다. 페이지를 고칠 때도 sources는 고친 본문 전체를 기준으로 다시 보냅니다. 다시 읽지 않은 기존 인용은 get_wiki_page의 sources에 있는 citedVersion을 그대로 씁니다. 같은 문서를 sources에 두 번 넣으면 400입니다.
+- 원문의 지금 버전에는 없고 이전 버전에만 있는 내용이 필요하면 get_page_history로 버전을 찾아 get_page(version)로 읽습니다. 이때도 sources에는 지금 버전으로 읽은 버전을 넣고, 본문에 그 내용이 이전 버전에서 온 것임을 밝힙니다.
 - 다른 위키 페이지로 가는 링크는 list_wiki_pages·get_wiki_page·save_wiki_page 응답의 link를 그대로 붙여 넣습니다. 보통 [[wiki/제목]]이지만 제목이 바뀐 페이지는 모양이 다르므로 직접 만들지 않습니다. 아직 없는 페이지는 만들 제목으로 [[wiki/제목]]을 써 두어도 저장되고, 나중에 그 제목으로 만들면 이어집니다.
-- 저장이 400이면 응답의 missing(없는 문서를 가리키는 링크), notInSources(본문이 인용했는데 sources에 없는 문서), notInBody(sources에 있는데 본문에 없는 문서), invalidSources(근거로 쓸 수 없는 항목과 이유)를 보고 본문이나 sources를 고쳐 다시 보냅니다. 409의 currentVersion은 그사이 다른 사람이 고쳤다는 뜻이니 다시 읽어 합칩니다. 409의 slug는 그 주소나 그 역할의 페이지가 이미 있다는 뜻이니 그 페이지를 읽어 고치고, conflictsWith는 그 제목이 이미 원문 문서를 가리킨다는 뜻이니 다른 제목을 씁니다.
+- 저장이 400이면 응답의 missing(없는 문서를 가리키는 링크), notInSources(본문이 인용했는데 sources에 없는 문서), notInBody(sources에 있는데 본문에 없는 문서), invalidSources(근거로 쓸 수 없는 항목과 이유)를 보고 본문이나 sources를 고쳐 다시 보냅니다. 409의 currentVersion은 그사이 다른 사람이 고쳤다는 뜻이니 다시 읽어 합칩니다. currentVersion이 0이면 slug 없이(새 페이지로) 보내면서 expectedVersion을 0이 아닌 값으로 보냈다는 뜻이니, 새 페이지면 expectedVersion 0으로, 기존 페이지를 고치려던 것이면 slug를 넣어 다시 보냅니다. 409의 slug는 그 주소나 그 역할의 페이지가 이미 있다는 뜻이니 그 페이지를 읽어 고치고, conflictsWith는 그 제목이 이미 원문 문서를 가리키거나 원문 문서가 이미 그 주소를 쓰고 있다는 뜻이니 다른 제목을 씁니다.
 
 작업 전에
 - get_wiki_page(space, role: "rules")로 작성 규칙을 읽고 따릅니다. list_wiki_pages로 어떤 페이지가 있는지 봅니다.
@@ -50,7 +53,7 @@ LLM Wiki는 스페이스의 원문 문서들을 LLM이 읽고 종합해 쓰는 �
 
 원문 반영 — 새 원문이나 바뀐 원문을 위키에 넣을 때
 - 원문을 읽고, 관련 페이지들을 읽고(그 원문을 인용한 페이지 citedBy와 list_wiki_pages의 query로 찾은 페이지), 고칠 페이지를 고치고 필요하면 새 페이지를 만듭니다. 원문 하나가 페이지 여러 개에 영향을 주는 것이 정상입니다. 새 페이지를 만들면 개요에 링크를 넣습니다. 맞는 페이지가 없는데 원문이 하나뿐이면 가장 가까운 페이지에 넣었다가, 같은 주제의 원문이 쌓이면 페이지로 나눕니다.
-- 끝나면 mark_wiki_sources_reviewed로 원문과 읽은 버전을 표시합니다. 반영할 내용이 없어도 표시합니다. 표시하지 않은 원문은 계속 밀린 원문으로 남습니다. 여러 원문을 한 번에 표시할 수 있습니다.
+- 끝나면 mark_wiki_sources_reviewed로 원문과 읽은 버전을 표시합니다. 반영할 내용이 없어도 표시합니다. 표시하지 않은 원문은 계속 밀린 원문으로 남습니다. 여러 원문을 한 번에 표시할 수 있습니다. 표시한 뒤에도 backlog에 남은 원문은 표시한 버전보다 새 버전이 있다는 뜻(대개 그사이 새 버전이 생김)이니 다시 읽어 반영합니다.
 
 문서를 저장했을 때
 - 문서 쓰기 응답에 llmWiki.status: "pending"이 있으면 이 스페이스에 위키가 있다는 뜻입니다. 같은 작업에서 위 "원문 반영"을 합니다. 사용자가 원문만 저장하라고 했으면 건너뜁니다. llmWiki가 없으면 위키 작업은 없습니다.
@@ -361,7 +364,8 @@ export function createWikiMcpServer(token: string, baseUrl: string, publicUrl = 
       if (query) params.set("q", query);
       if (offset !== undefined) params.set("offset", String(offset));
       if (limit !== undefined) params.set("limit", String(limit));
-      return toResult(await api(wikiPagesPath(space) + (params.size ? "?" + params : "")));
+      const qs = params.toString();
+      return toResult(await api(wikiPagesPath(space) + (qs ? "?" + qs : "")));
     },
   );
 
@@ -444,7 +448,8 @@ export function createWikiMcpServer(token: string, baseUrl: string, publicUrl = 
       const params = new URLSearchParams();
       if (offset !== undefined) params.set("offset", String(offset));
       if (limit !== undefined) params.set("limit", String(limit));
-      return toResult(await api(`${wikiPagesPath(space)}/status${params.size ? "?" + params : ""}`));
+      const qs = params.toString();
+      return toResult(await api(`${wikiPagesPath(space)}/status${qs ? "?" + qs : ""}`));
     },
   );
 
