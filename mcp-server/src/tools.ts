@@ -16,6 +16,9 @@ export const SERVER_INSTRUCTIONS = `이 서버는 사내 마크다운 위키(sim
 4. 새 문서는 create_page, 같은 제목이 있으면 409 → update_page로 전환합니다.
 
 LLM Wiki
+- 주제는 문서 하나가 아니라 여러 문서가 함께 채우는 업무 단위입니다(예: "배포 롤백 기준", "정산 대사"). 문서 제목을 주제 제목으로 쓰지 말고, 회의록 한 건이나 사건 한 건을 주제로 만들지 마세요. 문서 하나가 여러 주제에 항목을 보탤 수 있습니다.
+- 주제를 고르기 전에 list_wiki_topics로 스페이스의 기존 주제를 확인합니다. 이 문서의 내용이 속할 주제가 있으면 get_wiki_topic으로 읽고 그 key에 항목을 추가합니다. 새 주제는 맞는 주제가 없을 때만 만듭니다.
+- 주제가 이미 있는 스페이스에 새 주제(expectedVersion 0)를 보내면 저장되지 않고 existingTopics(보낸 내용과 가까운 순)와 createToken이 돌아옵니다. 목록에 맞는 주제가 있으면 그 주제에 항목을 추가하고, 없을 때만 새 주제에 createToken을 넣어 다시 보냅니다. llmWiki.status가 topic_review이면 문서는 이미 저장됐으므로 같은 작업에서 source를 그대로 써서 save_page_wiki_topics로 이어갑니다.
 - 문서를 위키에 올리거나 고쳐 달라는 요청에는 기본적으로 관련 주제 본문 갱신까지 포함합니다. 별도 요청을 기다리지 마세요. 사용자가 원문만 저장하라고 하면 그 범위를 따릅니다.
 - 기존 원문을 수정할 때는 list_wiki_topics(space, sourceSlug)로 이 원문을 인용한 주제를 찾습니다. 새로 관련된 주제는 query로 검색합니다. 기존 주제는 get_wiki_topic으로 본문과 version, 항목 key를 읽고 바꿀 문단을 정합니다.
 - create_page, update_page, append_to_page, replace_in_page, revert_page에 wikiTopics를 함께 보내면 저장된 원문 버전으로 해당 주제의 변경 항목만 반영됩니다. 오탈자 수정처럼 지식 변화가 없으면 빈 배열을 보냅니다.
@@ -82,9 +85,10 @@ function toResult(r: ApiResult) {
 const wikiKey = z.string().transform(key => key.normalize("NFC"))
   .pipe(z.string().min(1).max(80).regex(/^[\p{L}\p{N}_-]+$/u));
 const topicPatches = z.array(z.object({
-  key: wikiKey.describe("같은 주제를 계속 가리키는 1~80자의 고정 키. 문자·숫자와 _ 또는 - 사용"),
-  title: z.string().trim().min(1).max(160).describe("주제 제목"),
-  expectedVersion: z.number().int().nonnegative().describe("get_wiki_topic의 현재 version. 처음 만드는 주제는 0"),
+  key: wikiKey.describe("같은 주제를 계속 가리키는 1~80자의 고정 키. 문자·숫자와 _ 또는 - 사용. 기존 주제에 보탤 때는 list_wiki_topics에서 본 key를 그대로 사용"),
+  title: z.string().trim().min(1).max(160).describe("주제 제목. 여러 문서가 함께 채우는 업무 단위의 이름으로 짓고 문서 제목을 그대로 쓰지 않습니다"),
+  expectedVersion: z.number().int().nonnegative().describe("get_wiki_topic의 현재 version. 처음 만드는 주제는 0이며, 스페이스에 다른 주제가 있으면 createToken도 필요"),
+  createToken: z.string().min(1).max(64).optional().describe("새 주제를 만들 때만 사용. 서버가 existingTopics와 함께 돌려준 값을 그대로 넣습니다. 목록에 맞는 주제가 없다고 확인한 뒤에만 넣고, 처음 보낼 때는 생략"),
   changes: z.array(z.object({
     key: wikiKey.describe("주제 안의 1~80자 고정 항목 키. 기존 기준을 바꾸거나 제안이 확정되면 해당 키를 재사용"),
     kind: z.enum(["current", "example", "discussion"]).describe("현재 기준, 적용 사례, 논의 중에서 선택"),
@@ -95,7 +99,7 @@ const topicPatches = z.array(z.object({
   })).min(1).max(30),
 })).max(12);
 const inlineTopics = topicPatches.optional().describe(
-  "문서 저장 시 기본으로 관련 주제를 확인합니다. 기존 주제는 get_wiki_topic으로 본문을 먼저 읽고 변경 항목만 전달하세요. 지식 변화가 없으면 []. 생략하면 저장 응답의 llmWiki 안내를 따르세요.",
+  "문서 저장 시 기본으로 관련 주제를 확인합니다. 주제를 고르기 전에 list_wiki_topics로 기존 주제를 확인하세요. 기존 주제는 get_wiki_topic으로 본문을 먼저 읽고 변경 항목만 전달하세요. 지식 변화가 없으면 []. 생략하면 저장 응답의 llmWiki 안내를 따르세요.",
 );
 
 function wikiArticleReview(topics: z.infer<typeof topicPatches>) {
@@ -230,6 +234,14 @@ export function createWikiMcpServer(token: string, baseUrl: string, publicUrl = 
     try {
       const wiki = await saveTopics(space, page.slug, page.version, topics, page.pageId);
       if (wiki.ok) return withWiki({ ...wikiArticleReview(topics), result: wiki.data });
+      const review = wiki.data as { createToken?: unknown } | null;
+      if (wiki.status === 409 && typeof review?.createToken === "string") {
+        const { error: _reason, ...shown } = review as Record<string, unknown>;
+        return withWiki({
+          status: "topic_review", nextTool: pending.nextTool, source: pending.source, ...shown,
+          message: "원문은 저장했지만 주제는 저장하지 않았습니다. 이 스페이스에는 이미 주제가 있습니다. existingTopics(보낸 내용과 가까운 순)에서 이 문서의 내용이 속할 주제를 찾아 get_wiki_topic으로 읽고 그 key와 version으로 항목을 추가하세요. 목록이 잘렸으면(omittedTopics) list_wiki_topics로 더 찾습니다. 맞는 주제가 없을 때만 새 주제(newTopicKeys)에 createToken을 넣어 save_page_wiki_topics로 다시 보내세요.",
+        });
+      }
       return withWiki({ ...pending, httpStatus: wiki.status, error: wiki.data });
     } catch {
       return withWiki({ ...pending, error: "주제 저장 응답을 받지 못했습니다. 같은 원문 버전으로 주제 저장만 재시도하세요." });
@@ -237,7 +249,7 @@ export function createWikiMcpServer(token: string, baseUrl: string, publicUrl = 
   }
 
   const server = new McpServer(
-    { name: "simple-wiki", version: "1.6.0" },
+    { name: "simple-wiki", version: "1.7.0" },
     { instructions: SERVER_INSTRUCTIONS },
   );
 
@@ -331,7 +343,7 @@ export function createWikiMcpServer(token: string, baseUrl: string, publicUrl = 
     "list_wiki_topics",
     {
       title: "LLM Wiki 주제 찾기",
-      description: "스페이스의 주제 제목, key, version을 조회합니다. 관련 주제를 찾아 get_wiki_topic으로 항목을 확인하세요.",
+      description: "스페이스의 주제 제목, key, version을 조회합니다. query는 제목·key·항목 내용에서 찾고 띄어 쓴 단어가 모두 들어 있는 주제만 나오므로 핵심 단어 한두 개로 검색하세요. 관련 주제를 찾아 get_wiki_topic으로 항목을 확인하세요.",
       inputSchema: {
         space: z.string().min(1), query: z.string().max(160).optional().describe("주제 검색어"),
         sourceSlug: z.string().min(1).max(4096).optional().describe("현재 항목에서 이 문서를 근거로 인용한 주제로 제한"),

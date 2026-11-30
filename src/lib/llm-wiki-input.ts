@@ -12,6 +12,8 @@ export interface WikiTopicPatch {
   key: string;
   title: string;
   expectedVersion: number;
+  /** Echoes the token returned with the existing topic list, required to create a topic beside others. */
+  createToken?: string;
   changes: WikiItemChange[];
 }
 
@@ -74,14 +76,17 @@ function parseChange(value: unknown): WikiItemChange {
 }
 
 function parsePatch(value: unknown): WikiTopicPatch {
-  const { key, title, expectedVersion, changes } = record(value);
+  const { key, title, expectedVersion, changes, createToken } = record(value);
+  if (createToken !== undefined && (!validString(createToken, 64) || !createToken)) {
+    throw new JsonInputError("createToken은 서버가 기존 주제 목록과 함께 돌려준 값을 그대로 보내야 합니다.");
+  }
   if (!Array.isArray(changes) || changes.length < 1 || changes.length > 30) {
     throw new JsonInputError("주제별 변경 항목은 1~30개여야 합니다.");
   }
   const parsed = changes.map(parseChange);
   uniqueKeys(parsed);
   return { key: requireKey(key), title: requiredText(title, "주제 제목", 160).trim(),
-    expectedVersion: versionNumber(expectedVersion, 0, 2147483646), changes: parsed };
+    expectedVersion: versionNumber(expectedVersion, 0, 2147483646), ...(createToken !== undefined && { createToken }), changes: parsed };
 }
 
 export async function readWikiInput(request: Request): Promise<WikiWriteInput> {

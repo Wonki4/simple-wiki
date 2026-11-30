@@ -2,7 +2,7 @@ import type { NextRequest } from "next/server";
 import { requireApiSpaceRole } from "@/lib/api-auth";
 import { JsonInputError } from "@/lib/bounded-json";
 import { readWikiInput } from "@/lib/llm-wiki-input";
-import { saveWikiTopics, WikiTopicConflict } from "@/lib/llm-wiki-write";
+import { saveWikiTopics, WikiTopicConflict, WikiTopicReview } from "@/lib/llm-wiki-write";
 
 export async function PUT(request: NextRequest, ctx: { params: Promise<{ spaceKey: string; slug: string }> }) {
   const { spaceKey, slug: rawSlug } = await ctx.params;
@@ -18,6 +18,10 @@ export async function PUT(request: NextRequest, ctx: { params: Promise<{ spaceKe
   } catch (error) {
     if (error instanceof WikiTopicConflict) return Response.json({
       error: error.message, topicKey: error.topicKey, currentVersion: error.currentVersion,
+    }, { status: error.status });
+    if (error instanceof WikiTopicReview) return Response.json({
+      error: error.message, newTopicKeys: error.newTopicKeys, createToken: error.createToken,
+      existingTopics: error.existingTopics, ...(error.omittedTopics && { omittedTopics: error.omittedTopics }),
     }, { status: error.status });
     if (error instanceof JsonInputError) return Response.json({ error: error.message }, { status: error.status });
     throw error;
