@@ -8,6 +8,7 @@ import {
   wikiSlugOfPath,
   wikiTabUrl,
 } from "@/lib/wiki-page-slug";
+import { extractWikiLinks } from "@/lib/wiki-links";
 
 describe("wiki-page-slug", () => {
   it("제목에서 wiki- 접두사 slug를 만든다", () => {
@@ -46,10 +47,22 @@ describe("wiki-page-slug", () => {
     );
   });
 
-  it("링크 문구를 만든다", () => {
-    expect(wikiLinkText("장애 대응")).toBe("[[wiki/장애 대응]]");
-    expect(wikiLinkText("A: B")).toBe("[[wiki-a-b|A: B]]");
-    expect(wikiLinkText("A|B")).toBe("[[wiki-a-b|A|B]]");
-    expect(wikiLinkText("A\nB")).toBe("[[wiki-a-b|A B]]");
+  it("링크 문구는 저장된 slug로 이어지고 제목이 바뀌어도 그 페이지를 가리킨다", () => {
+    const cases: [string, string, string][] = [
+      ["wiki-장애-대응", "장애 대응", "[[wiki/장애 대응]]"],
+      ["wiki-배포-롤백", "배포 되돌리기", "[[wiki/배포-롤백|배포 되돌리기]]"],
+      ["wiki-a-b", "A: B", "[[wiki/a-b|A: B]]"],
+      ["wiki-a-b", "A#B", "[[wiki/a-b|A#B]]"],
+      ["wiki-a-b", "A\nB", "[[wiki/a-b|A B]]"],
+      ["wiki-a-b", "A|B", "[[wiki/a-b]]"],
+      ["wiki-초안-계획", "[초안] 계획", "[[wiki/초안-계획]]"],
+      ["wiki-a-b", "A]B", "[[wiki/a-b]]"],
+    ];
+    for (const [slug, title, link] of cases) {
+      expect(wikiLinkText(slug, title), title).toBe(link);
+      const parsed = extractWikiLinks(link);
+      expect(parsed, link).toHaveLength(1);
+      expect(parsed[0].slug, link).toBe(slug);
+    }
   });
 });

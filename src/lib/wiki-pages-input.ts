@@ -3,7 +3,6 @@ import type { SourceRef } from "./wiki-page-sources";
 
 const BODY_LIMIT = 1024 * 1024;
 const MAX_SOURCES = 100;
-const MAX_TITLE = 200;
 
 export interface WikiPageInput {
   title: string;
@@ -43,7 +42,7 @@ export async function readWikiPageInput(request: Request): Promise<WikiPageInput
   if (new Set(parsed.map(source => source.slug)).size !== parsed.length) throw new JsonInputError("같은 문서가 sources에 두 번 들어 있습니다.");
   if (role !== undefined && role !== "overview" && role !== "rules") throw new JsonInputError("role은 overview 또는 rules여야 합니다.");
   return {
-    title: text(title, "title", MAX_TITLE, true),
+    title: text(title, "title", BODY_LIMIT, true),
     content: text(content, "content", BODY_LIMIT, false),
     expectedVersion,
     sources: parsed,
