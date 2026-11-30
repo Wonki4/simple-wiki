@@ -131,7 +131,6 @@ model Space {
   permissions SpacePermission[]
   attachments Attachment[]
   apiTokens   ApiToken[]
-  wikiTopics  WikiTopic[]
   favorites   SpaceFavorite[]
 }
 
@@ -257,8 +256,6 @@ model PageRevision {
   viaLabel  String?  // api일 때 토큰 이름
   createdAt DateTime @default(now())
   timelineReview TimelineReview?
-  wikiItems      WikiTopicItem[]
-  wikiUpdates    WikiTopicUpdate[]
 
   @@unique([pageId, version])
   @@index([pageId, createdAt, id])
@@ -269,64 +266,6 @@ model TimelineReview {
   revisionId String          @id
   revision   PageRevision    @relation(fields: [revisionId], references: [id], onDelete: Cascade)
   entries    TimelineEntry[]
-}
-
-enum WikiItemKind {
-  current
-  example
-  discussion
-}
-
-model WikiTopic {
-  id        String           @id @default(cuid())
-  spaceId   String
-  space     Space            @relation(fields: [spaceId], references: [id], onDelete: Cascade)
-  key       String
-  title     String
-  version   Int              @default(0)
-  updatedAt DateTime         @updatedAt
-  items     WikiTopicItem[]
-  updates   WikiTopicUpdate[]
-  article   WikiTopicArticle?
-
-  @@unique([spaceId, key])
-  @@index([spaceId, updatedAt, key])
-}
-
-model WikiTopicArticle {
-  topicId      String    @id
-  topic        WikiTopic @relation(fields: [topicId], references: [id], onDelete: Cascade)
-  topicVersion Int
-  version      Int
-  sections     Json
-}
-
-model WikiTopicItem {
-  topicId    String
-  topic      WikiTopic     @relation(fields: [topicId], references: [id], onDelete: Cascade)
-  key        String
-  kind       WikiItemKind
-  text       String
-  evidence   String
-  revisionId String
-  revision   PageRevision  @relation(fields: [revisionId], references: [id], onDelete: Cascade)
-
-  @@id([topicId, key])
-  @@index([revisionId])
-}
-
-// Records which source and patch produced each topic version, for safe request retries.
-// One source may apply the same patch at several versions, e.g. when an item is changed and then restored.
-model WikiTopicUpdate {
-  topicId    String
-  topic      WikiTopic    @relation(fields: [topicId], references: [id], onDelete: Cascade)
-  version    Int
-  revisionId String
-  revision   PageRevision @relation(fields: [revisionId], references: [id], onDelete: Cascade)
-  digest     String
-
-  @@id([topicId, version])
-  @@index([revisionId])
 }
 
 model TimelineEntry {
