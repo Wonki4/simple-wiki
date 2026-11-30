@@ -44,6 +44,12 @@ const sourceSelect = {
 
 const liveWiki = (spaceId: string) => ({ spaceId, kind: "wiki" as const, deletedAt: null });
 
+// 살아 있는 위키 페이지의 저장 slug(wiki-…). 편집기 미리보기가 링크 존재 여부를 가릴 때 쓴다.
+export async function listWikiSlugs(spaceId: string): Promise<string[]> {
+  const rows = await prisma.page.findMany({ where: liveWiki(spaceId), select: { slug: true }, orderBy: { slug: "asc" } });
+  return rows.map(row => row.slug);
+}
+
 export async function hasWiki(spaceId: string): Promise<boolean> {
   return (await prisma.page.count({ where: liveWiki(spaceId), take: 1 })) > 0;
 }

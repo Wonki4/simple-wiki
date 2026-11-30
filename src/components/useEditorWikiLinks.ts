@@ -5,12 +5,14 @@ import { slugify } from "@/lib/slug";
 import type { LinkPage } from "@/lib/wiki-link-completion";
 
 export function useEditorWikiLinks(spaceKey: string, content: string): WikiLinkOptions {
-  const { pages, spaces } = useContext(SpacePagesContext);
+  const { pages, wikiSlugs, spaces } = useContext(SpacePagesContext);
   const destinations = useMemo(() => {
     const names = new Map(pages.map(page => [page.slug, page.slug]));
     for (const page of pages) if (!names.has(slugify(page.title))) names.set(slugify(page.title), page.slug);
+    // 위키 페이지는 사이드바 트리에 없으므로 링크 대상으로만 더한다.
+    for (const slug of wikiSlugs) names.set(slug, slug);
     return names;
-  }, [pages]);
+  }, [pages, wikiSlugs]);
   const [requests, setRequests] = useState("[]");
   useEffect(() => {
     const timer = window.setTimeout(() => setRequests(JSON.stringify([...new Set(extractWikiLinks(content)

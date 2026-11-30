@@ -3,8 +3,8 @@
 import { createContext, type ReactNode } from "react";
 import type { LinkPage } from "@/lib/wiki-link-completion";
 
-export const SpacePagesContext = createContext<{ pages: LinkPage[]; spaces: { key: string; name: string }[] }>({ pages: [], spaces: [] });
+export const SpacePagesContext = createContext<{ pages: LinkPage[]; wikiSlugs: string[]; spaces: { key: string; name: string }[] }>({ pages: [], wikiSlugs: [], spaces: [] });
 
-export function SpacePagesProvider({ pages, spaces, children }: { pages: LinkPage[]; spaces: { key: string; name: string }[]; children: ReactNode }) {
-  return <SpacePagesContext.Provider value={{ pages, spaces }}>{children}</SpacePagesContext.Provider>;
+export function SpacePagesProvider({ pages, wikiSlugs, spaces, children }: { pages: LinkPage[]; wikiSlugs: string[]; spaces: { key: string; name: string }[]; children: ReactNode }) {
+  return <SpacePagesContext.Provider value={{ pages, wikiSlugs, spaces }}>{children}</SpacePagesContext.Provider>;
 }

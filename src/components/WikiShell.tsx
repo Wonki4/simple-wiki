@@ -1,5 +1,6 @@
 import { Sidebar } from "./Sidebar";
 import { SpacePagesProvider } from "./SpacePagesContext";
+import { listWikiSlugs } from "@/lib/wiki-pages";
 import { getSpaceTree } from "@/lib/space-tree";
 import { getFavoriteSpaceIds } from "@/lib/space-favorites";
 import type { SpaceWithPermissions } from "@/lib/access";
@@ -13,8 +14,9 @@ interface Props {
 }
 
 export async function WikiShell({ children, spaces, current, session }: Props) {
-  const [pages, favorites] = await Promise.all([
+  const [pages, wikiSlugs, favorites] = await Promise.all([
     current ? getSpaceTree(current.id) : [],
+    current ? listWikiSlugs(current.id) : [],
     getFavoriteSpaceIds(session.userId),
   ]);
   const role = current ? resolveSpaceRole(session, current.visibility, current.permissions) : null;
@@ -33,7 +35,7 @@ export async function WikiShell({ children, spaces, current, session }: Props) {
         isWikiAdmin={session.isWikiAdmin}
       />
       <div className="shell__content"><div className="shell__inner">
-        <SpacePagesProvider pages={pages} spaces={spaces.map(({ key, name }) => ({ key, name }))}>{children}</SpacePagesProvider>
+        <SpacePagesProvider pages={pages} wikiSlugs={wikiSlugs} spaces={spaces.map(({ key, name }) => ({ key, name }))}>{children}</SpacePagesProvider>
       </div></div>
     </div>
   );
