@@ -22,11 +22,14 @@ scripts/wiki-llm-run/setup.sh wiki_pages_llm_run
 
 ## 서버 시작 (저장소 루트에서)
 
+`.env`(DATABASE_URL 등)의 위치는 `WIKI_ENV_FILE`로 정합니다. 설정하지 않으면 메인 체크아웃의 `.env`를 씁니다(워크트리에서도 `git rev-parse --git-common-dir`로 메인 체크아웃을 찾음). `env.sh`를 `source`하면 이 경로가 `WIKI_ENV_FILE`에 들어가고, 파일이 없으면 `WIKI_ENV_FILE`을 지정하라는 메시지와 함께 실패합니다. `setup.sh`도 같은 규칙을 씁니다.
+
 위키(포트 3190)와 MCP HTTP 서버(포트 3334)를 복사본 DB에 붙여 띄웁니다.
 
 ```bash
+source scripts/wiki-llm-run/env.sh   # WIKI_ENV_FILE 설정
 mkdir -p scripts/wiki-llm-run/.run
-( set -a && source /Users/wongibaek/Documents/simple-wiki/.env && set +a \
+( set -a && source "$WIKI_ENV_FILE" && set +a \
   && base="${DATABASE_URL%%\?*}" && export DATABASE_URL="${base%/*}/wiki_pages_llm_run" \
   && nohup npx next dev -p 3190 > scripts/wiki-llm-run/.run/web.log 2>&1 & )
 ( WIKI_BASE_URL=http://localhost:3190 PORT=3334 \
@@ -34,6 +37,8 @@ mkdir -p scripts/wiki-llm-run/.run
 ```
 
 첫 요청 때 Next가 페이지를 컴파일하므로 몇 초 걸립니다. MCP 서버는 요청마다 받은 `Authorization: Bearer` 토큰을 위키 API로 그대로 넘깁니다(`wiki-mcp.mjs`가 `.run/token`을 담아 보냅니다). 다른 주소를 쓰려면 `WIKI_MCP_URL`, 로그 위치는 `WIKI_MCP_LOG`로 바꿉니다.
+
+`report.mjs`는 로그 파일 전체를 읽습니다. 실행(만들기, 갱신 등)마다 `WIKI_MCP_LOG=.../run1.jsonl`처럼 로그 파일을 따로 두고, 보고할 때 `node report.mjs <DB> [스페이스 키] [로그 경로]`로 같은 파일을 넘기세요(세 번째 인자 또는 `WIKI_MCP_LOG`, 인자가 우선).
 
 ## 사용
 
@@ -61,7 +66,8 @@ lsof -iTCP:3190 -iTCP:3334 -sTCP:LISTEN     # 아무것도 나오지 않아야 �
 사람이 화면을 보려면 같은 복사본 DB를 3000 포트로 띄웁니다. 3000을 쓰는 다른 서버가 없어야 합니다.
 
 ```bash
-( set -a && source /Users/wongibaek/Documents/simple-wiki/.env && set +a \
+source scripts/wiki-llm-run/env.sh
+( set -a && source "$WIKI_ENV_FILE" && set +a \
   && base="${DATABASE_URL%%\?*}" && export DATABASE_URL="${base%/*}/wiki_pages_llm_run" \
   && npx next dev -p 3000 )
 ```

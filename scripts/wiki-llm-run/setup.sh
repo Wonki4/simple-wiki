@@ -8,7 +8,6 @@ SRC_DB="wiki_llm_demo_20261126"
 SPACE_KEY="release-lab"
 AGENT_USER="release-lab-example-agent"
 CONTAINER="simple-wiki-postgres-1"
-ENV_FILE="/Users/wongibaek/Documents/simple-wiki/.env"
 
 DB="${1:-}"
 RECREATE="${2:-}"
@@ -22,6 +21,10 @@ if [[ ! "$DB" =~ ^[a-z][a-z0-9_]*$ ]]; then echo "DB 이름은 소문자·숫자
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
+cd "$ROOT"
+source "$HERE/env.sh"
+ENV_FILE="$WIKI_ENV_FILE"
+echo "env 파일 확인: $ENV_FILE ($([ -s "$ENV_FILE" ] && echo 존재 || echo 비어 있음))"
 RUN="$HERE/.run"
 psql_() { docker exec "$CONTAINER" psql -U wiki -d postgres -qAt "$@"; }
 
@@ -75,7 +78,7 @@ cat <<MSG
 
 서버 시작 (저장소 루트에서, 각각 별도 터미널이나 백그라운드로):
 
-  set -a && source $ENV_FILE && set +a && base="\${DATABASE_URL%%\\?*}" && export DATABASE_URL="\${base%/*}/$DB"
+  set -a && source "$ENV_FILE" && set +a && base="\${DATABASE_URL%%\\?*}" && export DATABASE_URL="\${base%/*}/$DB"
   npx next dev -p 3190
   WIKI_BASE_URL=http://localhost:3190 PORT=3334 node mcp-server/dist/http.js
 
