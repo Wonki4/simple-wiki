@@ -1,0 +1,163 @@
+import { Prisma, type WikiRole } from "@prisma/client";
+import { prisma } from "./db";
+import { JsonInputError } from "./bounded-json";
+import { PageConflictError } from "./page-edits";
+import { deletePageInSpace } from "./page-trash";
+import { createPageInSpace, updatePageInSpace, type EditSource } from "./pages";
+import { getWikiDestinations } from "./wiki-link-destinations";
+import { citedDocuments, diffSources, rewriteWikiSources, type SourceRef } from "./wiki-page-sources";
+import { isWikiLinkName, wikiPath, wikiSlug, wikiSlugOfPath, WikiTitleReservedError } from "./wiki-page-slug";
+
+// 입력이 틀렸거나 충돌한 경우. details는 응답 본문에 { error, ...details }로 실린다.
+export class WikiPageError extends JsonInputError {
+  constructor(message: string, status: number, readonly details: Record<string, unknown> = {}) {
+    super(message, status);
+  }
+}
+
+interface WikiPageWrite {
+  spaceId: string;
+  spaceKey: string;
+  title: string;
+  content: string;
+  sources: SourceRef[];
+  authorId: string;
+  source: EditSource;
+  viaLabel: string | null;
+}
+
+type SourceRow = { sourcePageId: string; sourceVersion: number };
+
+function checkedTitle(raw: string) {
+  const title = raw.trim();
+  if (isWikiLinkName(title)) throw new WikiPageError(new WikiTitleReservedError().message, 400);
+  return title;
+}
+
+// 본문이 인용한 문서와 sources가 정확히 같은지, sources가 실제 원문 문서의 실제 버전인지 확인하고 근거 행을 만든다.
+async function verifiedSources(input: WikiPageWrite): Promise<SourceRow[]> {
+  const [names, wikiPages] = await Promise.all([
+    getWikiDestinations(input.spaceId),
+    prisma.page.findMany({ where: { spaceId: input.spaceId, kind: "wiki", deletedAt: null }, select: { slug: true } }),
+  ]);
+  const { cited, missing } = citedDocuments(input.content, input.spaceKey, names, new Set(wikiPages.map(p => p.slug)));
+  if (missing.length) {
+    throw new WikiPageError("본문이 없는 문서를 가리킵니다. 링크를 고치거나 문서를 먼저 만드세요.", 400, { missing });
+  }
+
+  const slugs = input.sources.map(source => source.slug);
+  const pages = await prisma.page.findMany({
+    where: { spaceId: input.spaceId, OR: [{ slug: { in: slugs }, deletedAt: null }, { deletedSlug: { in: slugs }, deletedAt: { not: null } }] },
+    select: { id: true, slug: true, deletedSlug: true, deletedAt: true, kind: true },
+  });
+  const revisions = await prisma.pageRevision.findMany({
+    where: { OR: pages.filter(p => !p.deletedAt).map(p => ({ pageId: p.id, version: { in: input.sources.map(s => s.version) } })) },
+    select: { pageId: true, version: true },
+  });
+  const hasRevision = new Set(revisions.map(r => `${r.pageId}:${r.version}`));
+  const invalidSources: { slug: string; reason: string }[] = [];
+  const rows: SourceRow[] = [];
+  for (const source of input.sources) {
+    const live = pages.find(p => !p.deletedAt && p.slug === source.slug);
+    const reason = live
+      ? live.kind === "wiki" ? "위키 페이지는 근거가 될 수 없습니다. 원문 문서를 고르세요."
+        : !hasRevision.has(`${live.id}:${source.version}`) ? `v${source.version}이 없습니다.`
+        : null
+      : pages.some(p => p.deletedAt && p.deletedSlug === source.slug) ? "휴지통에 있는 문서입니다." : "이 스페이스에 없는 문서입니다.";
+    if (reason) invalidSources.push({ slug: source.slug, reason });
+    else rows.push({ sourcePageId: live!.id, sourceVersion: source.version });
+  }
+  if (invalidSources.length) throw new WikiPageError("근거로 쓸 수 없는 항목이 있습니다.", 400, { invalidSources });
+
+  const diff = diffSources(cited, input.sources);
+  if (diff.notInSources.length || diff.notInBody.length) {
+    throw new WikiPageError("본문이 인용한 문서와 sources가 같아야 합니다.", 400, diff);
+  }
+  return rows;
+}
+
+async function roleHolder(spaceId: string, role: WikiRole) {
+  return prisma.page.findFirst({ where: { spaceId, wikiRole: role, deletedAt: null }, select: { slug: true } });
+}
+
+function roleTaken(holder: { slug: string } | null, role: WikiRole) {
+  return new WikiPageError(`이 스페이스에는 ${role === "overview" ? "개요" : "작성 규칙"} 페이지가 이미 있습니다.`, 409, holder ? { slug: wikiPath(holder.slug) } : {});
+}
+
+export async function createWikiPage(input: WikiPageWrite & { role?: WikiRole }): Promise<{ slug: string; version: number }> {
+  const title = checkedTitle(input.title);
+  const slug = wikiSlug(title);
+  if (!slug) throw new WikiPageError("제목으로 주소를 만들 수 없습니다. 글자나 숫자가 있는 다른 제목을 쓰세요(status, reviews는 쓸 수 없습니다).", 400);
+
+  const existing = await prisma.page.findFirst({ where: { spaceId: input.spaceId, slug, deletedAt: null }, select: { kind: true } });
+  if (existing) {
+    throw new WikiPageError("같은 주소의 페이지가 이미 있습니다. 다른 제목을 쓰거나 PUT으로 고치세요.", 409,
+      { slug: existing.kind === "wiki" ? wikiPath(slug) : slug });
+  }
+  const conflictsWith = (await getWikiDestinations(input.spaceId)).get(slug);
+  if (conflictsWith && conflictsWith !== slug) {
+    throw new WikiPageError("이 제목의 위키 링크가 이미 원문 문서를 가리키고 있습니다. 다른 제목을 쓰세요.", 409, { conflictsWith });
+  }
+  if (input.role) {
+    const holder = await roleHolder(input.spaceId, input.role);
+    if (holder) throw roleTaken(holder, input.role);
+  }
+  const rows = await verifiedSources({ ...input, title });
+
+  try {
+    const result = await createPageInSpace({
+      spaceId: input.spaceId, title, content: input.content, authorId: input.authorId,
+      source: input.source, viaLabel: input.viaLabel,
+      kind: "wiki", slug, wikiRole: input.role ?? null, parentId: null,
+      inTransaction: (tx, pageId) => rewriteWikiSources(tx, pageId, rows),
+    });
+    if (!result.created) {
+      // 사전 검사 뒤에 같은 주소나 같은 역할의 페이지가 먼저 만들어졌다(ON CONFLICT DO NOTHING).
+      if (await prisma.page.findFirst({ where: { spaceId: input.spaceId, slug, deletedAt: null }, select: { id: true } })) {
+        throw new WikiPageError("같은 주소의 페이지가 이미 있습니다. 다른 제목을 쓰거나 PUT으로 고치세요.", 409, { slug: wikiPath(slug) });
+      }
+      if (input.role) throw roleTaken(await roleHolder(input.spaceId, input.role), input.role);
+      throw new PageConflictError(0);
+    }
+    return { slug: wikiPath(slug), version: 1 };
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002" && input.role) {
+      throw roleTaken(await roleHolder(input.spaceId, input.role), input.role);
+    }
+    throw error;
+  }
+}
+
+export async function updateWikiPage(input: WikiPageWrite & { slug: string; expectedVersion: number }): Promise<{ slug: string; version: number } | null> {
+  const slug = wikiSlugOfPath(input.slug);
+  const page = await prisma.page.findFirst({ where: { spaceId: input.spaceId, slug, kind: "wiki", deletedAt: null }, select: { version: true } });
+  if (!page) return null;
+  if (page.version !== input.expectedVersion) throw new PageConflictError(page.version);
+  const title = checkedTitle(input.title);
+  const rows = await verifiedSources({ ...input, title });
+
+  const result = await updatePageInSpace({
+    spaceId: input.spaceId, slug, title, content: input.content, authorId: input.authorId,
+    source: input.source, viaLabel: input.viaLabel, expectedVersion: input.expectedVersion,
+    inTransaction: (tx, pageId) => rewriteWikiSources(tx, pageId, rows),
+  });
+  return result.found ? { slug: input.slug, version: result.version } : null;
+}
+
+export async function deleteWikiPage(spaceId: string, path: string, expectedVersion: number, userId: string): Promise<{ slug: string; version: number } | null> {
+  const slug = wikiSlugOfPath(path);
+  const page = await prisma.page.findFirst({ where: { spaceId, slug, kind: "wiki", deletedAt: null }, select: { version: true } });
+  if (!page) return null;
+  if (page.version !== expectedVersion) throw new PageConflictError(page.version);
+  return (await deletePageInSpace(spaceId, slug, userId)) ? { slug: path, version: page.version } : null;
+}
+
+// 쓰기 API 공통 오류 응답. 처리할 수 없는 오류면 null.
+export function wikiPageErrorResponse(error: unknown): Response | null {
+  if (error instanceof WikiPageError) return Response.json({ error: error.message, ...error.details }, { status: error.status });
+  if (error instanceof JsonInputError) return Response.json({ error: error.message }, { status: error.status });
+  if (error instanceof PageConflictError) {
+    return Response.json({ error: "페이지가 그사이 변경되었습니다.", currentVersion: error.currentVersion }, { status: 409 });
+  }
+  return null;
+}
