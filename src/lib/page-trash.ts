@@ -1,5 +1,4 @@
 import { Prisma } from "@prisma/client";
-import { revalidateTag } from "next/cache";
 import { prisma } from "./db";
 import { invalidateBacklinks, invalidateWikiNames } from "./wiki-link-destinations";
 import { invalidatePageCache } from "./page-render-cache";
@@ -10,7 +9,6 @@ function refreshVisibility(spaceId: string, id: string) {
   invalidateBacklinks();
   invalidateWikiNames(spaceId);
   invalidatePageCache(id);
-  revalidateTag("page-search");
 }
 
 export async function deletePageInSpace(spaceId: string, slug: string, userId: string) {

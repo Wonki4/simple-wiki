@@ -1,4 +1,3 @@
-import { unstable_cache } from "next/cache";
 import { prisma } from "@/lib/db";
 
 export interface SearchResult {
@@ -24,10 +23,6 @@ export function searchSpaceIds(spaces: { id: string; key: string }[], key?: stri
   if (!key) return spaces.map(s => s.id);
   const selected = spaces.find(s => s.key === key);
   return selected ? [selected.id] : null;
-}
-
-export function searchCacheKeyParts(query: string, spaceIds: string[], page = 1, pageSize = API_PAGE_SIZE): string[] {
-  return ["search-paged-v3", JSON.stringify({ s: [...spaceIds].sort(), q: query, page, pageSize })];
 }
 
 async function runSearch(query: string, spaceIds: string[], requestedPage: number, pageSize: number) {
@@ -69,8 +64,6 @@ async function runSearch(query: string, spaceIds: string[], requestedPage: numbe
 export async function searchPages(q: string, spaceIds: string[], page = 1, pageSize = API_PAGE_SIZE) {
   const query = q.trim();
   if (!query || !spaceIds.length) return { page: 1, pageSize, total: 0, totalPages: 0, results: [] as SearchResult[] };
-  return unstable_cache(() => runSearch(query, spaceIds, page, pageSize), searchCacheKeyParts(query, spaceIds, page, pageSize), {
-    tags: ["page-search"],
-    revalidate: 30,
-  })();
+  // 결과를 캐시하지 않는다. Next 데이터 캐시는 만료된 항목도 한 번은 그대로 돌려줘 지우거나 고친 문서가 검색에 남는다.
+  return runSearch(query, spaceIds, page, pageSize);
 }
