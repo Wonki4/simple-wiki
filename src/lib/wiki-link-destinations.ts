@@ -1,7 +1,7 @@
-import { unstable_cache, revalidateTag } from "next/cache";
 import { prisma } from "./db";
 import { documentUrl, linkedPageSlugs } from "./document-links";
 import { slugify } from "./slug";
+import { forgetLocalTag, localCache } from "./local-cache";
 import { extractWikiLinks } from "./wiki-links";
 
 // 안정된 URL > 현재 제목 > 과거 제목. 같은 우선순위에 문서가 두 개면 주소를 임의로 고르지 않는다.
@@ -24,32 +24,38 @@ export function spaceLinksTag(spaceId: string) {
 }
 
 export function invalidateWikiNames(spaceId: string) {
-  revalidateTag(spaceLinksTag(spaceId));
+  forgetLocalTag(spaceLinksTag(spaceId));
 }
 
+/** 지금 DB의 이름 목록. 쓰기를 받을지 정하는 곳과 다른 캐시를 채우는 곳은 이쪽을 쓴다. */
+export async function readWikiDestinations(spaceId: string) {
+  // DB에서 제목만 중복 제거한다. 배포 전의 이름 변경도 별도 이관 없이 해석한다.
+  const names = await prisma.$queryRaw<{ name: string; slug: string; priority: number }[]>`
+    SELECT slug AS name, slug, 0 AS priority FROM "Page" WHERE "deletedAt" IS NULL AND "spaceId" = ${spaceId}
+    UNION ALL
+    SELECT title, slug, 1 FROM "Page" WHERE "deletedAt" IS NULL AND "spaceId" = ${spaceId} AND kind = 'document'
+    UNION ALL
+    SELECT DISTINCT r.title, p.slug, 2 FROM "PageRevision" r
+    JOIN "Page" p ON r."pageId" = p.id
+    WHERE p."deletedAt" IS NULL AND p."spaceId" = ${spaceId} AND p.kind = 'document' AND r.title <> p.title
+  `;
+  return resolveWikiNames(names);
+}
+
+const cachedNames = localCache<[string, string][]>("wiki-names", 200);
+
+/** 최대 60초 전의 이름 목록(다른 레플리카에서 쓴 내용은 그만큼 늦게 보인다). 화면과 보고에 쓴다. */
 export async function getWikiDestinations(spaceId: string) {
-  const entries = await unstable_cache(async () => {
-    // DB에서 제목만 중복 제거한다. 배포 전의 이름 변경도 별도 이관 없이 해석한다.
-    const names = await prisma.$queryRaw<{ name: string; slug: string; priority: number }[]>`
-      SELECT slug AS name, slug, 0 AS priority FROM "Page" WHERE "deletedAt" IS NULL AND "spaceId" = ${spaceId}
-      UNION ALL
-      SELECT title, slug, 1 FROM "Page" WHERE "deletedAt" IS NULL AND "spaceId" = ${spaceId} AND kind = 'document'
-      UNION ALL
-      SELECT DISTINCT r.title, p.slug, 2 FROM "PageRevision" r
-      JOIN "Page" p ON r."pageId" = p.id
-      WHERE p."deletedAt" IS NULL AND p."spaceId" = ${spaceId} AND p.kind = 'document' AND r.title <> p.title
-    `;
-    return [...resolveWikiNames(names)];
-  }, ["wiki-destinations-v2", spaceId], { tags: [spaceLinksTag(spaceId)], revalidate: 60 })();
-  return new Map(entries);
+  // 호출자가 받은 Map을 고쳐도 캐시가 바뀌지 않도록 항목 배열로 두고 매번 새 Map을 만든다.
+  return new Map(await cachedNames(spaceId, [spaceLinksTag(spaceId)], async () => [...await readWikiDestinations(spaceId)]));
 }
 
 type LinkSpace = { key: string; id: string };
 
-export async function wikiLinkOptions(space: LinkSpace, others: LinkSpace[]) {
+export async function wikiLinkOptions(space: LinkSpace, others: LinkSpace[], names = getWikiDestinations) {
   const [destinations, entries] = await Promise.all([
-    getWikiDestinations(space.id),
-    Promise.all(others.map(async s => [s.key, await getWikiDestinations(s.id)] as const)),
+    names(space.id),
+    Promise.all(others.map(async s => [s.key, await names(s.id)] as const)),
   ]);
   return { spaceKey: space.key, destinations, otherSpaces: new Map(entries) };
 }
@@ -62,11 +68,12 @@ export function linkedSpaces(content: string, currentKey: string, readable: Link
 const backlinksTag = "document-backlinks";
 
 export function invalidateBacklinks() {
-  revalidateTag(backlinksTag);
+  forgetLocalTag(backlinksTag);
 }
 
-const findBacklinks = unstable_cache(async (space: LinkSpace, slug: string, readableIds: string[]) => {
-  const destinations = await getWikiDestinations(space.id);
+// 결과를 60초 두므로 이름 목록까지 캐시에서 읽으면 다른 레플리카의 변경이 120초 늦을 수 있다. 여기서는 DB를 읽는다.
+async function findBacklinks(space: LinkSpace, slug: string, readableIds: string[]) {
+  const destinations = await readWikiDestinations(space.id);
   const keys = [...destinations].filter(([, target]) => target === slug).map(([key]) => key);
   const candidates = await prisma.page.findMany({
     where: {
@@ -94,7 +101,7 @@ const findBacklinks = unstable_cache(async (space: LinkSpace, slug: string, read
   const localNames = new Map([[space.id, destinations]]);
   const sources = new Map(candidates.map(page => [page.space.id, page.space]));
   await Promise.all([...sources.values()].filter(s => s.id !== space.id).map(async s => {
-    localNames.set(s.id, await getWikiDestinations(s.id));
+    localNames.set(s.id, await readWikiDestinations(s.id));
   }));
   const otherSpaces = new Map([[space.key, destinations]]);
   const matches = candidates.filter(page => {
@@ -103,8 +110,13 @@ const findBacklinks = unstable_cache(async (space: LinkSpace, slug: string, read
     return linkedPageSlugs(page.content, source, space.key, options).has(slug);
   });
   return matches.map(page => ({ title: page.title, slug: page.slug, kind: page.kind, spaceKey: page.space.key }));
-}, ["document-backlinks-v2"], { tags: [backlinksTag], revalidate: 60 });
+}
 
+const cachedBacklinks = localCache<Awaited<ReturnType<typeof findBacklinks>>>("document-backlinks", 2000);
+
+// 읽을 수 있는 스페이스가 다른 사용자는 백링크 목록을 공유하지 않는다.
 export function getBacklinks(space: LinkSpace, slug: string, readable: LinkSpace[]) {
-  return findBacklinks({ id: space.id, key: space.key }, slug, readable.map(s => s.id).sort());
+  const readableIds = readable.map(s => s.id).sort();
+  return cachedBacklinks(JSON.stringify([space.id, space.key, slug, readableIds]), [backlinksTag],
+    () => findBacklinks({ id: space.id, key: space.key }, slug, readableIds));
 }

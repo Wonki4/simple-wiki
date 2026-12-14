@@ -4,7 +4,7 @@ import { JsonInputError } from "./bounded-json";
 import { PageConflictError } from "./page-edits";
 import { deletePageInSpace } from "./page-trash";
 import { createPageInSpace, updatePageInSpace, type EditSource } from "./pages";
-import { getWikiDestinations } from "./wiki-link-destinations";
+import { readWikiDestinations } from "./wiki-link-destinations";
 import { citedDocuments, diffSources, rewriteWikiSources, type SourceRef } from "./wiki-page-sources";
 import { isWikiLinkName, wikiPath, wikiSlug, wikiSlugOfPath, WikiTitleReservedError } from "./wiki-page-slug";
 
@@ -37,7 +37,7 @@ function checkedTitle(raw: string) {
 // 본문이 인용한 문서와 sources가 정확히 같은지, sources가 실제 원문 문서의 실제 버전인지 확인하고 근거 행을 만든다.
 async function verifiedSources(input: WikiPageWrite): Promise<SourceRow[]> {
   const [names, wikiPages] = await Promise.all([
-    getWikiDestinations(input.spaceId),
+    readWikiDestinations(input.spaceId),
     prisma.page.findMany({ where: { spaceId: input.spaceId, kind: "wiki", deletedAt: null }, select: { slug: true } }),
   ]);
   const { cited, missing } = citedDocuments(input.content, input.spaceKey, names, new Set(wikiPages.map(p => p.slug)));
@@ -99,7 +99,7 @@ export async function createWikiPage(input: WikiPageWrite & { role?: WikiRole })
 
   const existing = await prisma.page.findFirst({ where: { spaceId: input.spaceId, slug, deletedAt: null }, select: { kind: true } });
   if (existing) throw addressTaken(existing.kind, slug);
-  const conflictsWith = (await getWikiDestinations(input.spaceId)).get(slug);
+  const conflictsWith = (await readWikiDestinations(input.spaceId)).get(slug);
   if (conflictsWith && conflictsWith !== slug) {
     throw new WikiPageError("이 제목의 위키 링크가 이미 원문 문서를 가리키고 있습니다. 다른 제목을 쓰세요.", 409, { conflictsWith });
   }
