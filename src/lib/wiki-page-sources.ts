@@ -1,5 +1,5 @@
 import type { Prisma } from "@prisma/client";
-import { getWikiDestinations } from "./wiki-link-destinations";
+import { readWikiDestinations } from "./wiki-link-destinations";
 import { extractWikiLinks, resolveWikiLink } from "./wiki-links";
 import { isWikiLinkName } from "./wiki-page-slug";
 
@@ -50,7 +50,7 @@ export async function humanWikiSources(
 ): Promise<{ sourcePageId: string; sourceVersion: number }[]> {
   const [space, names, wikiPages, recorded] = await Promise.all([
     tx.space.findUniqueOrThrow({ where: { id: page.spaceId }, select: { key: true } }),
-    getWikiDestinations(page.spaceId),
+    readWikiDestinations(page.spaceId),
     tx.page.findMany({ where: { spaceId: page.spaceId, kind: "wiki", deletedAt: null }, select: { slug: true } }),
     tx.wikiPageSource.findMany({ where: { wikiPageId: page.id } }),
   ]);
