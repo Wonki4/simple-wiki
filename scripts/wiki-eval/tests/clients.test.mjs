@@ -1,0 +1,258 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { loadConfig, ConfigError } from "../lib/config.mjs";
+import { createLlm, InfraError, LlmContextError } from "../lib/llm.mjs";
+import { classifyToolError, withRetry } from "../lib/mcp.mjs";
+import { fakeLlmServer, fakeMcp, toolCall, assistant, assistantText, fakeLlm } from "./fakes.mjs";
+
+const OK = { choices: [{ message: { role: "assistant", content: "안녕" } }], usage: { prompt_tokens: 3, completion_tokens: 1 } };
+const recorder = () => { const waits = []; return { waits, sleep: async (ms) => { waits.push(ms); } }; };
+const serve = async (script, fn) => {
+  const srv = await fakeLlmServer(script);
+  try { return await fn(srv); } finally { await srv.close(); }
+};
+const TOOLS = [{ type: "function", function: { name: "get_page", description: "d", parameters: { type: "object" } } }];
+
+test("temperature 0과 도구 정의를 보낸다", async () => {
+  await serve(() => ({ status: 200, body: OK }), async (srv) => {
+    const llm = createLlm({ baseUrl: srv.url + "/", model: "m1", key: null, sleep: async () => {} });
+    const out = await llm.chat({ messages: [{ role: "user", content: "hi" }], tools: TOOLS });
+    assert.equal(srv.requests[0].path, "/chat/completions");
+    assert.equal(srv.requests[0].body.model, "m1");
+    assert.equal(srv.requests[0].body.temperature, 0);
+    assert.deepEqual(srv.requests[0].body.tools, TOOLS);
+    assert.deepEqual(out, { message: OK.choices[0].message, usage: OK.usage });
+    assert.equal(llm.model, "m1");
+  });
+});
+
+test("도구가 없으면 tools를 보내지 않는다", async () => {
+  await serve(() => ({ status: 200, body: OK }), async (srv) => {
+    const llm = createLlm({ baseUrl: srv.url, model: "m", key: null, sleep: async () => {} });
+    await llm.chat({ messages: [] });
+    await llm.chat({ messages: [], tools: [] });
+    assert.ok(!("tools" in srv.requests[0].body));
+    assert.ok(!("tools" in srv.requests[1].body));
+  });
+});
+
+test("키가 있을 때만 Authorization을 보낸다", async () => {
+  await serve(() => ({ status: 200, body: OK }), async (srv) => {
+    await createLlm({ baseUrl: srv.url, model: "m", key: "k-1", sleep: async () => {} }).chat({ messages: [] });
+    await createLlm({ baseUrl: srv.url, model: "m", key: null, sleep: async () => {} }).chat({ messages: [] });
+    assert.equal(srv.requests[0].headers.authorization, "Bearer k-1");
+    assert.equal(srv.requests[1].headers.authorization, undefined);
+  });
+});
+
+test("429는 Retry-After만큼 기다린다", async () => {
+  const { waits, sleep } = recorder();
+  await serve((_b, n) => (n === 1 ? { status: 429, headers: { "retry-after": "2" }, body: "{}" } : { status: 200, body: OK }), async (srv) => {
+    await createLlm({ baseUrl: srv.url, model: "m", key: null, sleep }).chat({ messages: [] });
+    assert.deepEqual(waits, [2000]);
+    assert.equal(srv.requests.length, 2);
+  });
+});
+
+test("Retry-After는 120초로 막고 숫자가 아니면 배수 대기를 쓴다", async () => {
+  const { waits, sleep } = recorder();
+  const headers = ["9999", "soon"];
+  await serve((_b, n) => (n <= 2 ? { status: 429, headers: { "retry-after": headers[n - 1] }, body: "{}" } : { status: 200, body: OK }), async (srv) => {
+    await createLlm({ baseUrl: srv.url, model: "m", key: null, sleep }).chat({ messages: [] });
+    assert.deepEqual(waits, [120000, 2000]);
+  });
+});
+
+test("5xx는 다섯 번까지 시도하고 기반 오류가 된다", async () => {
+  const { waits, sleep } = recorder();
+  await serve(() => ({ status: 503, body: "unavailable" }), async (srv) => {
+    await assert.rejects(
+      createLlm({ baseUrl: srv.url, model: "m", key: "secret-key", sleep }).chat({ messages: [] }),
+      (e) => e instanceof InfraError && e.kind === "llm_5xx" && !e.message.includes("secret-key") && e.message.includes("503"),
+    );
+    assert.equal(srv.requests.length, 5);
+    assert.deepEqual(waits, [1000, 2000, 4000, 8000]);
+  });
+});
+
+test("끝내 429면 llm_429다", async () => {
+  await serve(() => ({ status: 429, body: "{}" }), async (srv) => {
+    await assert.rejects(
+      createLlm({ baseUrl: srv.url, model: "m", key: null, sleep: async () => {}, maxAttempts: 2 }).chat({ messages: [] }),
+      (e) => e instanceof InfraError && e.kind === "llm_429",
+    );
+    assert.equal(srv.requests.length, 2);
+  });
+});
+
+test("연결 실패는 다시 시도하고 llm_conn이 된다", async () => {
+  const srv = await fakeLlmServer(() => ({ status: 200, body: OK }));
+  const url = srv.url;
+  await srv.close();
+  const { waits, sleep } = recorder();
+  await assert.rejects(
+    createLlm({ baseUrl: url, model: "m", key: null, sleep, maxAttempts: 3 }).chat({ messages: [] }),
+    (e) => e instanceof InfraError && e.kind === "llm_conn",
+  );
+  assert.deepEqual(waits, [1000, 2000]);
+});
+
+test("컨텍스트 초과는 다시 시도하지 않는다", async () => {
+  await serve(
+    () => ({ status: 400, body: { error: { message: "This model's maximum context length is 8192 tokens", code: "context_length_exceeded" } } }),
+    async (srv) => {
+      await assert.rejects(
+        createLlm({ baseUrl: srv.url, model: "m", key: null, sleep: async () => {} }).chat({ messages: [] }),
+        (e) => e instanceof LlmContextError && e.message.includes("maximum context length"),
+      );
+      assert.equal(srv.requests.length, 1);
+    },
+  );
+});
+
+test("200인데 error 본문이거나 choices가 비면 기반 오류다", async () => {
+  for (const body of [{ error: { message: "boom" } }, { choices: [] }, "not json"]) {
+    await serve(() => ({ status: 200, body }), async (srv) => {
+      await assert.rejects(
+        createLlm({ baseUrl: srv.url, model: "m", key: null, sleep: async () => {}, maxAttempts: 2 }).chat({ messages: [] }),
+        (e) => e instanceof InfraError && e.kind === "llm_bad_response",
+      );
+      assert.equal(srv.requests.length, 2);
+    });
+  }
+});
+
+test("그 밖의 4xx는 다시 시도하지 않는 기반 오류다", async () => {
+  await serve(() => ({ status: 401, body: { error: "no" } }), async (srv) => {
+    await assert.rejects(
+      createLlm({ baseUrl: srv.url, model: "m", key: "k", sleep: async () => {} }).chat({ messages: [] }),
+      (e) => e instanceof InfraError && e.kind === "llm_4xx",
+    );
+    assert.equal(srv.requests.length, 1);
+  });
+});
+
+test("오류 메시지에는 본문을 200자까지만 넣는다", async () => {
+  await serve(() => ({ status: 401, body: "x".repeat(500) }), async (srv) => {
+    await assert.rejects(
+      createLlm({ baseUrl: srv.url, model: "m", key: null, sleep: async () => {} }).chat({ messages: [] }),
+      (e) => e.message.includes("x".repeat(200)) && !e.message.includes("x".repeat(201)),
+    );
+  });
+});
+
+test("도구 오류 글을 가른다", () => {
+  assert.equal(classifyToolError("요청 실패 (HTTP 429)\n{}"), "retry");
+  assert.equal(classifyToolError("요청 실패 (HTTP 503)\n{}"), "retry");
+  assert.equal(classifyToolError("요청 실패 (HTTP 404)\n{}"), "model");
+  assert.equal(classifyToolError("slug와 role 중 하나만 지정하세요."), "model");
+});
+
+const retryMcp = (results) => {
+  let n = 0;
+  return fakeMcp({ instructions: "안내", tools: [{ name: "t" }], handler: async () => {
+    const r = results[Math.min(n++, results.length - 1)];
+    if (r instanceof Error) throw r;
+    return r;
+  } });
+};
+const E429 = { text: "요청 실패 (HTTP 429)\n{}", isError: true };
+const E503 = { text: "요청 실패 (HTTP 503)\n{}", isError: true };
+
+test("MCP 429는 기다렸다 다시 부른다", async () => {
+  const { waits, sleep } = recorder();
+  const inner = retryMcp([E429, E429, { text: "정상", isError: false }]);
+  const mcp = withRetry(inner, { sleep });
+  assert.deepEqual(await mcp.callTool("get_page", { slug: "a" }), { text: "정상", isError: false });
+  assert.deepEqual(waits, [1000, 2000]);
+  assert.equal(inner.calls.length, 3);
+  assert.equal(mcp.instructions, "안내");
+  assert.deepEqual(mcp.tools, [{ name: "t" }]);
+});
+
+test("MCP가 끝내 안 되면 기반 오류다", async () => {
+  const cases = [[E429, "mcp_429"], [E503, "mcp_5xx"], [new Error("ECONNRESET"), "mcp_conn"]];
+  for (const [r, kind] of cases) {
+    const { waits, sleep } = recorder();
+    const inner = retryMcp([r]);
+    await assert.rejects(withRetry(inner, { sleep }).callTool("x", {}), (e) => e instanceof InfraError && e.kind === kind);
+    assert.equal(inner.calls.length, 5);
+    assert.deepEqual(waits, [1000, 2000, 4000, 8000]);
+  }
+});
+
+test("안쪽에서 던진 InfraError는 그대로 다시 던진다", async () => {
+  const boom = new InfraError("mcp_conn", "x");
+  const inner = retryMcp([boom]);
+  await assert.rejects(withRetry(inner, { sleep: async () => {} }).callTool("x", {}), (e) => e === boom);
+  assert.equal(inner.calls.length, 1);
+});
+
+test("404는 모델에게 그대로 간다", async () => {
+  const { waits, sleep } = recorder();
+  const r = { text: "요청 실패 (HTTP 404)\n{\"error\":\"페이지가 없습니다.\"}", isError: true };
+  const inner = retryMcp([r]);
+  assert.deepEqual(await withRetry(inner, { sleep }).callTool("get_page", {}), r);
+  assert.equal(inner.calls.length, 1);
+  assert.deepEqual(waits, []);
+});
+
+const tmp = mkdtempSync(join(tmpdir(), "wiki-eval-cfg-"));
+const file = (name, content) => { const p = join(tmp, name); writeFileSync(p, content); return p; };
+const problemsOf = (env) => { try { loadConfig(env); } catch (e) { assert.ok(e instanceof ConfigError); return e.problems; } assert.fail("던져야 한다"); };
+
+test("빠진 설정을 이름으로 모두 알린다", () => {
+  const p = problemsOf({ WIKI_MCP_TOKEN_FILE: file("t", "tok") });
+  assert.ok(p.some((s) => s.includes("EVAL_LLM_BASE_URL")));
+  assert.ok(p.some((s) => s.includes("EVAL_LLM_MODEL")));
+});
+
+test("키·토큰 파일이 없거나 비면 경로로 알리고 내용은 넣지 않는다", () => {
+  const missing = join(tmp, "없는-파일");
+  let p = problemsOf({ EVAL_LLM_BASE_URL: "http://x", EVAL_LLM_MODEL: "m", EVAL_LLM_KEY_FILE: missing, WIKI_MCP_TOKEN_FILE: missing });
+  assert.equal(p.length, 2);
+  assert.ok(p.every((s) => s.includes(missing)));
+  assert.ok(p.some((s) => s.includes("EVAL_LLM_KEY_FILE")) && p.some((s) => s.includes("WIKI_MCP_TOKEN_FILE")));
+  const empty = file("empty", "  \n");
+  const secret = file("secret", "sk-secret-123\n");
+  p = problemsOf({ EVAL_LLM_BASE_URL: "http://x", EVAL_LLM_MODEL: "m", EVAL_LLM_KEY_FILE: empty, WIKI_MCP_TOKEN_FILE: join(tmp, "nope") });
+  assert.ok(p.some((s) => s.includes(empty)));
+  p = problemsOf({ EVAL_LLM_BASE_URL: "http://x", EVAL_LLM_MODEL: "m", EVAL_LLM_KEY_FILE: secret, WIKI_MCP_TOKEN_FILE: empty });
+  assert.ok(!JSON.stringify(p).includes("sk-secret-123"));
+});
+
+test("기본값", () => {
+  const c = loadConfig({ EVAL_LLM_BASE_URL: "http://x", EVAL_LLM_MODEL: "m", WIKI_MCP_TOKEN_FILE: file("tok", " tok-1 \n") });
+  assert.deepEqual(c, { llmBaseUrl: "http://x", llmModel: "m", llmKey: null, judgeModel: "m", mcpUrl: "http://localhost:3334/mcp", mcpToken: "tok-1" });
+});
+
+test("값을 지정하면 파일 내용을 다듬어 읽는다", () => {
+  const c = loadConfig({
+    EVAL_LLM_BASE_URL: "http://x", EVAL_LLM_MODEL: "m", EVAL_JUDGE_MODEL: "j", WIKI_MCP_URL: "http://w/mcp",
+    EVAL_LLM_KEY_FILE: file("key", "k-9\n"), WIKI_MCP_TOKEN_FILE: file("tok2", "t-9\n"),
+  });
+  assert.equal(c.llmKey, "k-9");
+  assert.equal(c.mcpToken, "t-9");
+  assert.equal(c.judgeModel, "j");
+  assert.equal(c.mcpUrl, "http://w/mcp");
+});
+
+test("가짜들의 모양", async () => {
+  const tc = toolCall("get_page", { slug: "a" });
+  assert.equal(tc.function.arguments, '{"slug":"a"}');
+  assert.equal(toolCall("x", "{잘못").function.arguments, "{잘못");
+  assert.notEqual(toolCall("x", {}).id, toolCall("x", {}).id);
+  assert.deepEqual(assistant(tc), { role: "assistant", content: null, tool_calls: [tc] });
+  const llm = fakeLlm([assistant(tc), { message: assistantText("끝"), usage: { prompt_tokens: 1, completion_tokens: 2 } }, new Error("뚝")]);
+  assert.equal((await llm.chat({ messages: [1], tools: [] })).usage, null);
+  assert.equal((await llm.chat({ messages: [2] })).message.content, "끝");
+  await assert.rejects(llm.chat({ messages: [3] }), /뚝/);
+  await assert.rejects(llm.chat({ messages: [4] }), /떨어졌다/);
+  assert.equal(llm.requests.length, 4);
+  const m = fakeMcp({ handler: async (n, a) => ({ text: n + JSON.stringify(a), isError: false }) });
+  assert.equal((await m.callTool("t", { a: 1 })).text, 't{"a":1}');
+  assert.deepEqual(m.calls, [{ name: "t", args: { a: 1 } }]);
+});
