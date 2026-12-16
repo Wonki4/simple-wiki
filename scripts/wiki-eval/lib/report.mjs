@@ -56,65 +56,56 @@ function removedLines(removed) {
   return lines;
 }
 
+const COLUMNS = ["방식", "정확도 (95% 구간)", "불완전", "답한 비율", "없음 판별", "첫 선택", "호출/질문", "실패", "기반 오류"];
+
 function scoreRows(summary, arms) {
-  const header = ["방식", "정확도 (95% 구간)", "불완전", "답한 비율", "없음 판별", "첫 선택", "호출/질문", "실패", "기반 오류"];
-  const rows = [header];
-  const pathRows = new Map();
+  const rows = [];
   for (const arm of arms) {
     const e = summary.arms[arm];
-    rows.push([
-      ARM_LABELS[arm], accuracy(e.accuracy), String(e.incomplete), ratio(e.answered), ratio(e.absentCorrect),
-      ratio(e.firstPick), e.callsPerQuestion == null ? "-" : e.callsPerQuestion.toFixed(1), String(e.failed), String(e.infra),
-    ]);
+    rows.push({
+      sub: false,
+      cells: [
+        ARM_LABELS[arm], accuracy(e.accuracy), String(e.incomplete), ratio(e.answered), ratio(e.absentCorrect),
+        ratio(e.firstPick), e.callsPerQuestion == null ? "-" : e.callsPerQuestion.toFixed(1), String(e.failed), String(e.infra),
+      ],
+    });
     if (e.paths) {
-      rows.push(["  위키에서 답함", accuracy(e.paths.wiki?.accuracy)]);
-      rows.push(["  원문까지 감", accuracy(e.paths.source?.accuracy)]);
+      rows.push({ sub: true, cells: ["위키에서 답함", accuracy(e.paths.wiki?.accuracy)] });
+      rows.push({ sub: true, cells: ["원문까지 감", accuracy(e.paths.source?.accuracy)] });
     }
   }
-  return table(rows);
+  return rows;
 }
 
-export function renderScoreboard(summary) {
-  const arms = armsPresent(summary);
-  const lines = [];
-  if (summary.pending > 0) lines.push(pendingWarning(summary.pending), "");
+function noteLines(summary, arms, focus) {
   const c = summary.counts;
-  lines.push(
-    `스페이스 ${summary.space} · 모델 ${summary.model} · 채점 ${summary.judgeModel}`,
-    `질문 ${c.total}개(답 있음 ${c.answer}, 답 없음 ${c.absent}) · 그중 보류 문항 ${c.holdout}개`,
-    ...removedLines(summary.removed),
-    "",
-    ...scoreRows(summary, arms),
-    "",
-  );
-
-  const focus = arms.includes("wiki-first") ? "wiki-first" : arms[arms.length - 1];
+  const notes = [];
   if (focus) {
     const label = ARM_LABELS[focus];
     const h = summary.holdout?.[focus];
-    lines.push(c.holdout > 0 && h
+    notes.push(c.holdout > 0 && h
       ? `보류 문항만(${label}): 정확도 ${accuracy(h.accuracy)} · 답한 비율 ${ratio(h.answered)} · 없음 판별 ${ratio(h.absentCorrect)}`
       : "보류 문항만: 없음");
   } else {
-    lines.push("보류 문항만: 없음");
+    notes.push("보류 문항만: 없음");
   }
 
   const stale = summary.stale;
   if (!stale?.questionIds?.length) {
-    lines.push("뒤처진 위키 질문만: 없음");
+    notes.push("뒤처진 위키 질문만: 없음");
   } else {
     const parts = arms.map((arm) => {
       const s = stale.arms?.[arm];
       const via = s && s.viaSource !== undefined ? `(원문까지 감 ${s.viaSource})` : "";
       return `${ARM_LABELS[arm]} ${ratio(s)}${via}`;
     });
-    lines.push(`뒤처진 위키 질문만: ${parts.join(" · ")}`);
+    notes.push(`뒤처진 위키 질문만: ${parts.join(" · ")}`);
   }
 
   if (focus) {
     const k = summary.causes?.[focus] ?? {};
     const n = (key) => k[key] ?? 0;
-    lines.push(`틀린 답의 원인(${ARM_LABELS[focus]}): ${[
+    notes.push(`틀린 답의 원인(${ARM_LABELS[focus]}): ${[
       `${CAUSE_LABELS.not_found} ${n("not_found")}`,
       `${CAUSE_LABELS.stopped_at_wiki} ${n("stopped_at_wiki") + n("stopped_at_stale_wiki")}(${CAUSE_LABELS.stopped_at_stale_wiki} ${n("stopped_at_stale_wiki")})`,
       `${CAUSE_LABELS.read_source} ${n("read_source")}`,
@@ -123,13 +114,60 @@ export function renderScoreboard(summary) {
   }
 
   const unjudged = arms.filter((a) => summary.arms[a].unjudged > 0).map((a) => `${ARM_LABELS[a]} ${summary.arms[a].unjudged}`);
-  if (unjudged.length) lines.push(`채점 실패: ${unjudged.join(" · ")}`);
+  if (unjudged.length) notes.push(`채점 실패: ${unjudged.join(" · ")}`);
 
   const overflow = summary.contextOverflow;
   if (overflow?.count > 0) {
     const big = overflow.largest ? ` · 가장 컸던 도구 응답: ${overflow.largest.name} ${overflow.largest.chars}자` : "";
-    lines.push(`컨텍스트 초과 ${overflow.count}건${big}`);
+    notes.push(`컨텍스트 초과 ${overflow.count}건${big}`);
   }
+  return notes;
+}
+
+// 터미널 점수표와 웹 화면이 같은 글자를 찍도록, 점수표의 내용을 구조로 먼저 낸다.
+export function scoreboardView(summary) {
+  const arms = armsPresent(summary);
+  const c = summary.counts;
+  const focus = arms.includes("wiki-first") ? "wiki-first" : arms[arms.length - 1];
+  const rows = scoreRows(summary, arms);
+  let list = null;
+  if (focus) {
+    const focusRow = rows.find((r) => !r.sub && r.cells[0] === ARM_LABELS[focus]);
+    const a = summary.arms[focus].accuracy;
+    list = {
+      arm: focus,
+      label: ARM_LABELS[focus],
+      accuracy: focusRow.cells[1],
+      k: a?.k,
+      n: a?.n,
+      fabricated: (summary.wrong ?? []).filter((w) => w.arm === focus && w.verdict === "fabricated").length,
+    };
+  }
+  return {
+    warning: summary.pending > 0 ? pendingWarning(summary.pending) : null,
+    title: `스페이스 ${summary.space} · 모델 ${summary.model} · 채점 ${summary.judgeModel}`,
+    counts: `질문 ${c.total}개(답 있음 ${c.answer}, 답 없음 ${c.absent}) · 그중 보류 문항 ${c.holdout}개`,
+    removed: removedLines(summary.removed),
+    columns: COLUMNS,
+    rows,
+    notes: noteLines(summary, arms, focus),
+    list,
+  };
+}
+
+export function renderScoreboard(summary) {
+  const v = scoreboardView(summary);
+  const lines = [];
+  if (v.warning) lines.push(v.warning, "");
+  lines.push(
+    v.title,
+    v.counts,
+    ...v.removed,
+    "",
+    ...table([v.columns, ...v.rows.map((r) => (r.sub ? [`  ${r.cells[0]}`, ...r.cells.slice(1)] : r.cells))]),
+    "",
+    ...v.notes,
+  );
   return `${lines.join("\n")}\n`;
 }
 

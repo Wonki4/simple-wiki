@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { renderScoreboard, renderReport } from "../lib/report.mjs";
+import { renderScoreboard, renderReport, scoreboardView } from "../lib/report.mjs";
 import { percentInterval, wilson } from "../lib/stats.mjs";
 
 const acc = (k, n) => ({ k, n, lo: wilson(k, n)?.lo ?? null, hi: wilson(k, n)?.hi ?? null });
@@ -184,4 +184,35 @@ test("구간은 바깥쪽으로 반올림한다: 아래는 내림, 위는 올림
   assert.equal(percentInterval(0, 1), "0~100%");
   assert.equal(percentInterval(-0.001, 1.0000000001), "0~100%");
   assert.equal(percentInterval(0.5, 0.5), "50~50%");
+});
+
+test("화면용 점수표는 터미널 점수표와 같은 글자를 낸다", () => {
+  const s = fixture({ wrong: [
+    { qid: "q9", arm: "wiki-first", verdict: "fabricated", cause: null, holdout: false },
+    { qid: "q9", arm: "wiki", verdict: "fabricated", cause: null, holdout: false },
+    { qid: "q1", arm: "wiki-first", verdict: "wrong", cause: "not_found", holdout: false },
+  ] });
+  const v = scoreboardView(s);
+  assert.equal(v.warning, null);
+  assert.equal(v.title, "스페이스 release-lab · 모델 m · 채점 j");
+  assert.equal(v.counts, "질문 30개(답 있음 24, 답 없음 6) · 그중 보류 문항 6개");
+  assert.deepEqual(v.removed, ["뺀 질문: 근거 원문이 없어짐 0 · 근거 원문이 바뀜 0"]);
+  assert.deepEqual(v.columns, ["방식", "정확도 (95% 구간)", "불완전", "답한 비율", "없음 판별", "첫 선택", "호출/질문", "실패", "기반 오류"]);
+  assert.deepEqual(v.rows[0], { sub: false, cells: ["원문만", "83.3% 20/24 (64~94%)", "2", "23/24", "5/6", "-", "6.2", "0", "0"] });
+  assert.deepEqual(v.rows.slice(-2), [
+    { sub: true, cells: ["위키에서 답함", "83.3% 10/12 (55~96%)"] },
+    { sub: true, cells: ["원문까지 감", "66.7% 8/12 (39~87%)"] },
+  ]);
+  assert.deepEqual(v.list, { arm: "wiki-first", label: "위키 먼저", accuracy: v.rows[2].cells[1], k: 18, n: 24, fabricated: 1 });
+  assert.equal(v.notes.length, 3);
+  const out = renderScoreboard(s);
+  for (const line of [v.title, v.counts, ...v.removed, ...v.notes]) assert.ok(out.includes(`${line}\n`), line);
+});
+
+test("화면용 점수표: 덜 푼 실행, 위키 먼저가 없는 실행, 방식이 없는 실행", () => {
+  assert.equal(scoreboardView(fixture({ pending: 2 })).warning, "주의: (질문, 방식) 2개를 아직 풀지 않았습니다.");
+  const s = fixture();
+  delete s.arms["wiki-first"];
+  assert.equal(scoreboardView(s).list.arm, "wiki");
+  assert.equal(scoreboardView(fixture({ arms: {}, stale: { questionIds: [], arms: {} } })).list, null);
 });
