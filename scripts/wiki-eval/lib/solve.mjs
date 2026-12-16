@@ -42,7 +42,7 @@ const BAD_SUBMIT = "submit_answer 인자가 올바르지 않습니다. answered(
 const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 
 // 도구 인자를 객체로 읽는다. 빈 글은 {}, 이미 객체인 것은 그대로, 그 밖에 객체가 아니면 null.
-function parseObject(raw) {
+export function parseObject(raw) {
   if (isObject(raw)) return raw;
   if (typeof raw !== "string") return null;
   if (raw.trim() === "") return {};
