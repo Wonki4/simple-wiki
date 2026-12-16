@@ -33,7 +33,7 @@ test("관리 화면에서 스페이스와 그룹을 만들고 모바일에서 �
     await login(page, "wiki-admin", "admin1234");
     await page.goto("/groups");
     const nav = page.getByRole("navigation", { name: "위키 관리" });
-    await expect(nav.getByRole("link")).toHaveText(["그룹 관리", "새 스페이스"]);
+    await expect(nav.getByRole("link")).toHaveText(["그룹 관리", "새 스페이스", "답변 측정"]);
     await nav.getByRole("link", { name: "새 스페이스", exact: true }).click();
     await checkLayout(page, true);
     await page.getByLabel("키 (URL용, 소문자/숫자/하이픈)").fill(key);
