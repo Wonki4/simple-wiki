@@ -29,7 +29,7 @@ export const realSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms
 
 const snippet = (text) => String(text).slice(0, 200);
 
-export function createLlm({ baseUrl, model, key, sleep = realSleep, maxAttempts = 5 }) {
+export function createLlm({ baseUrl, model, key, sleep = realSleep, maxAttempts = 5, timeoutMs = 600000 }) {
   const url = `${baseUrl.replace(/\/+$/, "")}/chat/completions`;
   const headers = { "content-type": "application/json" };
   if (key) headers.authorization = `Bearer ${key}`;
@@ -45,10 +45,16 @@ export function createLlm({ baseUrl, model, key, sleep = realSleep, maxAttempts 
       let res;
       let text;
       try {
-        res = await fetch(url, { method: "POST", headers, body });
+        res = await fetch(url, { method: "POST", headers, body, signal: AbortSignal.timeout(timeoutMs) });
         text = await res.text();
       } catch (e) {
-        last = new InfraError("llm_conn", `LLM 서버에 연결하지 못했습니다: ${e.message}`);
+        const timedOut = e?.name === "TimeoutError" || e?.name === "AbortError";
+        last = new InfraError(
+          "llm_conn",
+          timedOut
+            ? `LLM 요청이 ${timeoutMs}ms 안에 끝나지 않아 시간 초과되었습니다`
+            : `LLM 서버에 연결하지 못했습니다: ${e.message}`,
+        );
         res = null;
       }
       if (res) {

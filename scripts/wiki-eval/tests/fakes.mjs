@@ -56,6 +56,7 @@ export function fakeMcp({ instructions = "", tools = [], handler } = {}) {
 
 // 127.0.0.1의 임의 포트에서 듣는 가짜 /chat/completions 서버.
 // script(body, n) -> { status, headers?, body }. body가 문자열이면 그대로, 아니면 JSON으로 보낸다.
+// script가 null을 돌려주면 응답하지 않고 연결을 붙들어 둔다. close()는 남은 연결을 끊는다.
 // requests의 각 항목은 { body: 파싱한 요청 본문, headers, path }.
 export async function fakeLlmServer(script) {
   const requests = [];
@@ -69,6 +70,7 @@ export async function fakeLlmServer(script) {
       } catch {}
       requests.push({ body, headers: req.headers, path: req.url });
       const out = script(body, requests.length);
+      if (out === null) return; // 응답하지 않고 붙들어 둔다(시간 제한 시험용)
       const text = typeof out.body === "string" ? out.body : JSON.stringify(out.body);
       res.writeHead(out.status, { "content-type": "application/json", ...(out.headers ?? {}) });
       res.end(text);
