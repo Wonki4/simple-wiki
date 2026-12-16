@@ -294,7 +294,7 @@ export async function runEval({
   const summary = rebuildReport(runDir);
   for (const line of renderScoreboard(summary).trimEnd().split("\n")) out(line);
   const ledgerPath = join(runRoot, "ledger", `${encodeURIComponent(ctx.space)}.jsonl`);
-  const previous = readLedgerState(ledgerPath);
+  const previous = readLedgerState(ledgerPath, meta.model);
   const already = writtenPairs(ledgerPath, meta.runId);
   const fresh = ledgerLines({
     runId: meta.runId, at: now().toISOString(), model: meta.model, questions,
