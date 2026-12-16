@@ -10,7 +10,8 @@ import { connectMcp, withRetry } from "./lib/mcp.mjs";
 import { QuestionFileError } from "./lib/questions.mjs";
 import { ARM_LABELS } from "./lib/arms.mjs";
 import { renderScoreboard } from "./lib/report.mjs";
-import { SetupError, checkSetup, parseUntil, rebuildReport, runEval } from "./lib/run.mjs";
+import { SetupError, parseUntil, rebuildReport, runEval } from "./lib/run.mjs";
+import { checkSetup } from "./lib/check.mjs";
 
 const RUN_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), ".run");
 

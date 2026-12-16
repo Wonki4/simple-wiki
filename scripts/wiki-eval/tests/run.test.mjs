@@ -4,8 +4,9 @@ import { mkdtempSync, writeFileSync, readFileSync, readdirSync, existsSync, rmSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  buildCtx, readJsonl, runEval, parseUntil, rebuildReport, checkSetup, SetupError, READ_TOOLS,
+  buildCtx, readJsonl, runEval, parseUntil, rebuildReport, SetupError, READ_TOOLS,
 } from "../lib/run.mjs";
+import { checkSetup } from "../lib/check.mjs";
 import { InfraError } from "../lib/llm.mjs";
 import { fakeLlm, fakeLlmFn, fakeMcp, toolCall, assistant, assistantText } from "./fakes.mjs";
 
