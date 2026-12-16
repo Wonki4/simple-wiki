@@ -39,6 +39,20 @@ export function fakeLlm(script, { model = "fake-model" } = {}) {
   return { model, chat, requests };
 }
 
+// 요청을 보고 답을 고르는 가짜 LLM. 여러 일이 동시에 부르는 시험용이다.
+// reply({ messages, tools }, n)은 assistant 메시지 | { message, usage }를 돌려주거나 던진다.
+export function fakeLlmFn(reply, { model = "fake-model" } = {}) {
+  const requests = [];
+  async function chat({ messages, tools }) {
+    const request = structuredClone({ messages, tools });
+    requests.push(request);
+    const item = await reply(request, requests.length);
+    if (item && item.message) return { message: item.message, usage: item.usage ?? null };
+    return { message: item, usage: null };
+  }
+  return { model, chat, requests };
+}
+
 // MCP 연결을 대신하는 가짜. handler(name, args)는 { text, isError }를 돌려주거나 던진다.
 export function fakeMcp({ instructions = "", tools = [], handler } = {}) {
   const calls = [];
