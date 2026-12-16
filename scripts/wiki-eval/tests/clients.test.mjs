@@ -144,6 +144,18 @@ test("오류 메시지에는 본문을 200자까지만 넣는다", async () => {
   });
 });
 
+test("응답이 없으면 시간 제한 뒤 다시 시도하고 llm_conn이 된다", async () => {
+  const { waits, sleep } = recorder();
+  await serve(() => null, async (srv) => {
+    await assert.rejects(
+      createLlm({ baseUrl: srv.url, model: "m", key: null, sleep, timeoutMs: 50, maxAttempts: 2 }).chat({ messages: [] }),
+      (e) => e instanceof InfraError && e.kind === "llm_conn" && e.message.includes("50"),
+    );
+    assert.equal(srv.requests.length, 2);
+    assert.deepEqual(waits, [1000]);
+  });
+});
+
 test("도구 오류 글을 가른다", () => {
   assert.equal(classifyToolError("요청 실패 (HTTP 429)\n{}"), "retry");
   assert.equal(classifyToolError("요청 실패 (HTTP 503)\n{}"), "retry");
@@ -218,10 +230,23 @@ test("키·토큰 파일이 없거나 비면 경로로 알리고 내용은 넣�
   assert.ok(p.some((s) => s.includes("EVAL_LLM_KEY_FILE")) && p.some((s) => s.includes("WIKI_MCP_TOKEN_FILE")));
   const empty = file("empty", "  \n");
   const secret = file("secret", "sk-secret-123\n");
-  p = problemsOf({ EVAL_LLM_BASE_URL: "http://x", EVAL_LLM_MODEL: "m", EVAL_LLM_KEY_FILE: empty, WIKI_MCP_TOKEN_FILE: join(tmp, "nope") });
+  const base = { EVAL_LLM_BASE_URL: "http://x", EVAL_LLM_MODEL: "m" };
+  const leaks = (env) => {
+    try { loadConfig(env); } catch (e) {
+      assert.ok(e instanceof ConfigError);
+      assert.ok(e.problems.length > 0);
+      return e.message.includes("sk-secret-123") || JSON.stringify(e.problems).includes("sk-secret-123");
+    }
+    assert.fail("던져야 한다");
+  };
+  p = problemsOf({ ...base, EVAL_LLM_KEY_FILE: empty, WIKI_MCP_TOKEN_FILE: join(tmp, "nope") });
   assert.ok(p.some((s) => s.includes(empty)));
-  p = problemsOf({ EVAL_LLM_BASE_URL: "http://x", EVAL_LLM_MODEL: "m", EVAL_LLM_KEY_FILE: secret, WIKI_MCP_TOKEN_FILE: empty });
-  assert.ok(!JSON.stringify(p).includes("sk-secret-123"));
+  // 읽히는 비밀 파일이 있고 다른 파일이 문제를 일으켜도 비밀은 새지 않는다
+  assert.equal(leaks({ ...base, EVAL_LLM_KEY_FILE: secret, WIKI_MCP_TOKEN_FILE: join(tmp, "nope") }), false);
+  assert.equal(leaks({ ...base, EVAL_LLM_KEY_FILE: secret, WIKI_MCP_TOKEN_FILE: empty }), false);
+  assert.equal(leaks({ EVAL_LLM_KEY_FILE: secret, WIKI_MCP_TOKEN_FILE: join(tmp, "nope") }), false);
+  // 비밀이 든 토큰 파일이 비어 있는 키 파일과 함께 있어도
+  assert.equal(leaks({ ...base, EVAL_LLM_KEY_FILE: empty, WIKI_MCP_TOKEN_FILE: secret }), false);
 });
 
 test("기본값", () => {
