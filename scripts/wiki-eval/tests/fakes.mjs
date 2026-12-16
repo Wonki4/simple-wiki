@@ -1,0 +1,84 @@
+// 테스트용 가짜들. 이 파일은 테스트가 아니라 도우미 모듈이다.
+import { createServer } from "node:http";
+
+let nextId = 0;
+
+// 도구 호출 하나. args가 문자열이면 그대로 arguments로 쓴다(잘못된 JSON을 보내는 시험용).
+export function toolCall(name, args) {
+  nextId += 1;
+  return {
+    id: `call_${nextId}`,
+    type: "function",
+    function: { name, arguments: typeof args === "string" ? args : JSON.stringify(args) },
+  };
+}
+
+// 도구만 부르는 assistant 메시지.
+export function assistant(...toolCalls) {
+  return { role: "assistant", content: null, tool_calls: toolCalls };
+}
+
+// 글만 있는 assistant 메시지.
+export function assistantText(content) {
+  return { role: "assistant", content };
+}
+
+// createLlm 결과를 대신하는 HTTP 없는 가짜. script의 항목은 chat 호출마다 하나씩 쓰인다.
+// 항목: assistant 메시지 | { message, usage } | Error(던진다).
+export function fakeLlm(script, { model = "fake-model" } = {}) {
+  const requests = [];
+  let n = 0;
+  async function chat({ messages, tools }) {
+    requests.push(structuredClone({ messages, tools }));
+    if (n >= script.length) throw new Error("fakeLlm: 준비한 응답이 다 떨어졌다");
+    const item = script[n++];
+    if (item instanceof Error) throw item;
+    if (item && item.message) return { message: item.message, usage: item.usage ?? null };
+    return { message: item, usage: null };
+  }
+  return { model, chat, requests };
+}
+
+// MCP 연결을 대신하는 가짜. handler(name, args)는 { text, isError }를 돌려주거나 던진다.
+export function fakeMcp({ instructions = "", tools = [], handler } = {}) {
+  const calls = [];
+  return {
+    instructions,
+    tools,
+    calls,
+    async callTool(name, args) {
+      calls.push({ name, args });
+      return await handler(name, args);
+    },
+    async close() {},
+  };
+}
+
+// 127.0.0.1의 임의 포트에서 듣는 가짜 /chat/completions 서버.
+// script(body, n) -> { status, headers?, body }. body가 문자열이면 그대로, 아니면 JSON으로 보낸다.
+// requests의 각 항목은 { body: 파싱한 요청 본문, headers, path }.
+export async function fakeLlmServer(script) {
+  const requests = [];
+  const server = createServer((req, res) => {
+    const chunks = [];
+    req.on("data", (c) => chunks.push(c));
+    req.on("end", () => {
+      let body = null;
+      try {
+        body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+      } catch {}
+      requests.push({ body, headers: req.headers, path: req.url });
+      const out = script(body, requests.length);
+      const text = typeof out.body === "string" ? out.body : JSON.stringify(out.body);
+      res.writeHead(out.status, { "content-type": "application/json", ...(out.headers ?? {}) });
+      res.end(text);
+    });
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address();
+  return {
+    url: `http://127.0.0.1:${port}`,
+    requests,
+    close: () => new Promise((resolve) => { server.closeAllConnections?.(); server.close(resolve); }),
+  };
+}
