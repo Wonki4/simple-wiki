@@ -7,8 +7,7 @@ export async function GET(
   req: NextRequest,
   ctx: { params: Promise<{ spaceKey: string; slug: string }> },
 ) {
-  const { spaceKey, slug: rawSlug } = await ctx.params;
-  const slug = decodeURIComponent(rawSlug);
+  const { spaceKey, slug } = await ctx.params;
   const auth = await requireApiSpaceRole(req, spaceKey, "viewer");
   if (!auth.ok) return auth.response;
 
