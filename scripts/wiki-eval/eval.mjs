@@ -15,7 +15,7 @@ import { parseUntil, rebuildReport, runEval } from "./lib/run.mjs";
 import { SetupError, requireUnderRunRoot } from "./lib/runfiles.mjs";
 import { checkSetup } from "./lib/check.mjs";
 import { auditAgreement, auditEntries, auditItemsFromRun, pickAuditSample } from "./lib/audit.mjs";
-import { wilson } from "./lib/stats.mjs";
+import { percentInterval, wilson } from "./lib/stats.mjs";
 
 const RUN_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), ".run");
 
@@ -124,7 +124,7 @@ function auditScoreCommand(file, out) {
     return 1;
   }
   const w = wilson(r.agree, r.filled);
-  out(`일치 ${r.agree}/${r.filled} (${percent(r.agree, r.filled)}, 95% 구간 ${Math.round(w.lo * 100)}~${Math.round(w.hi * 100)}%) · 안 채운 항목 ${r.skipped}`);
+  out(`일치 ${r.agree}/${r.filled} (${percent(r.agree, r.filled)}, 95% 구간 ${percentInterval(w.lo, w.hi)}) · 안 채운 항목 ${r.skipped}`);
   const label = (v) => VERDICT_LABELS[v] ?? v;
   for (const d of r.disagreements) {
     out(`  #${d.n} ${d.qid} · ${ARM_LABELS[d.arm] ?? d.arm}: 채점기 ${label(d.judge)} / 사람 ${label(d.human)}`);

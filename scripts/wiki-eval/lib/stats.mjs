@@ -10,3 +10,10 @@ export function wilson(k, n) {
   const half = (Z * Math.sqrt((p * (1 - p)) / n + z2 / (4 * n * n))) / denom;
   return { lo: Math.max(0, center - half), hi: Math.min(1, center + half) };
 }
+
+// 구간을 정수 퍼센트로 적는다. 구간을 좁혀 보이지 않게 바깥쪽으로 반올림한다(아래는 내림, 위는 올림, 0~100).
+export function percentInterval(lo, hi) {
+  const low = Math.max(0, Math.floor(lo * 100));
+  const high = Math.min(100, Math.ceil(hi * 100));
+  return `${low}~${high}%`;
+}

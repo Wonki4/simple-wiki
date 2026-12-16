@@ -53,3 +53,12 @@ test("1 이상의 정수가 아닌 옵션 값은 '값은'으로 알린다", () =
     assert.equal(r.stderr.split("\n")[0], message, args.join(" "));
   }
 });
+
+test("audit-score의 구간도 바깥쪽으로 반올림한다", () => {
+  const file = join(TMP, "audit.json");
+  const entries = Array.from({ length: 3000 }, (_, i) => ({ n: i + 1, qid: `q${i}`, arm: "wiki", judge: "correct", human: i < 2970 ? "correct" : "wrong" }));
+  writeFileSync(file, JSON.stringify(entries));
+  const r = cli("audit-score", file);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout.split("\n")[0], "일치 2970/3000 (99.0%, 95% 구간 98~100%) · 안 채운 항목 0");
+});

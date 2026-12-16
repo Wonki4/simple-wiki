@@ -1,5 +1,6 @@
 // Summary -> 터미널 점수표와 report.md. 문자열만 만들고 I/O는 하지 않는다.
 import { ARM_LABELS } from "./arms.mjs";
+import { percentInterval } from "./stats.mjs";
 
 const ARMS = Object.keys(ARM_LABELS);
 const GAP = "  ";
@@ -19,7 +20,7 @@ function accuracy(a) {
   if (!a || !(a.n > 0)) return "-";
   const text = `${((a.k / a.n) * 100).toFixed(1)}% ${a.k}/${a.n}`;
   if (a.lo == null || a.hi == null) return text;
-  return `${text} (${Math.round(a.lo * 100)}~${Math.round(a.hi * 100)}%)`;
+  return `${text} (${percentInterval(a.lo, a.hi)})`;
 }
 
 // 표시 폭: 동아시아 전각 범위는 2칸, 나머지는 1칸.
@@ -39,6 +40,8 @@ function table(rows) {
   for (const row of rows) row.forEach((cell, i) => { widths[i] = Math.max(widths[i] ?? 0, displayWidth(cell)); });
   return rows.map((row) => row.map((cell, i) => (i === row.length - 1 ? cell : pad(cell, widths[i]))).join(GAP).trimEnd());
 }
+
+const pendingWarning = (n) => `주의: (질문, 방식) ${n}개를 아직 풀지 않았습니다.`;
 
 const armsPresent = (summary) => ARMS.filter((a) => summary.arms[a]);
 
@@ -74,9 +77,7 @@ function scoreRows(summary, arms) {
 export function renderScoreboard(summary) {
   const arms = armsPresent(summary);
   const lines = [];
-  if (summary.pending > 0) {
-    lines.push(`주의: 끝 시각에 멈춰 (질문, 방식) ${summary.pending}개를 아직 풀지 않았습니다.`, "");
-  }
+  if (summary.pending > 0) lines.push(pendingWarning(summary.pending), "");
   const c = summary.counts;
   lines.push(
     `스페이스 ${summary.space} · 모델 ${summary.model} · 채점 ${summary.judgeModel}`,
@@ -136,9 +137,7 @@ const cell = (text) => String(text ?? "").replace(/\r?\n/g, " ").replace(/\|/g, 
 
 export function renderReport(summary, wrongAnswers) {
   const lines = [];
-  if (summary.pending > 0) {
-    lines.push(`주의: 끝 시각에 멈춰 (질문, 방식) ${summary.pending}개를 아직 풀지 않았습니다.`, "");
-  }
+  if (summary.pending > 0) lines.push(pendingWarning(summary.pending), "");
   const board = renderScoreboard({ ...summary, pending: 0 }).trimEnd();
   lines.push("# 위키 답변 측정", "", "```", board, "```", "", "## 틀린 답", "");
   if (!wrongAnswers.length) {

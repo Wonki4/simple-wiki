@@ -267,7 +267,7 @@ test("끝 시각이 지나면 새 질문을 시작하지 않는다", async () =>
   assert.equal(r.verdicts.length, 2);
   assert.equal(r.summary.pending, 4);
   const report = readFileSync(join(r.runDir, "report.md"), "utf8");
-  assert.equal(report.split("\n")[0], "주의: 끝 시각에 멈춰 (질문, 방식) 4개를 아직 풀지 않았습니다.");
+  assert.equal(report.split("\n")[0], "주의: (질문, 방식) 4개를 아직 풀지 않았습니다.");
   assert.equal(r.lines.at(-1), `이어서 돌리려면: node scripts/wiki-eval/eval.mjs run ${r.file} --resume ${r.runDir}`);
 
   const again = await run({ qf: { dir: r.dir, file: r.file }, runRoot: r.runRoot, args: { resumeDir: r.runDir } });
