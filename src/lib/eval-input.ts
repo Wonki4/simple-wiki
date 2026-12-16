@@ -64,6 +64,8 @@ const COUNT_MAX = 1_000_000;
 const WRONG_MAX = 2000;
 const ROWS_MAX = 2000;
 const CELL_MAX = 500;
+// 점수표의 한 줄(제목, 질문 수, 뺀 질문, 메모, 경고). 뺀 질문은 종류마다 한 줄에 모두 적혀 길어질 수 있다.
+const LINE_MAX = 20_000;
 
 function len(text: string): number {
   return [...text].length;
@@ -148,14 +150,14 @@ export function parseRunProgress(body: unknown): RunProgress {
   return counts(asObject(body));
 }
 
-function strList(value: unknown, field: string): string[] {
+function strList(value: unknown, field: string, max = CELL_MAX): string[] {
   if (!Array.isArray(value)) throw new EvalInputError(`board.${field}은(는) 글자 배열이어야 합니다.`);
-  return value.map((v) => str(v, `board.${field}`, CELL_MAX, { allowEmpty: true }));
+  return value.map((v) => str(v, `board.${field}`, max, { allowEmpty: true }));
 }
 
 function parseBoard(value: unknown): Board {
   const b = asObject(value, "board");
-  const warning = b.warning === null ? null : str(b.warning, "board.warning", CELL_MAX, { allowEmpty: true });
+  const warning = b.warning === null ? null : str(b.warning, "board.warning", LINE_MAX, { allowEmpty: true });
   if (!Array.isArray(b.rows)) throw new EvalInputError("board.rows은(는) 배열이어야 합니다.");
   if (b.rows.length > ROWS_MAX) throw new EvalInputError(`board.rows은(는) ${ROWS_MAX}줄 이하여야 합니다.`);
   const rows = b.rows.map((row) => {
@@ -177,12 +179,12 @@ function parseBoard(value: unknown): Board {
   }
   return {
     warning,
-    title: str(b.title, "board.title", CELL_MAX, { allowEmpty: true }),
-    counts: str(b.counts, "board.counts", CELL_MAX, { allowEmpty: true }),
-    removed: strList(b.removed, "removed"),
+    title: str(b.title, "board.title", LINE_MAX, { allowEmpty: true }),
+    counts: str(b.counts, "board.counts", LINE_MAX, { allowEmpty: true }),
+    removed: strList(b.removed, "removed", LINE_MAX),
     columns: strList(b.columns, "columns"),
     rows,
-    notes: strList(b.notes, "notes"),
+    notes: strList(b.notes, "notes", LINE_MAX),
     list,
   };
 }
