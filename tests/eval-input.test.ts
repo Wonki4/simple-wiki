@@ -20,7 +20,27 @@ describe("eval-input", () => {
     expect(result.board).toEqual(contract.result.board);
     expect(result.wrong).toEqual(contract.result.wrong);
     expect([result.wrongTotal, result.promptTokens, result.completionTokens]).toEqual([2, 30, 12]);
-    expect(parseRunResult(contract.failed)).toMatchObject({ status: "failed", summary: null, board: null, wrong: [], promptTokens: null });
+    expect(result.finishedAt).toEqual(new Date("2026-12-16T15:03:08.000Z"));
+    expect(parseRunResult(contract.failed)).toMatchObject({ status: "failed", summary: null, board: null, wrong: [], promptTokens: null, finishedAt: null });
+  });
+
+  it("finishedAt: 없거나 null이면 null, 날짜 글자면 그 날짜", () => {
+    const { finishedAt: _drop, ...without } = contract.result;
+    expect(parseRunResult(without).finishedAt).toBeNull();
+    expect(parseRunResult({ ...contract.result, finishedAt: null }).finishedAt).toBeNull();
+    expect(parseRunResult({ ...contract.result, finishedAt: "2026-12-17T09:30:00+09:00" }).finishedAt).toEqual(new Date("2026-12-17T00:30:00.000Z"));
+  });
+
+  it.each([["어제"], [""], [1766000000000], [{}], [true]])("finishedAt을 날짜로 읽을 수 없으면 400: %j", (finishedAt) => {
+    let error: unknown;
+    try {
+      parseRunResult({ ...contract.result, finishedAt });
+    } catch (e) {
+      error = e;
+    }
+    expect(error).toBeInstanceOf(EvalInputError);
+    expect((error as EvalInputError).status).toBe(400);
+    expect((error as EvalInputError).message).toBe("finishedAt을(를) 날짜로 읽을 수 없습니다.");
   });
 
   it.each([
