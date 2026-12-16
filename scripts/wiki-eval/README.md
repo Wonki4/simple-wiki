@@ -35,12 +35,13 @@ LLM이 위키 MCP 서버의 읽기 도구만 써서 질문 파일의 질문에 �
 | 명령 | 하는 일 |
 |---|---|
 | `check <질문 파일>` | 돌리기 전에 설정을 확인한다. 질문 파일 형식, MCP 연결과 읽기 전용 토큰, 읽기 도구 일곱 개, LLM의 도구 호출을 차례로 보고 한 줄씩 `통과:` 또는 `실패:`로 찍는다. 채점 모델이 답 모델과 다르면 채점 모델의 도구 호출도 본다(`통과: 채점 모델 도구 호출 (<이름>)`). 뺄 질문과 뒤처진 위키 질문도 미리 보여 준다. 모두 통과하면 종료 코드 0, 하나라도 실패하면 1 |
-| `run <질문 파일> [--arms source,wiki,wiki-first] [--limit N] [--resume <실행 폴더>] [--until HH:MM] [--concurrency N] [--max-calls N]` | 질문을 풀고 채점해 점수표를 찍는다. `--arms` 기본은 세 방식 전부, `--limit`은 앞에서부터 N개만, `--concurrency` 기본 4, `--max-calls`(질문 하나당 도구 호출 한도) 기본 20. 고른 방식이 쓰는 도구가 MCP 서버에 없으면 시작하지 않는다 |
+| `run <질문 파일> [--arms source,wiki,wiki-first] [--limit N] [--resume <실행 폴더>] [--until HH:MM] [--concurrency N] [--max-calls N] [--publish]` | 질문을 풀고 채점해 점수표를 찍는다. `--arms` 기본은 세 방식 전부, `--limit`은 앞에서부터 N개만, `--concurrency` 기본 4, `--max-calls`(질문 하나당 도구 호출 한도) 기본 20. 고른 방식이 쓰는 도구가 MCP 서버에 없으면 시작하지 않는다. `--publish`를 주면 실행을 위키의 이력 화면에도 올린다(아래 "이력 화면에 올리기") |
+| `publish <실행 폴더>` | 끝난(또는 멈춘) 실행 폴더를 위키의 이력 화면에 올린다. 올리지 못했을 때 다시 올리는 데 쓴다. LLM 설정은 필요 없다. 올리면 종료 코드 0, 올리지 못하면 1 |
 | `report <실행 폴더>` | 실행 폴더의 기록으로 점수표를 다시 찍는다. LLM을 부르지 않는다 |
 | `audit <실행 폴더> [--n 50] [--seed 1]` | 채점된 항목에서 무작위로 표본을 뽑아 실행 폴더에 `audit.json`을 만든다(사람 검수용) |
 | `audit-score <검수 파일>` | 사람이 채운 `audit.json`을 읽어 채점기와 사람의 일치율을 찍는다 |
 
-`report`, `audit`, `run --resume`에 주는 실행 폴더는 `scripts/wiki-eval/.run/` 아래에 있어야 한다. 아니면
+`report`, `audit`, `publish`, `run --resume`에 주는 실행 폴더는 `scripts/wiki-eval/.run/` 아래에 있어야 한다. 아니면
 `실행 폴더는 <…/.run> 아래에 있어야 합니다: <폴더>`를 찍고 종료 코드 2로 끝난다.
 
 종료 코드는 정상 0, 사용법·설정 오류 2, 실행 오류 1이다. MCP 서버가 꺼져 있으면
@@ -56,6 +57,7 @@ LLM이 위키 MCP 서버의 읽기 도구만 써서 질문 파일의 질문에 �
 | `EVAL_JUDGE_MODEL` | 아니오 | 채점에 쓰는 모델 이름. 없으면 `EVAL_LLM_MODEL`을 쓴다 |
 | `WIKI_MCP_URL` | 아니오 | MCP 서버 주소. 기본 `http://localhost:3334/mcp`. 시험대는 `http://localhost:3336/mcp` |
 | `WIKI_MCP_TOKEN_FILE` | 아니오 | 위키 토큰 파일 경로. 기본 `scripts/wiki-eval/.run/token` |
+| `EVAL_WIKI_URL` | 올릴 때만 | 위키 주소(`http://` 또는 `https://`로 시작). `run --publish`와 `publish`에서만 읽는다. 끝의 `/`는 뗀다 |
 
 키와 토큰의 값은 화면, 기록, 오류 메시지 어디에도 찍지 않는다.
 
@@ -112,6 +114,26 @@ node scripts/wiki-eval/eval.mjs run <질문 파일> --until 07:00
   이어 돌리면 끝난 것은 건너뛰고 남은 것만 푼다. 방식, `--limit`, `--max-calls`는 처음 실행 것을 그대로 쓴다
   (다른 값을 주면 그렇다고 한 줄 알린다). 답 모델(`EVAL_LLM_MODEL`)이나 채점 모델(`EVAL_JUDGE_MODEL`)이 처음 실행과
   다르면 이어 돌리지 않고 종료 코드 2로 끝난다. 점수표가 "그 모델 기준"이기 때문이다. 이때는 새 실행으로 시작한다.
+
+### 이력 화면에 올리기
+
+실행을 위키의 `/eval` 화면에서 보려면 `--publish`를 준다.
+
+```bash
+EVAL_WIKI_URL=http://localhost:3000 node scripts/wiki-eval/eval.mjs run <질문 파일> --publish
+```
+
+- 위키 토큰은 `WIKI_MCP_TOKEN_FILE`의 것을 그대로 쓴다. **전체 관리자 계정의 토큰**이어야 한다(읽기 전용이어도 된다).
+  `EVAL_WIKI_URL`이 없으면 실행을 시작하지 않고 종료 코드 2로 끝난다.
+- 시작할 때 한 번, 도는 동안 10초에 한 번 이하로 진행 상황을, 끝나면 점수표와 틀린 답을 올린다.
+  끝에 `이력에 올림: <위키 주소>/eval?run=<번호>`가 찍힌다. 올리는 데 실패해도 실행은 멈추지 않는다.
+- 멈춘 실행은 `run <질문 파일> --resume <실행 폴더> --publish`로 이어 돌리면 같은 이력 줄에 다시 올라간다.
+  실행 폴더의 `publish.json`(번호만 들어 있고 토큰과 위키 주소는 없다)이 그 줄을 기억한다.
+- 위키에 닿지 못해 올리지 못하면 `이력에 올리지 못했습니다: …`와 함께 다시 올리는 명령이 찍힌다.
+  나중에 `node scripts/wiki-eval/eval.mjs publish <실행 폴더>`를 돌리면 된다.
+- 위키에는 답의 글이 4,000자까지, 틀린 답이 2,000개까지만 올라간다. 모델이 낸 답의 글은 실행을 시작한 지 90일 뒤에
+  지워지고 숫자와 판정만 남는다.
+- 화면은 위키의 `/eval`이다.
 
 ### 스페이스 하나를 급히 다시 재기
 

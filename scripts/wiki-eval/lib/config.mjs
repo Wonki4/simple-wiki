@@ -30,19 +30,46 @@ function readSecret(name, path, problems) {
   return text;
 }
 
-export function loadConfig(env) {
+const requiredFrom = (env, problems) => (name) => {
+  const v = (env[name] ?? "").trim();
+  if (!v) problems.push(`${name}: 값이 필요합니다`);
+  return v;
+};
+
+// EVAL_WIKI_URL: http(s) 주소. 끝의 "/"는 뗀다. 문제가 있으면 problems에 적고 null.
+function readWikiUrl(env, problems) {
+  const v = requiredFrom(env, problems)("EVAL_WIKI_URL");
+  if (!v) return null;
+  if (!/^https?:\/\/[^/\s]+/i.test(v)) {
+    problems.push("EVAL_WIKI_URL: http(s) 주소여야 합니다");
+    return null;
+  }
+  return v.replace(/\/+$/, "");
+}
+
+function readToken(env, problems) {
+  const tokenFile = (env.WIKI_MCP_TOKEN_FILE ?? "").trim() || DEFAULT_TOKEN_FILE;
+  return readSecret("WIKI_MCP_TOKEN_FILE", tokenFile, problems);
+}
+
+// 위키에 올릴 때만 쓰는 설정: 위키 주소와 토큰. LLM 설정은 보지 않는다.
+export function loadPublishConfig(env) {
   const problems = [];
-  const required = (name) => {
-    const v = (env[name] ?? "").trim();
-    if (!v) problems.push(`${name}: 값이 필요합니다`);
-    return v;
-  };
+  const wikiUrl = readWikiUrl(env, problems);
+  const mcpToken = readToken(env, problems);
+  if (problems.length) throw new ConfigError(problems);
+  return { wikiUrl, mcpToken };
+}
+
+export function loadConfig(env, { publish = false } = {}) {
+  const problems = [];
+  const required = requiredFrom(env, problems);
   const llmBaseUrl = required("EVAL_LLM_BASE_URL");
   const llmModel = required("EVAL_LLM_MODEL");
   const keyFile = (env.EVAL_LLM_KEY_FILE ?? "").trim();
   const llmKey = keyFile ? readSecret("EVAL_LLM_KEY_FILE", keyFile, problems) : null;
-  const tokenFile = (env.WIKI_MCP_TOKEN_FILE ?? "").trim() || DEFAULT_TOKEN_FILE;
-  const mcpToken = readSecret("WIKI_MCP_TOKEN_FILE", tokenFile, problems);
+  const mcpToken = readToken(env, problems);
+  const wikiUrl = publish ? readWikiUrl(env, problems) : null;
   if (problems.length) throw new ConfigError(problems);
   return {
     llmBaseUrl,
@@ -51,5 +78,6 @@ export function loadConfig(env) {
     judgeModel: (env.EVAL_JUDGE_MODEL ?? "").trim() || llmModel,
     mcpUrl: (env.WIKI_MCP_URL ?? "").trim() || "http://localhost:3334/mcp",
     mcpToken,
+    wikiUrl,
   };
 }

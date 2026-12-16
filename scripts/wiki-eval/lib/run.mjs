@@ -218,7 +218,7 @@ const localMinute = (d) => `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.
 // maxToolCalls: 주지 않으면 새 실행은 20, 이어 돌리기는 meta.json의 값.
 export async function runEval({
   questionFile, arms, limit, resumeDir, concurrency = 4, maxToolCalls, runRoot,
-  mcp, llm, judgeLlm, out, until = null, now = () => new Date(),
+  mcp, llm, judgeLlm, out, until = null, now = () => new Date(), onStart, onProgress,
 }) {
   const { runDir, meta, ctx, questions, resumed } = await prepareRun({
     questionFile, arms, limit, maxToolCalls, resumeDir, runRoot, mcp, llm, judgeLlm, out, now,
@@ -275,18 +275,34 @@ export async function runEval({
   if (until) out(`끝 시각: ${localMinute(until)}`);
   if (resumed) out(`이어 돌리기: 끝난 ${pairs.length - todo.length}개는 건너뛰고 ${todo.length}개를 풉니다.`);
 
+  if (onStart) {
+    try {
+      await onStart({ runDir, meta, total: pairs.length, done: pairs.length - todo.length });
+    } catch (e) {
+      out(`시작 알림 오류: ${e.message}`);
+    }
+  }
+
   const beforeEnd = () => !(until && now() >= until);
   const rejudgeStopped = await pool(rejudge, concurrency, async ({ question, arm, key }) => {
     const verdict = await judge(question, records.get(key));
     out(`[다시 채점] ${question.id} · ${ARM_LABELS[arm]} · ${VERDICT_LABELS[verdict]}`);
   }, beforeEnd);
 
+  // 진행 알림은 기다리지 않고, 던지거나 거절해도 실행에 영향이 없다.
+  const notifyProgress = (p) => {
+    if (!onProgress) return;
+    try {
+      Promise.resolve(onProgress(p)).catch(() => {});
+    } catch {}
+  };
   let finished = 0;
   const solveStopped = await pool(todo, concurrency, async ({ question, arm }) => {
     const record = await solve(question, arm);
     appendLine(answersFile, record);
     const verdict = await judge(question, record);
     finished += 1;
+    notifyProgress({ done: pairs.length - todo.length + finished, total: pairs.length });
     out(`[${finished}/${todo.length}] ${question.id} · ${ARM_LABELS[arm]} · ${VERDICT_LABELS[verdict]}`);
   }, beforeEnd);
   const stopped = rejudgeStopped || solveStopped;
@@ -308,5 +324,5 @@ export async function runEval({
   if (stopped || summary.pending > 0 || leftover) {
     out(`이어서 돌리려면: node scripts/wiki-eval/eval.mjs run ${questionFile} --resume ${runDir}`);
   }
-  return { runDir, summary };
+  return { runDir, summary, stopped };
 }

@@ -62,3 +62,16 @@ test("audit-score의 구간도 바깥쪽으로 반올림한다", () => {
   assert.equal(r.status, 0, r.stderr);
   assert.equal(r.stdout.split("\n")[0], "일치 2970/3000 (99.0%, 95% 구간 98~100%) · 안 채운 항목 0");
 });
+
+test("--publish는 위키 주소가 없으면 시작하지 않는다", () => {
+  const r = cli("run", "q.json", "--publish");
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /^- EVAL_WIKI_URL: 값이 필요합니다$/m);
+});
+
+test("publish는 실행 루트 밖의 폴더를 거절한다", () => {
+  const dir = outsideRunDir();
+  const r = cli("publish", dir);
+  assert.equal(r.status, 2);
+  assert.equal(r.stderr.trim(), `실행 폴더는 ${RUN_ROOT} 아래에 있어야 합니다: ${dir}`);
+});

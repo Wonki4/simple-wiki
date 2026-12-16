@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadConfig, ConfigError } from "../lib/config.mjs";
+import { loadConfig, loadPublishConfig, ConfigError } from "../lib/config.mjs";
 import { createLlm, InfraError, LlmContextError } from "../lib/llm.mjs";
 import { McpConnectError, READ_TOOLS, ToolNotAllowedError, classifyToolError, mcpConnectError, withRetry, wrapClient } from "../lib/mcp.mjs";
 import { fakeLlmServer, fakeMcp, toolCall, assistant, assistantText, fakeLlm } from "./fakes.mjs";
@@ -369,7 +369,7 @@ test("키·토큰 파일이 없거나 비면 경로로 알리고 내용은 넣�
 
 test("기본값", () => {
   const c = loadConfig({ EVAL_LLM_BASE_URL: "http://x", EVAL_LLM_MODEL: "m", WIKI_MCP_TOKEN_FILE: file("tok", " tok-1 \n") });
-  assert.deepEqual(c, { llmBaseUrl: "http://x", llmModel: "m", llmKey: null, judgeModel: "m", mcpUrl: "http://localhost:3334/mcp", mcpToken: "tok-1" });
+  assert.deepEqual(c, { llmBaseUrl: "http://x", llmModel: "m", llmKey: null, judgeModel: "m", mcpUrl: "http://localhost:3334/mcp", mcpToken: "tok-1", wikiUrl: null });
 });
 
 test("값을 지정하면 파일 내용을 다듬어 읽는다", () => {
@@ -398,4 +398,15 @@ test("가짜들의 모양", async () => {
   const m = fakeMcp({ handler: async (n, a) => ({ text: n + JSON.stringify(a), isError: false }) });
   assert.equal((await m.callTool("t", { a: 1 })).text, 't{"a":1}');
   assert.deepEqual(m.calls, [{ name: "t", args: { a: 1 } }]);
+});
+
+const problemsOf2 = (call) => { try { call(); } catch (e) { assert.ok(e instanceof ConfigError); return e.problems; } assert.fail("던져야 한다"); };
+
+test("위키 주소는 올릴 때만 읽는다", () => {
+  const env = { EVAL_LLM_BASE_URL: "http://x", EVAL_LLM_MODEL: "m", WIKI_MCP_TOKEN_FILE: file("tok-w", "tok-1\n"), EVAL_WIKI_URL: "http://wiki.test:3000/" };
+  assert.equal(loadConfig(env).wikiUrl, null);
+  assert.equal(loadConfig(env, { publish: true }).wikiUrl, "http://wiki.test:3000");
+  assert.deepEqual(loadPublishConfig({ WIKI_MCP_TOKEN_FILE: env.WIKI_MCP_TOKEN_FILE, EVAL_WIKI_URL: "https://wiki.test" }), { wikiUrl: "https://wiki.test", mcpToken: "tok-1" });
+  assert.deepEqual(problemsOf2(() => loadConfig({ ...env, EVAL_WIKI_URL: "wiki.test" }, { publish: true })), ["EVAL_WIKI_URL: http(s) 주소여야 합니다"]);
+  assert.deepEqual(problemsOf2(() => loadPublishConfig({ WIKI_MCP_TOKEN_FILE: env.WIKI_MCP_TOKEN_FILE })), ["EVAL_WIKI_URL: 값이 필요합니다"]);
 });

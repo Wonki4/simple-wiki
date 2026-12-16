@@ -98,3 +98,34 @@ export async function fakeLlmServer(script) {
     close: () => new Promise((resolve) => { server.closeAllConnections?.(); server.close(resolve); }),
   };
 }
+
+// 127.0.0.1의 임의 포트에서 듣는 가짜 위키 측정 API.
+// script(request, n)은 { status, body }를 돌려주거나, 아무것도 안 돌려주면 기본 응답을 쓴다
+// (POST /api/eval/runs는 201 { id: "run-1" }, 나머지는 200 { ok: true }).
+// requests의 각 항목은 { method, path, headers, body: 파싱한 요청 본문 }.
+export async function fakeWikiApi(script = () => undefined) {
+  const requests = [];
+  const server = createServer((req, res) => {
+    const chunks = [];
+    req.on("data", (c) => chunks.push(c));
+    req.on("end", () => {
+      let body = null;
+      try {
+        body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+      } catch {}
+      const request = { method: req.method, path: req.url, headers: req.headers, body };
+      requests.push(request);
+      const fallback = req.url === "/api/eval/runs" ? { status: 201, body: { id: "run-1" } } : { status: 200, body: { ok: true } };
+      const out = script(request, requests.length) ?? fallback;
+      res.writeHead(out.status, { "content-type": "application/json" });
+      res.end(typeof out.body === "string" ? out.body : JSON.stringify(out.body));
+    });
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address();
+  return {
+    url: `http://127.0.0.1:${port}`,
+    requests,
+    close: () => new Promise((resolve) => { server.closeAllConnections?.(); server.close(resolve); }),
+  };
+}
