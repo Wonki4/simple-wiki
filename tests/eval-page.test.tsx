@@ -237,4 +237,15 @@ describe("EvalHistory", () => {
     expect(html).toContain('<button class="btn btn-ghost">보기</button>');
     expect(html).toContain('<button class="btn btn-ghost">거르기</button>');
   });
+
+  it("틀린 답 표의 짧은 칸은 줄바꿈하지 않고 질문과 답은 줄바꿈한다", () => {
+    const html = render({ detail: detail() });
+    const tr = html.slice(html.indexOf('<td data-label="질문"')).split("</tr>")[0];
+    const cell = (label: string) => new RegExp(`<td data-label="${label}"([^>]*)>`).exec(tr)?.[1] ?? "";
+    for (const l of ["방식", "판정", "원인"]) expect(cell(l)).toContain("whitespace-nowrap");
+    for (const l of ["질문", "답"]) {
+      expect(cell(l)).not.toMatch(/whitespace-nowrap/);
+      expect(cell(l)).toContain("whitespace-pre-wrap");
+    }
+  });
 });
