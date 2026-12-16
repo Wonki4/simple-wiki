@@ -55,17 +55,17 @@ export function EvalHistory({ spaces, space, scores, list, model, detail, missin
                 <th>마지막 실행</th>
                 <th>정확도 (95% 구간)</th>
                 <th>같은 모델의 앞 실행</th>
-                <th>지어냄</th>
+                <th className="num">지어냄</th>
               </tr>
             </thead>
             <tbody>
               {scores.map((s) => (
                 <tr key={s.model}>
                   <td data-label="답 모델" className="break-words">{s.model}</td>
-                  <td data-label="마지막 실행" className="whitespace-nowrap">{formatEvalTime(s.run.startedAt, timeZone)}</td>
-                  <td data-label="정확도 (95% 구간)" className="whitespace-nowrap">{s.run.accuracyText ?? "-"}</td>
-                  <td data-label="같은 모델의 앞 실행" className="whitespace-nowrap">{s.previousAccuracy ?? "첫 실행"}</td>
-                  <td data-label="지어냄" className="whitespace-nowrap">{s.run.fabricated ?? "-"}</td>
+                  <td data-label="마지막 실행" className="whitespace-nowrap tabular-nums">{formatEvalTime(s.run.startedAt, timeZone)}</td>
+                  <td data-label="정확도 (95% 구간)" className="whitespace-nowrap tabular-nums">{s.run.accuracyText ?? "-"}</td>
+                  <td data-label="같은 모델의 앞 실행" className="whitespace-nowrap tabular-nums">{s.previousAccuracy ?? "첫 실행"}</td>
+                  <td data-label="지어냄" className="num whitespace-nowrap tabular-nums">{s.run.fabricated ?? "-"}</td>
                 </tr>
               ))}
               {scores.length === 0 && (
@@ -99,14 +99,14 @@ export function EvalHistory({ spaces, space, scores, list, model, detail, missin
                 <th>답 모델</th>
                 <th>채점 모델</th>
                 <th>정확도</th>
-                <th>지어냄</th>
+                <th className="num">지어냄</th>
                 <th>상태</th>
               </tr>
             </thead>
             <tbody>
               {list.runs.map((run) => (
                 <tr key={run.id} aria-current={detail?.id === run.id ? "true" : undefined}>
-                  <td data-label="시각" className="whitespace-nowrap">
+                  <td data-label="시각" className="whitespace-nowrap tabular-nums">
                     <Link
                       href={`${historyHref({ space: space.key, model, page: list.page, run: run.id })}#run-detail`}
                       className={detail?.id === run.id ? "font-semibold" : undefined}
@@ -116,11 +116,11 @@ export function EvalHistory({ spaces, space, scores, list, model, detail, missin
                   </td>
                   <td data-label="답 모델" className="break-words">{run.model}</td>
                   <td data-label="채점 모델" className="break-words">{run.judgeModel}</td>
-                  <td data-label="정확도" className="whitespace-nowrap">
+                  <td data-label="정확도" className="whitespace-nowrap tabular-nums">
                     {run.accuracyText ?? "-"}
                     {run.focusArm !== "wiki-first" && run.focusLabel && <span className="muted"> ({run.focusLabel})</span>}
                   </td>
-                  <td data-label="지어냄" className="whitespace-nowrap">{run.fabricated ?? "-"}</td>
+                  <td data-label="지어냄" className="num whitespace-nowrap tabular-nums">{run.fabricated ?? "-"}</td>
                   <td data-label="상태">
                     {statusLabel(run, now)}
                     {run.status === "failed" && run.failure && (
@@ -183,6 +183,7 @@ function RunDetailView({ detail, space, timeZone }: { detail: RunDetail; space: 
     ["진행", `${detail.done}/${detail.total}`],
     ["실행 폴더", detail.clientRunId],
   ];
+  const numeric = new Set(["질문", "걸린 시간", "토큰", "진행"]);
   const shown = detail.wrongAnswers.length;
 
   return (
@@ -192,7 +193,7 @@ function RunDetailView({ detail, space, timeZone }: { detail: RunDetail; space: 
         {head.map(([label, value]) => (
           <div key={label} className="contents">
             <dt className="muted">{label}</dt>
-            <dd className="break-words">{value}</dd>
+            <dd className={numeric.has(label) ? "break-words tabular-nums" : "break-words"}>{value}</dd>
           </div>
         ))}
       </dl>
@@ -206,7 +207,7 @@ function RunDetailView({ detail, space, timeZone }: { detail: RunDetail; space: 
               <thead>
                 <tr>
                   {board.columns.map((c, i) => (
-                    <th key={i}>{c}</th>
+                    <th key={i} className={i >= 2 ? "num" : undefined}>{c}</th>
                   ))}
                 </tr>
               </thead>
@@ -222,7 +223,11 @@ function RunDetailView({ detail, space, timeZone }: { detail: RunDetail; space: 
                         <td
                           key={j}
                           data-label={board.columns[j]}
-                          className={j === 0 ? (r.sub ? "whitespace-nowrap pl-6" : "whitespace-nowrap") : "whitespace-nowrap"}
+                          className={
+                            j === 0
+                              ? (r.sub ? "whitespace-nowrap pl-6" : "whitespace-nowrap")
+                              : j === 1 ? "whitespace-nowrap tabular-nums" : "num whitespace-nowrap tabular-nums"
+                          }
                         >
                           {text}
                         </td>
