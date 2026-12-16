@@ -5,14 +5,15 @@ import { parseArgs } from "node:util";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ConfigError, loadConfig } from "./lib/config.mjs";
+import { ConfigError, loadConfig, loadPublishConfig } from "./lib/config.mjs";
 import { createLlm } from "./lib/llm.mjs";
 import { connectMcp, withRetry } from "./lib/mcp.mjs";
 import { QuestionFileError } from "./lib/questions.mjs";
 import { ARM_LABELS } from "./lib/arms.mjs";
 import { VERDICT_LABELS, renderScoreboard } from "./lib/report.mjs";
+import { createPublisher, runStatus } from "./lib/publish.mjs";
 import { parseUntil, rebuildReport, runEval } from "./lib/run.mjs";
-import { SetupError, requireUnderRunRoot } from "./lib/runfiles.mjs";
+import { SetupError, readMeta, requireUnderRunRoot } from "./lib/runfiles.mjs";
 import { checkSetup } from "./lib/check.mjs";
 import { auditAgreement, auditEntries, auditItemsFromRun, pickAuditSample } from "./lib/audit.mjs";
 import { percentInterval, wilson } from "./lib/stats.mjs";
@@ -23,7 +24,8 @@ const USAGE = [
   "사용법:",
   "  node scripts/wiki-eval/eval.mjs check <질문 파일>",
   "  node scripts/wiki-eval/eval.mjs run <질문 파일> [--arms source,wiki,wiki-first] [--limit N] [--resume <실행 폴더>]",
-  "                                      [--until HH:MM] [--concurrency N] [--max-calls N]",
+  "                                      [--until HH:MM] [--concurrency N] [--max-calls N] [--publish]",
+  "  node scripts/wiki-eval/eval.mjs publish <실행 폴더>",
   "  node scripts/wiki-eval/eval.mjs report <실행 폴더>",
   "  node scripts/wiki-eval/eval.mjs audit <실행 폴더> [--n 50] [--seed 1]",
   "  node scripts/wiki-eval/eval.mjs audit-score <검수 파일>",
@@ -31,10 +33,10 @@ const USAGE = [
 
 const RUN_OPTIONS = {
   arms: { type: "string" }, limit: { type: "string" }, resume: { type: "string" }, until: { type: "string" },
-  concurrency: { type: "string" }, "max-calls": { type: "string" },
+  concurrency: { type: "string" }, "max-calls": { type: "string" }, publish: { type: "boolean" },
 };
 const AUDIT_OPTIONS = { n: { type: "string" }, seed: { type: "string" } };
-const TARGET_NAMES = { check: "질문 파일", run: "질문 파일", report: "실행 폴더", audit: "실행 폴더", "audit-score": "검수 파일" };
+const TARGET_NAMES = { check: "질문 파일", run: "질문 파일", report: "실행 폴더", publish: "실행 폴더", audit: "실행 폴더", "audit-score": "검수 파일" };
 
 class UsageError extends Error {}
 
@@ -76,7 +78,7 @@ function parseCommand(argv) {
     }
   }
   return {
-    command, target: parsed.positionals[0], arms, until, resume: v.resume,
+    command, target: parsed.positionals[0], arms, until, resume: v.resume, publish: v.publish === true,
     limit: positiveInt("--limit", v.limit),
     concurrency: positiveInt("--concurrency", v.concurrency),
     maxCalls: positiveInt("--max-calls", v["max-calls"]),
@@ -153,7 +155,19 @@ async function main(argv) {
     return 0;
   }
 
-  const config = loadConfig(process.env);
+  if (cmd.command === "publish") {
+    requireUnderRunRoot(RUN_ROOT, cmd.target);
+    const { wikiUrl, mcpToken } = loadPublishConfig(process.env);
+    const summary = rebuildReport(cmd.target);
+    const meta = readMeta(cmd.target);
+    const total = meta.questions.length * meta.arms.length;
+    const publisher = createPublisher({ wikiUrl, token: mcpToken, out });
+    await publisher.start({ runDir: cmd.target, meta, total, done: total - summary.pending });
+    const ok = await publisher.finish({ runDir: cmd.target, summary, status: runStatus({ summary, stopped: false }) });
+    return ok ? 0 : 1;
+  }
+
+  const config = loadConfig(process.env, { publish: cmd.publish });
   const llmFor = (model, extra = {}) => createLlm({ baseUrl: config.llmBaseUrl, model, key: config.llmKey, ...extra });
   const connect = async () => withRetry(await connectMcp({ url: config.mcpUrl, token: config.mcpToken }));
 
@@ -177,13 +191,20 @@ async function main(argv) {
   }
 
   const mcp = await connect();
+  const publisher = cmd.publish ? createPublisher({ wikiUrl: config.wikiUrl, token: config.mcpToken, out }) : null;
   try {
-    await runEval({
+    const result = await runEval({
       questionFile: cmd.target, arms: cmd.arms, limit: cmd.limit, resumeDir: cmd.resume, until: cmd.until,
       concurrency: cmd.concurrency, maxToolCalls: cmd.maxCalls, runRoot: RUN_ROOT,
       mcp, llm: llmFor(config.llmModel), judgeLlm: llmFor(config.judgeModel), out,
+      ...(publisher && { onStart: (s) => publisher.start(s), onProgress: (p) => publisher.progress(p) }),
+    }).catch(async (e) => {
+      await publisher?.fail(e?.message ?? String(e));
+      throw e;
     });
-    return 0;
+    if (!publisher) return 0;
+    const status = runStatus({ summary: result.summary, stopped: result.stopped });
+    return (await publisher.finish({ runDir: result.runDir, summary: result.summary, status })) ? 0 : 1;
   } finally {
     await mcp.close();
   }

@@ -266,6 +266,7 @@ test("끝 시각이 지나면 새 질문을 시작하지 않는다", async () =>
   assert.equal(r.answers.length, 2);
   assert.equal(r.verdicts.length, 2);
   assert.equal(r.summary.pending, 4);
+  assert.equal(r.stopped, true);
   const report = readFileSync(join(r.runDir, "report.md"), "utf8");
   assert.equal(report.split("\n")[0], "주의: (질문, 방식) 4개를 아직 풀지 않았습니다.");
   assert.equal(r.lines.at(-1), `이어서 돌리려면: node scripts/wiki-eval/eval.mjs run ${r.file} --resume ${r.runDir}`);
@@ -275,8 +276,29 @@ test("끝 시각이 지나면 새 질문을 시작하지 않는다", async () =>
   assert.equal(again.llm.requests.length, 4);
   assert.equal(again.answers.length, 6);
   assert.equal(again.summary.pending, 0);
+  assert.equal(again.stopped, false);
   assert.ok(!again.lines.at(-1).includes("--resume"));
   assert.deepEqual(readdirSync(r.runRoot), ["20261216-060000"]);
+});
+
+test("시작과 진행을 알린다", async () => {
+  const seen = [];
+  const r = await run({ args: {
+    arms: ["source", "wiki"],
+    onStart: (s) => { seen.push(["start", s.total, s.done, Boolean(s.runDir), s.meta.arms]); },
+    onProgress: (p) => { seen.push(["progress", p.done, p.total]); },
+  } });
+  assert.deepEqual(seen[0], ["start", 4, 0, true, ["source", "wiki"]]);
+  assert.deepEqual(seen.slice(1), [["progress", 1, 4], ["progress", 2, 4], ["progress", 3, 4], ["progress", 4, 4]]);
+  assert.equal(r.stopped, false);
+});
+
+test("알림이 던져도 실행은 끝난다", async () => {
+  const boom = () => { throw new Error("닿지 않음"); };
+  const r = await run({ args: { onStart: boom, onProgress: boom } });
+  assert.equal(r.summary.pending, 0);
+  assert.equal(r.answers.length, 6);
+  assert.ok(r.lines.some((l) => l.includes("닿지 않음")));
 });
 
 test("이어 돌리기", async () => {
