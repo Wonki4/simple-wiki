@@ -185,4 +185,56 @@ describe("EvalHistory", () => {
     });
     expect(html).toContain("model=org%2F%EB%AA%A8%EB%8D%B8+v2");
   });
+
+  it("상세로 가는 링크는 #run-detail로 끝나고 모델 거르기를 지킨다", () => {
+    const m = "org/모델 v2";
+    const html = render({
+      model: m,
+      list: { runs: [row({ model: m })], page: 1, totalPages: 1, models: [m] },
+    });
+    const href = /<a href="([^"]*run=r1[^"]*)"/.exec(html)?.[1] ?? "";
+    expect(href.endsWith("#run-detail")).toBe(true);
+    expect(href).toContain("model=org%2F%EB%AA%A8%EB%8D%B8+v2");
+  });
+
+  it("상세 구역에 id가 있다", () => {
+    expect(render({ detail: detail() })).toContain('id="run-detail"');
+    expect(render({ missingRun: true })).toContain('id="run-detail"');
+  });
+
+  it("보이는 실행의 줄만 aria-current가 붙는다", () => {
+    const other = row({ id: "r2" });
+    const html = render({ detail: detail(), list: { runs: [row(), other], page: 1, totalPages: 1, models: ["gpt-x"] } });
+    expect(html.match(/aria-current="true"/g)).toHaveLength(1);
+    expect(html).toMatch(/<tr aria-current="true"><td[^>]*><a href="[^"]*run=r1[^"]*" class="font-semibold"/);
+    expect(html).not.toMatch(/<tr aria-current="true"><td[^>]*><a href="[^"]*run=r2/);
+  });
+
+  it("부분 줄은 이름과 정확도만 찍고 빈 라벨 칸이 없다", () => {
+    const html = render({
+      detail: detail({
+        board: {
+          warning: null,
+          title: "t",
+          counts: "c",
+          removed: [],
+          columns: ["방식", "정확도", "불완전", "기반 오류"],
+          rows: [{ sub: true, cells: ["위키에서 답함", "66.7% 8/12 (39~87%)"] }],
+          notes: [],
+          list: null,
+        },
+      }),
+    });
+    const tr = html.slice(html.indexOf("<tbody>", html.indexOf("기반 오류"))).split("</tr>")[0];
+    expect(tr).toContain("66.7% 8/12 (39~87%)");
+    expect(tr).not.toContain('data-label="불완전"');
+    expect(tr).not.toContain('data-label="기반 오류"');
+    expect(tr).toMatch(/colSpan="2"/i);
+  });
+
+  it("두 버튼은 btn-ghost다", () => {
+    const html = render();
+    expect(html).toContain('<button class="btn btn-ghost">보기</button>');
+    expect(html).toContain('<button class="btn btn-ghost">거르기</button>');
+  });
 });
