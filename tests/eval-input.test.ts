@@ -44,6 +44,29 @@ describe("eval-input", () => {
     expect(call).toThrow(EvalInputError);
   });
 
+  it("뺀 질문과 메모 줄은 500자를 넘어도 그대로 받는다", () => {
+    const line = (head: string, fill: string) => head + fill.repeat(5000 - [...head].length);
+    const removed = ["뺀 질문: 근거 원문이 없어짐 0 · 근거 원문이 바뀜 50", line("  바뀜: ", "가")];
+    const notes = [line("뒤처진 위키 질문만: ", "나")];
+    expect([...removed[1]].length).toBe(5000);
+    expect([...notes[0]].length).toBe(5000);
+    const r = parseRunResult({ ...contract.result, board: { ...contract.result.board, removed, notes } });
+    expect(r.board!.removed).toEqual(removed);
+    expect(r.board!.notes).toEqual(notes);
+  });
+
+  it("뺀 질문 줄이 20,000자를 넘으면 400으로 거절한다", () => {
+    const removed = ["x".repeat(20_001)];
+    let error: unknown;
+    try {
+      parseRunResult({ ...contract.result, board: { ...contract.result.board, removed } });
+    } catch (e) {
+      error = e;
+    }
+    expect(error).toBeInstanceOf(EvalInputError);
+    expect((error as EvalInputError).status).toBe(400);
+  });
+
   it("긴 글은 잘라서 받는다", () => {
     const long = { ...contract.result.wrong[0], answer: "가".repeat(9000), question: "나".repeat(3000) };
     const r = parseRunResult({ ...contract.result, wrong: [long], wrongTotal: 1 });

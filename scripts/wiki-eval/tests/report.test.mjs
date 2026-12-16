@@ -216,3 +216,15 @@ test("화면용 점수표: 덜 푼 실행, 위키 먼저가 없는 실행, 방�
   assert.equal(scoreboardView(s).list.arm, "wiki");
   assert.equal(scoreboardView(fixture({ arms: {}, stale: { questionIds: [], arms: {} } })).list, null);
 });
+
+test("뺀 질문이 많으면 한 줄이 500자를 넘지만 서버가 받는 한도 안이다", () => {
+  const changed = Array.from({ length: 50 }, (_, i) => ({
+    id: `Q${String(i + 1).padStart(2, "0")}`, slug: `s${String(i).padStart(2, "0")}-${"a".repeat(36)}`, version: 3, currentVersion: 4,
+  }));
+  assert.equal(changed[0].slug.length, 40);
+  const line = scoreboardView(fixture({ removed: { missing: [], changed } })).removed.find((l) => l.startsWith("  바뀜: "));
+  const length = [...line].length;
+  // 서버는 한 줄에 20,000자까지 받는다 — src/lib/eval-input.ts의 LINE_MAX.
+  assert.ok(length > 500, String(length));
+  assert.ok(length < 20_000, String(length));
+});
