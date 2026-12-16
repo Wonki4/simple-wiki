@@ -164,7 +164,10 @@ async function main(argv) {
       mcpError = e;
     }
     try {
-      const ok = await checkSetup({ questionFile: cmd.target, mcp, mcpError, llm: llmFor(config.llmModel, { maxAttempts: 1 }), out });
+      const ok = await checkSetup({
+        questionFile: cmd.target, mcp, mcpError, out,
+        llm: llmFor(config.llmModel, { maxAttempts: 1 }), judgeLlm: llmFor(config.judgeModel, { maxAttempts: 1 }),
+      });
       return ok ? 0 : 1;
     } finally {
       await mcp?.close();

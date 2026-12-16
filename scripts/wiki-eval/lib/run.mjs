@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { nfc, parseQuestionFile, partitionBySources } from "./questions.mjs";
-import { ARM_LABELS } from "./arms.mjs";
+import { ARM_LABELS, ARM_TOOLS } from "./arms.mjs";
 import { needsJudge, verdictOf } from "./verdict.mjs";
 import { summarize } from "./metrics.mjs";
 import { VERDICT_LABELS, renderReport, renderScoreboard } from "./report.mjs";
@@ -29,6 +29,7 @@ export class SetupError extends Error {
 export { READ_TOOLS } from "./mcp.mjs";
 
 const ARMS = Object.keys(ARM_LABELS);
+const DEFAULT_MAX_TOOL_CALLS = 20;
 const JUDGED = new Set(["correct", "incomplete", "wrong"]);
 
 // ---- 준비 ----
@@ -150,8 +151,14 @@ export function parseUntil(text, now) {
   return at;
 }
 
+// 고른 방식이 쓰는 도구 가운데 서버에 없는 것.
+function missingTools(arms, mcp) {
+  const offered = new Set((mcp.tools ?? []).map((t) => t.name));
+  return [...new Set(arms.flatMap((arm) => ARM_TOOLS[arm]))].filter((name) => !offered.has(name));
+}
+
 // 새 실행이면 폴더를 만들고, 이어 돌리기면 기존 폴더의 meta.json을 확인한다. 둘 다 새 Ctx로 meta.json을 쓴다.
-async function prepareRun({ questionFile, arms, limit, resumeDir, runRoot, mcp, llm, judgeLlm, out, now }) {
+async function prepareRun({ questionFile, arms, limit, maxToolCalls, resumeDir, runRoot, mcp, llm, judgeLlm, out, now }) {
   let raw;
   try {
     raw = readFileSync(questionFile);
@@ -168,10 +175,24 @@ async function prepareRun({ questionFile, arms, limit, resumeDir, runRoot, mcp, 
     if (old.questionFileSha256 !== sha) {
       throw new SetupError("질문 파일이 실행을 시작할 때와 달라졌습니다. 새 실행으로 시작하세요.");
     }
+    const changed = [];
+    if (old.model !== llm.model) changed.push(`답 모델: 처음 ${old.model}, 지금 ${llm.model}`);
+    if (old.judgeModel !== judgeLlm.model) changed.push(`채점 모델: 처음 ${old.judgeModel}, 지금 ${judgeLlm.model}`);
+    if (changed.length) {
+      throw new SetupError(`모델이 처음 실행과 다릅니다 (${changed.join(" · ")}). 이어 돌리지 말고 새 실행으로 시작하세요.`);
+    }
     if (arms && ARMS.filter((a) => arms.includes(a)).join(",") !== old.arms.join(",")) {
       out(`이어 돌리기: 방식은 처음 실행대로 ${old.arms.join(",")}를 씁니다.`);
     }
+    if (old.maxToolCalls != null && maxToolCalls != null && maxToolCalls !== old.maxToolCalls) {
+      out(`이어 돌리기: 도구 호출 한도는 처음 실행대로 ${old.maxToolCalls}회를 씁니다.`);
+    }
   }
+
+  const runArms = old ? old.arms : ARMS.filter((a) => (arms ?? ARMS).includes(a));
+  const missing = missingTools(runArms, mcp);
+  if (missing.length) throw new SetupError(`MCP 서버에 고른 방식이 쓰는 도구가 없습니다: ${missing.join(", ")}`);
+  const runMaxToolCalls = old?.maxToolCalls ?? maxToolCalls ?? DEFAULT_MAX_TOOL_CALLS;
 
   const ctx = await buildCtx({ mcp, space: file.space, questions: file.questions });
   const { runnable, removed } = partitionBySources(file.questions, sourceVersions(ctx));
@@ -181,14 +202,14 @@ async function prepareRun({ questionFile, arms, limit, resumeDir, runRoot, mcp, 
   let runDir = resumeDir;
   let meta;
   if (old) {
-    meta = { ...old, removed, questions, ctx: ctxToJson(ctx) };
+    meta = { ...old, maxToolCalls: runMaxToolCalls, removed, questions, ctx: ctxToJson(ctx) };
   } else {
     const startedAt = now();
     const runId = makeRunDir(runRoot, startedAt);
     runDir = join(runRoot, runId);
     meta = {
       runId, space: file.space, model: llm.model, judgeModel: judgeLlm.model,
-      arms: ARMS.filter((a) => (arms ?? ARMS).includes(a)), limit: runLimit,
+      arms: runArms, limit: runLimit, maxToolCalls: runMaxToolCalls,
       questionFile, questionFileSha256: sha, startedAt: startedAt.toISOString(),
       removed, questions, ctx: ctxToJson(ctx),
     };
@@ -204,13 +225,18 @@ function verdictIsCurrent(question, record, verdict) {
   return verdict.verdict === verdictOf(question, record, null);
 }
 
+const two = (n) => String(n).padStart(2, "0");
+const localMinute = (d) => `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`;
+
+// maxToolCalls: 주지 않으면 새 실행은 20, 이어 돌리기는 meta.json의 값.
 export async function runEval({
-  questionFile, arms, limit, resumeDir, concurrency = 4, maxToolCalls = 20, runRoot,
+  questionFile, arms, limit, resumeDir, concurrency = 4, maxToolCalls, runRoot,
   mcp, llm, judgeLlm, out, until = null, now = () => new Date(),
 }) {
   const { runDir, meta, ctx, questions, resumed } = await prepareRun({
-    questionFile, arms, limit, resumeDir, runRoot, mcp, llm, judgeLlm, out, now,
+    questionFile, arms, limit, maxToolCalls, resumeDir, runRoot, mcp, llm, judgeLlm, out, now,
   });
+  const callLimit = meta.maxToolCalls;
   const answersFile = join(runDir, FILES.answers);
   const verdictsFile = join(runDir, FILES.verdicts);
   closeCutLine(answersFile);
@@ -219,7 +245,7 @@ export async function runEval({
   async function solve(question, arm) {
     const startedAt = Date.now();
     try {
-      return await solveOne({ question, arm, ctx, llm, mcp, maxToolCalls });
+      return await solveOne({ question, arm, ctx, llm, mcp, maxToolCalls: callLimit });
     } catch (e) {
       out(`오류: ${question.id} · ${ARM_LABELS[arm]} · ${e.message}`);
       return {
@@ -259,21 +285,24 @@ export async function runEval({
   const rejudge = pairs.filter((p) => isDone(p) && !verdictIsCurrent(p.question, records.get(p.key), verdicts.get(p.key)));
 
   out(`실행 폴더: ${runDir}`);
+  if (until) out(`끝 시각: ${localMinute(until)}`);
   if (resumed) out(`이어 돌리기: 끝난 ${pairs.length - todo.length}개는 건너뛰고 ${todo.length}개를 풉니다.`);
 
-  await pool(rejudge, concurrency, async ({ question, arm, key }) => {
+  const beforeEnd = () => !(until && now() >= until);
+  const rejudgeStopped = await pool(rejudge, concurrency, async ({ question, arm, key }) => {
     const verdict = await judge(question, records.get(key));
     out(`[다시 채점] ${question.id} · ${ARM_LABELS[arm]} · ${VERDICT_LABELS[verdict]}`);
-  });
+  }, beforeEnd);
 
   let finished = 0;
-  const stopped = await pool(todo, concurrency, async ({ question, arm }) => {
+  const solveStopped = await pool(todo, concurrency, async ({ question, arm }) => {
     const record = await solve(question, arm);
     appendLine(answersFile, record);
     const verdict = await judge(question, record);
     finished += 1;
     out(`[${finished}/${todo.length}] ${question.id} · ${ARM_LABELS[arm]} · ${VERDICT_LABELS[verdict]}`);
-  }, () => !(until && now() >= until));
+  }, beforeEnd);
+  const stopped = rejudgeStopped || solveStopped;
 
   const summary = rebuildReport(runDir);
   for (const line of renderScoreboard(summary).trimEnd().split("\n")) out(line);
@@ -286,6 +315,11 @@ export async function runEval({
   }).filter((l) => !already.has(`${l.qid}|${l.arm}`));
   appendLedger(ledgerPath, fresh);
   if (fresh.length > 0) out(`누적 파일에 ${fresh.length}줄 덧붙임: ${ledgerPath}`);
-  if (stopped) out(`이어서 돌리려면: node scripts/wiki-eval/eval.mjs run ${questionFile} --resume ${runDir}`);
+  out(`결과 파일: ${join(runDir, FILES.report)}`);
+  // 끝 시각에 멈췄거나, 기반 오류·채점 실패가 남았으면 이어 돌려서 마저 끝낼 수 있다.
+  const leftover = Object.values(summary.arms).some((e) => e.infra > 0 || e.unjudged > 0);
+  if (stopped || summary.pending > 0 || leftover) {
+    out(`이어서 돌리려면: node scripts/wiki-eval/eval.mjs run ${questionFile} --resume ${runDir}`);
+  }
   return { runDir, summary };
 }

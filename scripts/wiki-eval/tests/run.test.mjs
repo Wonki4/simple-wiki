@@ -171,12 +171,13 @@ test("질문 2개 × 방식 3개를 풀고 점수표를 쓴다", async () => {
 
   const meta = JSON.parse(readFileSync(join(r.runDir, "meta.json"), "utf8"));
   assert.deepEqual(Object.keys(meta), [
-    "runId", "space", "model", "judgeModel", "arms", "limit", "questionFile", "questionFileSha256", "startedAt", "removed", "questions", "ctx",
+    "runId", "space", "model", "judgeModel", "arms", "limit", "maxToolCalls", "questionFile", "questionFileSha256", "startedAt", "removed", "questions", "ctx",
   ]);
   assert.equal(meta.runId, r.runDir.split("/").at(-1));
   assert.match(meta.runId, /^\d{8}-\d{6}$/);
   assert.deepEqual(meta.arms, ["source", "wiki", "wiki-first"]);
   assert.equal(meta.limit, null);
+  assert.equal(meta.maxToolCalls, 20);
   assert.match(meta.questionFileSha256, /^[0-9a-f]{64}$/);
   assert.deepEqual(meta.questions.map((x) => x.id), ["q1", "q2"]);
   assert.deepEqual(meta.ctx.sourceDocs, [{ slug: "d1", title: "배포 절차", version: 1 }]);
@@ -448,9 +449,10 @@ test("이어 돌린 실행은 이미 적은 줄을 다시 쓰지 않는다", asy
   const file = ledgerFile(first.runRoot);
   const written = readJsonl(file);
   assert.ok(written.length > 0 && written.length < 3);
-  // 끝 시각에 멈춘 실행은 누적 파일 줄 다음에 이어서 돌리는 안내가 마지막이다
+  // 끝 시각에 멈춘 실행은 누적 파일 줄, 결과 파일 줄 다음에 이어서 돌리는 안내가 마지막이다
   assert.ok(first.lines.at(-1).includes("--resume"));
-  assert.ok(first.lines.at(-2).startsWith("누적 파일에"));
+  assert.ok(first.lines.at(-2).startsWith("결과 파일:"));
+  assert.ok(first.lines.at(-3).startsWith("누적 파일에"));
 
   const again = await run({ qf: { dir: first.dir, file: first.file }, runRoot: first.runRoot, args: { resumeDir: first.runDir }, llm: failingSolver() });
   const rows = readJsonl(file);
@@ -459,4 +461,145 @@ test("이어 돌린 실행은 이미 적은 줄을 다시 쓰지 않는다", asy
   assert.deepEqual(rows.map((r) => `${r.qid}/${r.arm}`), ["q1/source", "q1/wiki", "q1/wiki-first"]);
   assert.deepEqual(rows.slice(0, written.length), written);
   assert.ok(again.lines.some((l) => l.startsWith("누적 파일에")));
+});
+
+// ---- 이어 돌리기: 처음 실행의 설정을 지킨다 ----
+
+// 끝 시각이 이미 지나 아무것도 풀지 않은 실행 폴더를 만든다.
+const PAST = { until: new Date(2026, 11, 16, 7, 0), now: () => new Date(2026, 11, 16, 8, 0) };
+const emptyRun = (args = {}, over = {}) => run({ qf: questionFile([Q1]), ...over, args: { arms: ["source"], ...PAST, ...args } });
+const resumeOf = (first, args = {}, over = {}) =>
+  run({ qf: { dir: first.dir, file: first.file }, runRoot: first.runRoot, ...over, args: { resumeDir: first.runDir, ...args } });
+// 도구만 계속 부르고 답하지 않는 모델. 기록의 호출 수가 곧 한도다.
+const looping = (model) => fakeLlmFn(({ tools }) => assistant(toolCall(tools[0].function.name, {})), model ? { model } : undefined);
+const metaOf = (r) => JSON.parse(readFileSync(join(r.runDir, "meta.json"), "utf8"));
+
+test("도구 호출 한도를 meta.json에 적고 이어 돌릴 때 그 값을 쓴다", async () => {
+  const first = await emptyRun({ maxToolCalls: 3 });
+  assert.equal(metaOf(first).maxToolCalls, 3);
+  const again = await resumeOf(first, { maxToolCalls: 5 }, { llm: looping() });
+  assert.ok(again.lines.includes("이어 돌리기: 도구 호출 한도는 처음 실행대로 3회를 씁니다."), again.lines.join("\n"));
+  assert.deepEqual(again.answers.map((a) => [a.status, a.failure, a.calls.length]), [["failed", "limit", 3]]);
+  assert.equal(metaOf(again).maxToolCalls, 3);
+
+  // 같은 값이거나 주지 않으면 알리지 않는다
+  for (const args of [{ maxToolCalls: 3 }, {}]) {
+    const r = await resumeOf(await emptyRun({ maxToolCalls: 3 }), args, { llm: looping() });
+    assert.ok(!r.lines.some((l) => l.includes("도구 호출 한도")), JSON.stringify(args));
+    assert.equal(r.answers[0].calls.length, 3);
+  }
+  // 새 실행에서 주지 않으면 20
+  assert.equal(metaOf(await emptyRun()).maxToolCalls, 20);
+});
+
+test("한도가 적히지 않은 예전 meta.json이면 이번에 준 값을 쓴다", async () => {
+  const first = await emptyRun({ maxToolCalls: 3 });
+  const meta = metaOf(first);
+  delete meta.maxToolCalls;
+  writeFileSync(join(first.runDir, "meta.json"), JSON.stringify(meta));
+  const again = await resumeOf(first, { maxToolCalls: 2 }, { llm: looping() });
+  assert.ok(!again.lines.some((l) => l.includes("도구 호출 한도")));
+  assert.equal(again.answers[0].calls.length, 2);
+  assert.equal(metaOf(again).maxToolCalls, 2);
+});
+
+test("이어 돌리기: 답 모델이나 채점 모델이 다르면 시작하지 않는다", async () => {
+  const first = await emptyRun();
+  await assert.rejects(
+    resumeOf(first, {}, { llm: looping("model-B") }),
+    (e) => e instanceof SetupError && e.message.includes("fake-model") && e.message.includes("model-B") && e.message.includes("새 실행"),
+  );
+  await assert.rejects(
+    resumeOf(first, {}, { judgeLlm: fakeLlmFn(() => assistantText("x"), { model: "judge-B" }) }),
+    (e) => e instanceof SetupError && e.message.includes("judge-model") && e.message.includes("judge-B") && e.message.includes("새 실행"),
+  );
+  assert.ok(!existsSync(join(first.runDir, "answers.jsonl")));
+});
+
+test("이어 돌리기: 끝 시각이 지났으면 다시 채점도 하지 않는다", async () => {
+  const first = await emptyRun();
+  const line = (o) => `${JSON.stringify(o)}\n`;
+  writeFileSync(join(first.runDir, "answers.jsonl"),
+    line({ qid: "q1", arm: "source", status: "answered", answer: "금요일", citations: [], calls: [], usage: null, model: "fake-model", at: "x", ms: 1 }));
+  writeFileSync(join(first.runDir, "verdicts.jsonl"), line({ qid: "q1", arm: "source", verdict: "unjudged", judgeModel: "judge-model", at: "x" }));
+  const again = await resumeOf(first, { ...PAST });
+  assert.equal(again.judgeLlm.requests.length, 0);
+  assert.equal(again.verdicts.length, 1);
+  assert.equal(again.lines.at(-1), `이어서 돌리려면: node scripts/wiki-eval/eval.mjs run ${first.file} --resume ${first.runDir}`);
+});
+
+test("끝 시각을 주면 실행 폴더 다음 줄에 실제 끝 시각을 찍는다", async () => {
+  const r = await emptyRun();
+  const i = r.lines.indexOf(`실행 폴더: ${r.runDir}`);
+  assert.equal(r.lines[i + 1], "끝 시각: 2026-12-16 07:00");
+  const plain = await run({ args: { arms: ["source"] } });
+  assert.ok(!plain.lines.some((l) => l.startsWith("끝 시각:")));
+});
+
+test("끝에 결과 파일을 알리고, 남은 일이 있으면 이어 돌리는 명령을 맨 끝에 찍는다", async () => {
+  // 다 끝났으면 결과 파일이 마지막 줄이다
+  const done = await run({ args: { arms: ["source"] } });
+  assert.equal(done.lines.at(-1), `결과 파일: ${join(done.runDir, "report.md")}`);
+  assert.ok(!done.lines.some((l) => l.startsWith("이어서 돌리려면")));
+
+  // 채점 실패가 남으면 이어 돌리는 명령이 마지막 줄이다
+  const unjudged = await run({ judgeLlm: judge({ fail: () => assistantText("모름") }), args: { arms: ["source"] } });
+  assert.equal(unjudged.lines.at(-2), `결과 파일: ${join(unjudged.runDir, "report.md")}`);
+  assert.equal(unjudged.lines.at(-1), `이어서 돌리려면: node scripts/wiki-eval/eval.mjs run ${unjudged.file} --resume ${unjudged.runDir}`);
+
+  // 기반 오류가 남아도 그렇다
+  const broken = fakeLlmFn(() => { throw new InfraError("llm_5xx", "서버"); });
+  const infra = await run({ llm: broken, args: { arms: ["source"] } });
+  assert.equal(infra.summary.arms.source.infra, 2);
+  assert.ok(infra.lines.at(-1).startsWith("이어서 돌리려면:"));
+
+  // 점수표 → 누적 파일 → 결과 파일 → 이어 돌리기 순서
+  const failing = await run({
+    qf: questionFile([Q1, q("q3")]), llm: solver({ "q3 질문": "text" }), judgeLlm: judge({ fail: () => assistantText("모름") }), args: { arms: ["source"] },
+  });
+  assert.ok(failing.lines.at(-3).startsWith("누적 파일에"));
+  assert.ok(failing.lines.at(-2).startsWith("결과 파일:"));
+  assert.ok(failing.lines.at(-1).startsWith("이어서 돌리려면:"));
+});
+
+test("고른 방식의 도구가 서버에 없으면 시작하지 않는다", async () => {
+  const runRoot = tempRoot();
+  const mcp = wikiMcp({ tools: SEVEN.filter((n) => n !== "list_wiki_pages" && n !== "get_wiki_page") });
+  await assert.rejects(
+    run({ runRoot, mcp, args: { arms: ["source", "wiki"] } }),
+    (e) => e instanceof SetupError && e.message.includes("list_wiki_pages") && e.message.includes("get_wiki_page") && !e.message.includes("search_pages"),
+  );
+  assert.deepEqual(readdirSync(runRoot), []);
+  assert.equal(mcp.calls.length, 0);
+  // 원문만이면 필요한 도구가 다 있으므로 돈다
+  const ok = await run({ runRoot, mcp: wikiMcp({ tools: SEVEN.filter((n) => n !== "list_wiki_pages" && n !== "get_wiki_page") }), args: { arms: ["source"] } });
+  assert.equal(ok.answers.length, 2);
+});
+
+test("check: 채점 모델이 다르면 채점 모델도 도구 호출을 확인한다", async () => {
+  const qf = questionFile([Q1]).file;
+  const { lines, out } = collect();
+  const judgeOk = fakeLlm([assistant(toolCall("ping", {}))], { model: "judge-x" });
+  assert.equal(await checkSetup({ questionFile: qf, mcp: wikiMcp(), llm: pingLlm(), judgeLlm: judgeOk, out }), true);
+  assert.ok(lines.includes("통과: LLM 도구 호출 (fake-model)"));
+  assert.ok(lines.includes("통과: 채점 모델 도구 호출 (judge-x)"));
+  assert.ok(lines.indexOf("통과: 채점 모델 도구 호출 (judge-x)") > lines.indexOf("통과: LLM 도구 호출 (fake-model)"));
+  assert.deepEqual(judgeOk.requests[0].tools.map((t) => t.function.name), ["ping"]);
+
+  const { lines: l2, out: o2 } = collect();
+  const noTools = fakeLlm([assistantText("pong")], { model: "judge-x" });
+  assert.equal(await checkSetup({ questionFile: qf, mcp: wikiMcp(), llm: pingLlm(), judgeLlm: noTools, out: o2 }), false);
+  assert.ok(l2.includes("실패: 채점 모델 도구 호출 (judge-x): 엔드포인트가 도구 호출을 돌려주지 않았습니다."), l2.join("\n"));
+
+  const { lines: l3, out: o3 } = collect();
+  const down = fakeLlm([new InfraError("llm_4xx", "LLM 요청이 거절되었습니다 (HTTP 404): no model")], { model: "judge-x" });
+  assert.equal(await checkSetup({ questionFile: qf, mcp: wikiMcp(), llm: pingLlm(), judgeLlm: down, out: o3 }), false);
+  assert.ok(l3.includes("실패: 채점 모델 도구 호출 (judge-x): 엔드포인트 오류 (llm_4xx): LLM 요청이 거절되었습니다 (HTTP 404): no model"), l3.join("\n"));
+
+  // 같은 모델이면 한 번만 묻고 줄을 더하지 않는다
+  const { lines: l4, out: o4 } = collect();
+  const same = fakeLlm([], { model: "fake-model" });
+  assert.equal(await checkSetup({ questionFile: qf, mcp: wikiMcp(), llm: pingLlm(), judgeLlm: same, out: o4 }), true);
+  assert.equal(same.requests.length, 0);
+  assert.ok(!l4.some((l) => l.includes("채점 모델")));
 });
