@@ -7,13 +7,15 @@ import { PageConflictError } from "@/lib/page-edits";
 import { rejectWikiPage } from "@/lib/wiki-page-guard";
 import { wikiWriteNoticeOrNull } from "@/lib/wiki-pages";
 
+// route handler의 slug는 Next가 이미 한 번 디코딩한 값이다. 다시 디코딩하면 두 번 인코딩한 주소가
+// 다른 문서로 풀리고 %가 든 값에서 예외가 난다. (화면 page.tsx의 params는 인코딩된 채로 온다.)
+
 // GET /api/spaces/{spaceKey}/pages/{slug} — 페이지 마크다운 원문
 export async function GET(
   req: NextRequest,
   ctx: { params: Promise<{ spaceKey: string; slug: string }> },
 ) {
-  const { spaceKey, slug: rawSlug } = await ctx.params;
-  const slug = decodeURIComponent(rawSlug);
+  const { spaceKey, slug } = await ctx.params;
   const auth = await requireApiSpaceRole(req, spaceKey, "viewer");
   if (!auth.ok) return auth.response;
 
@@ -65,8 +67,7 @@ export async function PUT(
   req: NextRequest,
   ctx: { params: Promise<{ spaceKey: string; slug: string }> },
 ) {
-  const { spaceKey, slug: rawSlug } = await ctx.params;
-  const slug = decodeURIComponent(rawSlug);
+  const { spaceKey, slug } = await ctx.params;
   const auth = await requireApiSpaceRole(req, spaceKey, "editor");
   if (!auth.ok) return auth.response;
   const wikiPage = await rejectWikiPage(auth.space.id, slug);
@@ -121,8 +122,7 @@ export async function DELETE(
   req: NextRequest,
   ctx: { params: Promise<{ spaceKey: string; slug: string }> },
 ) {
-  const { spaceKey, slug: rawSlug } = await ctx.params;
-  const slug = decodeURIComponent(rawSlug);
+  const { spaceKey, slug } = await ctx.params;
   const auth = await requireApiSpaceRole(req, spaceKey, "editor");
   if (!auth.ok) return auth.response;
   const wikiPage = await rejectWikiPage(auth.space.id, slug);

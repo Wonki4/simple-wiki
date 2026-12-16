@@ -6,15 +6,9 @@ import { saveTimeline } from "@/lib/timeline-write";
 import { rejectWikiPage } from "@/lib/wiki-page-guard";
 
 export async function PUT(request: NextRequest, ctx: { params: Promise<{ spaceKey: string; slug: string }> }) {
-  const { spaceKey, slug: rawSlug } = await ctx.params;
+  const { spaceKey, slug } = await ctx.params;
   const auth = await requireApiSpaceRole(request, spaceKey, "editor", { actorPermissionsOnly: true });
   if (!auth.ok) return auth.response;
-  let slug: string;
-  try {
-    slug = decodeURIComponent(rawSlug);
-  } catch {
-    return Response.json({ error: "페이지 주소가 올바르지 않습니다." }, { status: 400 });
-  }
   const wikiPage = await rejectWikiPage(auth.space.id, slug);
   if (wikiPage) return wikiPage;
   try {
