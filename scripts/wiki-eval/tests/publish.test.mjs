@@ -20,7 +20,7 @@ const baseMeta = (questions) => ({
   ctx: { space: "s", wikiSources: [], wikiPageSlugs: [], roleSlugs: [], changedSources: [], sourceDocs: [{ slug: "d1", title: "D1", version: 1 }] },
 });
 
-// 질문 3개 중 2개만 풀고 채점한 실행 폴더.
+// 질문 3개 중 2개만 풀고 채점한 실행 폴더. 마지막 기록은 q2의 답이 끝난 15:03:08.000Z다.
 function runFolder() {
   const dir = mkdtempSync(join(TMP, "run-"));
   const src = [{ slug: "d1", version: 1 }];
@@ -30,12 +30,12 @@ function runFolder() {
     { id: "q3", question: "질문 셋", expect: "answer", points: ["p"], sources: src },
   ])));
   writeFileSync(join(dir, "answers.jsonl"), jsonl([
-    { qid: "q1", arm: "wiki", status: "answered", answer: "틀린 답", calls: [], usage: { prompt_tokens: 10, completion_tokens: 4, total_tokens: 14 } },
-    { qid: "q2", arm: "wiki", status: "answered", answer: "지어낸 답", calls: [], usage: { prompt_tokens: 20, completion_tokens: 8, total_tokens: 28 } },
+    { qid: "q1", arm: "wiki", status: "answered", answer: "틀린 답", calls: [], usage: { prompt_tokens: 10, completion_tokens: 4, total_tokens: 14 }, at: "2026-12-16T15:02:50.000Z", ms: 4000 },
+    { qid: "q2", arm: "wiki", status: "answered", answer: "지어낸 답", calls: [], usage: { prompt_tokens: 20, completion_tokens: 8, total_tokens: 28 }, at: "2026-12-16T15:03:00.000Z", ms: 8000 },
   ]));
   writeFileSync(join(dir, "verdicts.jsonl"), jsonl([
-    { qid: "q1", arm: "wiki", verdict: "wrong", judgeModel: "j", at: "x" },
-    { qid: "q2", arm: "wiki", verdict: "fabricated", judgeModel: "j", at: "x" },
+    { qid: "q1", arm: "wiki", verdict: "wrong", judgeModel: "j", at: "2026-12-16T15:02:59.000Z" },
+    { qid: "q2", arm: "wiki", verdict: "fabricated", judgeModel: "j", at: "2026-12-16T15:03:06.500Z" },
   ]));
   return dir;
 }
@@ -70,6 +70,30 @@ test("올릴 내용: 시작, 결과, 상태", () => {
     { qid: "q2", question: "질문 둘", arm: "wiki", armLabel: "위키만", verdict: "fabricated", verdictLabel: "지어냄", cause: null, causeLabel: null, answer: "지어낸 답" },
   ]);
   assert.deepEqual(p.usage, { promptTokens: 30, completionTokens: 12 });
+  assert.equal(p.finishedAt, "2026-12-16T15:03:08.000Z"); // q2의 답: 15:03:00 + 8초
+});
+
+test("끝난 시각: 모든 줄 가운데 가장 늦은 기록, 기록이 없으면 null", () => {
+  const empty = mkdtempSync(join(TMP, "empty-"));
+  writeFileSync(join(empty, "meta.json"), JSON.stringify(baseMeta([{ id: "q1", question: "질문", expect: "absent" }])));
+  assert.equal(resultPayload({ runDir: empty, summary: rebuildReport(empty), status: "partial" }).finishedAt, null);
+
+  const dir = runFolder();
+  writeFileSync(join(dir, "answers.jsonl"), jsonl([
+    // 같은 짝의 앞선 줄도 센다. 읽히지 않는 시각과 숫자가 아닌 ms는 건너뛴다.
+    { qid: "q1", arm: "wiki", status: "infra", answer: null, calls: [], at: "2026-12-16T15:10:00.000Z", ms: 2000 },
+    { qid: "q1", arm: "wiki", status: "answered", answer: "틀린 답", calls: [], at: "2026-12-16T15:02:50.000Z", ms: 4000 },
+    { qid: "q2", arm: "wiki", status: "answered", answer: "지어낸 답", calls: [], at: "2026-12-16T15:20:00.000Z", ms: "8000" },
+    { qid: "q2", arm: "wiki", status: "answered", answer: "지어낸 답", calls: [], at: "어제", ms: 1 },
+  ]));
+  writeFileSync(join(dir, "verdicts.jsonl"), jsonl([
+    { qid: "q1", arm: "wiki", verdict: "wrong", judgeModel: "j", at: "2026-12-16T15:10:01.250Z" },
+    { qid: "q2", arm: "wiki", verdict: "fabricated", judgeModel: "j", at: "x" },
+  ]));
+  assert.equal(resultPayload({ runDir: dir, summary: rebuildReport(dir), status: "partial" }).finishedAt, "2026-12-16T15:10:02.000Z");
+
+  writeFileSync(join(dir, "verdicts.jsonl"), jsonl([{ qid: "q1", arm: "wiki", verdict: "wrong", judgeModel: "j", at: "2026-12-16T15:30:00.000Z" }]));
+  assert.equal(resultPayload({ runDir: dir, summary: rebuildReport(dir), status: "partial" }).finishedAt, "2026-12-16T15:30:00.000Z");
 });
 
 test("상태: 다 풀고 남은 오류가 없으면 done, 끝 시각에 멈췄으면 partial", () => {
@@ -82,7 +106,7 @@ test("상태: 다 풀고 남은 오류가 없으면 done, 끝 시각에 멈췄�
 
 test("실패한 실행의 내용은 이유 한 줄만 싣는다", () => {
   const p = failedPayload({ failure: `첫 줄\n둘째 줄 ${"가".repeat(600)}`, done: 1, total: 3 });
-  assert.deepEqual([p.status, p.done, p.total, p.summary, p.board, p.wrong, p.wrongTotal, p.usage], ["failed", 1, 3, null, null, [], 0, null]);
+  assert.deepEqual([p.status, p.done, p.total, p.summary, p.board, p.wrong, p.wrongTotal, p.usage, p.finishedAt], ["failed", 1, 3, null, null, [], 0, null, null]);
   assert.ok(!p.failure.includes("\n") && p.failure.startsWith("첫 줄 둘째 줄") && [...p.failure].length <= 500);
 });
 

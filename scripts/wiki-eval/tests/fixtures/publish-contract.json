@@ -200,7 +200,8 @@
     "usage": {
       "promptTokens": 30,
       "completionTokens": 12
-    }
+    },
+    "finishedAt": "2026-12-16T15:03:08.000Z"
   },
   "failed": {
     "status": "failed",
@@ -211,6 +212,7 @@
     "board": null,
     "wrong": [],
     "wrongTotal": 0,
-    "usage": null
+    "usage": null,
+    "finishedAt": null
   }
 }

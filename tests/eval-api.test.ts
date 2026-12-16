@@ -56,7 +56,7 @@ beforeEach(() => {
   m.resolveApiActor.mockResolvedValue(admin);
   m.rateLimitResponse.mockReturnValue(null);
   m.prisma.space.findUnique.mockResolvedValue({ id: "space-1" });
-  m.prisma.evalRun.findUnique.mockResolvedValue({ id: "run-1", spaceId: "space-1" });
+  m.prisma.evalRun.findUnique.mockResolvedValue({ id: "run-1", spaceId: "space-1", startedAt: new Date(contract.start.startedAt) });
   m.prisma.evalRun.create.mockResolvedValue({ id: "run-1" });
   m.prisma.evalRun.update.mockResolvedValue({ id: "run-1" });
   m.prisma.evalRun.updateMany.mockResolvedValue({ count: 1 });
@@ -167,6 +167,21 @@ describe("진행과 결과", () => {
       status: "failed", failure: "모델이 도구 호출을 돌려주지 않았습니다.", accuracyText: null,
     });
     expect(m.prisma.evalWrongAnswer.createMany).not.toHaveBeenCalled();
+  });
+
+  it("끝난 시각은 측정 도구가 적은 시각, 없으면 받은 시각, 시작보다 이르면 시작 시각", async () => {
+    expect((await call.result(contract.result)).status).toBe(200);
+    expect(m.prisma.evalRun.update.mock.calls[0][0].data.finishedAt).toEqual(new Date("2026-12-16T15:03:08.000Z"));
+
+    const { saveResult } = await import("@/lib/eval-store");
+    const { parseRunResult } = await import("@/lib/eval-input");
+    const now = new Date("2026-12-17T00:00:00Z");
+    const { finishedAt: _drop, ...without } = contract.result;
+    await saveResult(admin as never, "run-1", parseRunResult(without), now);
+    expect(m.prisma.evalRun.update.mock.calls[1][0].data.finishedAt).toEqual(now);
+
+    await saveResult(admin as never, "run-1", parseRunResult({ ...contract.result, finishedAt: "2026-12-16T15:00:00.000Z" }), now);
+    expect(m.prisma.evalRun.update.mock.calls[2][0].data.finishedAt).toEqual(new Date(contract.start.startedAt));
   });
 
   it("90일 넘은 실행의 답 글을 비운다", async () => {

@@ -56,9 +56,20 @@ function fitWrong(payload) {
   }
 }
 
+// 실행 폴더에 적힌 가장 늦은 시각(ISO). 답 줄은 시작 시각 + 걸린 ms, 채점 줄은 그 시각. 없으면 null.
+// 나중에 올려도 걸린 시간이 올린 시각이 아니라 측정이 끝난 시각으로 잡히게 한다.
+function finishedAtOf(answers, verdicts) {
+  let latest = -Infinity;
+  const see = (t) => { if (Number.isFinite(t) && t > latest) latest = t; };
+  for (const a of answers) see(Date.parse(a.at) + (typeof a.ms === "number" ? a.ms : NaN));
+  for (const v of verdicts) see(Date.parse(v.at));
+  return latest === -Infinity ? null : new Date(latest).toISOString();
+}
+
 export function resultPayload({ runDir, summary, status }) {
   const meta = readMeta(runDir);
-  const records = latestByPair(readJsonl(join(runDir, FILES.answers)));
+  const answers = readJsonl(join(runDir, FILES.answers));
+  const records = latestByPair(answers);
   const questions = new Map(meta.questions.map((q) => [q.id, q]));
   const total = meta.questions.length * meta.arms.length;
   const wrong = summary.wrong.slice(0, WRONG_MAX).map((w) => {
@@ -78,6 +89,7 @@ export function resultPayload({ runDir, summary, status }) {
   const payload = {
     status, failure: null, done: total - summary.pending, total, summary, board: scoreboardView(summary),
     wrong, wrongTotal: summary.wrong.length, usage: usageOf(records.values()),
+    finishedAt: finishedAtOf(answers, readJsonl(join(runDir, FILES.verdicts))),
   };
   fitWrong(payload);
   return payload;
@@ -86,7 +98,7 @@ export function resultPayload({ runDir, summary, status }) {
 export function failedPayload({ failure, done, total }) {
   return {
     status: "failed", failure: [...String(failure).replace(/\r\n|\r|\n/g, " ")].slice(0, FAILURE_CHARS).join(""),
-    done, total, summary: null, board: null, wrong: [], wrongTotal: 0, usage: null,
+    done, total, summary: null, board: null, wrong: [], wrongTotal: 0, usage: null, finishedAt: null,
   };
 }
 

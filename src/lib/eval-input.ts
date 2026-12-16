@@ -57,6 +57,7 @@ export type RunResult = {
   wrongTotal: number;
   promptTokens: number | null;
   completionTokens: number | null;
+  finishedAt: Date | null;
 };
 
 const ARMS = ["source", "wiki", "wiki-first"];
@@ -248,5 +249,14 @@ export function parseRunResult(body: unknown): RunResult {
     completionTokens = int(u.completionTokens, "usage.completionTokens", Number.MAX_SAFE_INTEGER);
   }
 
-  return { status, failure, done, total, summary, board, wrong, wrongTotal, promptTokens, completionTokens };
+  // 측정이 실제로 끝난 시각. 없으면 저장할 때 받은 시각을 쓴다.
+  let finishedAt: Date | null = null;
+  if (b.finishedAt !== null && b.finishedAt !== undefined) {
+    finishedAt = typeof b.finishedAt === "string" ? new Date(b.finishedAt) : null;
+    if (finishedAt === null || Number.isNaN(finishedAt.getTime())) {
+      throw new EvalInputError("finishedAt을(를) 날짜로 읽을 수 없습니다.");
+    }
+  }
+
+  return { status, failure, done, total, summary, board, wrong, wrongTotal, promptTokens, completionTokens, finishedAt };
 }

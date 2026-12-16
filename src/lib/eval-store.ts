@@ -68,11 +68,11 @@ export async function openRun(
   return { ok: true, id: run.id, created: true };
 }
 
-async function findTouchableRun(actor: ApiActor, id: string): Promise<Outcome<{}>> {
-  const run = await prisma.evalRun.findUnique({ where: { id }, select: { id: true, spaceId: true } });
+async function findTouchableRun(actor: ApiActor, id: string): Promise<Outcome<{ startedAt: Date }>> {
+  const run = await prisma.evalRun.findUnique({ where: { id }, select: { id: true, spaceId: true, startedAt: true } });
   if (!run) return NO_RUN;
   if (!canTouchSpace(actor, run.spaceId)) return FORBIDDEN;
-  return { ok: true };
+  return { ok: true, startedAt: run.startedAt };
 }
 
 export async function recordProgress(
@@ -101,6 +101,9 @@ export async function saveResult(
   if (!found.ok) return found;
 
   const list = input.board?.list ?? null;
+  // 측정 도구가 적은 끝난 시각을 쓴다(나중에 올려도 걸린 시간이 늘지 않게). 시작보다 이를 수는 없다.
+  const reported = input.finishedAt ?? now;
+  const finishedAt = reported < found.startedAt ? found.startedAt : reported;
   await prisma.$transaction(async (tx) => {
     await tx.evalRun.update({
       where: { id },
@@ -121,7 +124,7 @@ export async function saveResult(
         promptTokens: toBig(input.promptTokens),
         completionTokens: toBig(input.completionTokens),
         heartbeatAt: now,
-        finishedAt: now,
+        finishedAt,
       },
     });
     await tx.evalWrongAnswer.deleteMany({ where: { runId: id } });
