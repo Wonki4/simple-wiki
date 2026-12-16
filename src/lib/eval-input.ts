@@ -72,6 +72,12 @@ function len(text: string): number {
   return [...text].length;
 }
 
+// PostgreSQL의 text와 jsonb는 NUL(\u0000)과 짝 없는 서로게이트를 담지 못한다.
+// 담지 못하는 글이 들어오면 저장이 매번 실패하므로, 다듬기와 길이 검사 전에 걸러 낸다.
+function clean(text: string): string {
+  return text.replaceAll("\u0000", "").toWellFormed();
+}
+
 function clip(text: string, max: number): string {
   const chars = [...text];
   return chars.length <= max ? text : chars.slice(0, max).join("");
@@ -86,7 +92,7 @@ function asObject(value: unknown, label = "본문"): Record<string, unknown> {
 
 function str(value: unknown, field: string, max = 200, opts: { trim?: boolean; allowEmpty?: boolean } = {}): string {
   if (typeof value !== "string") throw new EvalInputError(`${field}은(는) 글자여야 합니다.`);
-  const text = opts.trim ? value.trim() : value;
+  const text = opts.trim ? clean(value).trim() : clean(value);
   if (!opts.allowEmpty && text.length === 0) throw new EvalInputError(`${field}이(가) 비어 있습니다.`);
   if (len(text) > max) throw new EvalInputError(`${field}은(는) ${max}자 이하여야 합니다.`);
   return text;
@@ -95,9 +101,10 @@ function str(value: unknown, field: string, max = 200, opts: { trim?: boolean; a
 function nullableStr(value: unknown, field: string, max: number, truncate = false): string | null {
   if (value === null || value === undefined) return null;
   if (typeof value !== "string") throw new EvalInputError(`${field}은(는) 글자 또는 null이어야 합니다.`);
-  if (truncate) return clip(value, max);
-  if (len(value) > max) throw new EvalInputError(`${field}은(는) ${max}자 이하여야 합니다.`);
-  return value;
+  const text = clean(value);
+  if (truncate) return clip(text, max);
+  if (len(text) > max) throw new EvalInputError(`${field}은(는) ${max}자 이하여야 합니다.`);
+  return text;
 }
 
 function int(value: unknown, field: string, max = COUNT_MAX): number {
@@ -216,10 +223,11 @@ export function parseRunResult(body: unknown): RunResult {
 
   let failure: string | null = null;
   if (status === "failed") {
-    if (typeof b.failure !== "string" || b.failure.trim().length === 0) {
+    const text = typeof b.failure === "string" ? clean(b.failure) : "";
+    if (text.trim().length === 0) {
       throw new EvalInputError("실패한 실행에는 failure(이유)가 필요합니다.");
     }
-    failure = clip(b.failure.replace(/\s*[\r\n]+\s*/g, " "), 500);
+    failure = clip(text.replace(/\s*[\r\n]+\s*/g, " "), 500);
   }
 
   let summary: Record<string, unknown> | null = null;

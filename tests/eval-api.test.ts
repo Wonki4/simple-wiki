@@ -205,6 +205,50 @@ describe("진행과 결과", () => {
   });
 });
 
+describe("알 수 없는 오류", () => {
+  function failStore(error: unknown) {
+    m.prisma.space.findUnique.mockRejectedValue(error);
+    m.prisma.evalRun.findUnique.mockRejectedValue(error);
+  }
+
+  it.each(["runs", "progress", "result"] as const)("고정 문구로 500을 주고 오류 코드만 찍는다 (%s)", async (route) => {
+    failStore(Object.assign(new Error("비밀 답 글"), { code: "P2022", meta: { column: "비밀 답 글" } }));
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const res = await call[route](bodies[route]);
+      expect(res.status).toBe(500);
+      expect(await res.json()).toEqual({ error: "저장하지 못했습니다." });
+      expect(spy).toHaveBeenCalledWith("[eval] 저장 실패:", "P2022");
+      for (const args of spy.mock.calls) for (const arg of args) expect(String(arg)).not.toContain("비밀 답 글");
+      expect(JSON.stringify(spy.mock.calls)).not.toContain("비밀 답 글");
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("코드가 없는 오류는 생성자 이름을 찍는다", async () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      failStore(new Error("x"));
+      expect((await call.result(contract.result)).status).toBe(500);
+      expect(spy).toHaveBeenLastCalledWith("[eval] 저장 실패:", "Error");
+      failStore(new TypeError("y"));
+      await call.runs(contract.start);
+      expect(spy).toHaveBeenLastCalledWith("[eval] 저장 실패:", "TypeError");
+      failStore(Object.assign(new Error("z"), { code: "ECONNRESET" }));
+      await call.progress(contract.progress);
+      expect(spy).toHaveBeenLastCalledWith("[eval] 저장 실패:", "Error");
+      failStore("비밀 답 글");
+      const res = await call.result(contract.result);
+      expect(res.status).toBe(500);
+      expect(spy).toHaveBeenLastCalledWith("[eval] 저장 실패:", "Error");
+      expect(JSON.stringify(spy.mock.calls)).not.toMatch(/비밀 답 글|"x"|"y"|"z"/);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});
+
 describe("입력", () => {
   it.each(["runs", "progress", "result"] as const)("본문이 한도를 넘으면 413 (%s)", async (route) => {
     const res = await call[route](bodies[route], { "content-length": String(EVAL_BODY_LIMIT + 1) });
