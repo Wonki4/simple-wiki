@@ -34,21 +34,21 @@ export function EvalHistory({ spaces, space, scores, list, model, detail, missin
   return (
     <>
       <section className="settings-section">
-        <form method="get" action="/eval" className="flex flex-wrap items-center gap-2">
+        <form method="get" action="/eval" className="eval-picker flex flex-wrap items-center gap-x-3 gap-y-2">
           <label htmlFor="eval-space">스페이스</label>
           <select id="eval-space" name="space" className="select" defaultValue={space.key}>
             {spaces.map((s) => (
               <option key={s.id} value={s.key}>{s.key} · {s.name}</option>
             ))}
           </select>
-          <button className="btn">보기</button>
+          <button className="btn btn-ghost">보기</button>
         </form>
       </section>
 
       <section className="settings-section">
         <h2 className="section-title">모델별 최근 점수</h2>
         <div className="settings-table-wrap">
-          <table className="dtable settings-table">
+          <table className="dtable settings-table eval-table">
             <thead>
               <tr>
                 <th>답 모델</th>
@@ -80,7 +80,7 @@ export function EvalHistory({ spaces, space, scores, list, model, detail, missin
 
       <section className="settings-section">
         <h2 className="section-title">실행 이력</h2>
-        <form method="get" action="/eval" className="flex flex-wrap items-center gap-2">
+        <form method="get" action="/eval" className="eval-picker mt-4 flex flex-wrap items-center gap-x-3 gap-y-2">
           <input type="hidden" name="space" value={space.key} />
           <label htmlFor="eval-model">답 모델</label>
           <select id="eval-model" name="model" className="select" defaultValue={model ?? ""}>
@@ -89,10 +89,10 @@ export function EvalHistory({ spaces, space, scores, list, model, detail, missin
               <option key={m} value={m}>{m}</option>
             ))}
           </select>
-          <button className="btn">거르기</button>
+          <button className="btn btn-ghost">거르기</button>
         </form>
         <div className="settings-table-wrap">
-          <table className="dtable settings-table">
+          <table className="dtable settings-table eval-table">
             <thead>
               <tr>
                 <th>시각</th>
@@ -105,9 +105,12 @@ export function EvalHistory({ spaces, space, scores, list, model, detail, missin
             </thead>
             <tbody>
               {list.runs.map((run) => (
-                <tr key={run.id}>
+                <tr key={run.id} aria-current={detail?.id === run.id ? "true" : undefined}>
                   <td data-label="시각" className="whitespace-nowrap">
-                    <Link href={historyHref({ space: space.key, model, page: list.page, run: run.id })}>
+                    <Link
+                      href={`${historyHref({ space: space.key, model, page: list.page, run: run.id })}#run-detail`}
+                      className={detail?.id === run.id ? "font-semibold" : undefined}
+                    >
                       {formatEvalTime(run.startedAt, timeZone)}
                     </Link>
                   </td>
@@ -148,7 +151,7 @@ export function EvalHistory({ spaces, space, scores, list, model, detail, missin
       </section>
 
       {missingRun && (
-        <section className="settings-section">
+        <section id="run-detail" className="settings-section">
           <h2 className="section-title">실행 상세</h2>
           <div className="notice notice-warn" role="alert">실행 기록이 없습니다.</div>
         </section>
@@ -183,7 +186,7 @@ function RunDetailView({ detail, space, timeZone }: { detail: RunDetail; space: 
   const shown = detail.wrongAnswers.length;
 
   return (
-    <section className="settings-section">
+    <section id="run-detail" className="settings-section">
       <h2 className="section-title">실행 상세</h2>
       <dl className="mt-3 grid grid-cols-[8rem_minmax(0,1fr)] gap-x-4 gap-y-1">
         {head.map(([label, value]) => (
@@ -199,7 +202,7 @@ function RunDetailView({ detail, space, timeZone }: { detail: RunDetail; space: 
       {board && (
         <>
           <div className="settings-table-wrap">
-            <table className="dtable settings-table">
+            <table className="dtable settings-table eval-table">
               <thead>
                 <tr>
                   {board.columns.map((c, i) => (
@@ -208,17 +211,26 @@ function RunDetailView({ detail, space, timeZone }: { detail: RunDetail; space: 
                 </tr>
               </thead>
               <tbody>
-                {board.rows.map((r, i) => (
-                  <tr key={i}>
-                    {board.columns.map((c, j) => {
-                      const text = r.cells[j] ?? "";
-                      const cls = j === 0 ? (r.sub ? "pl-6" : "") : "whitespace-nowrap";
-                      return (
-                        <td key={j} data-label={c} className={cls || undefined}>{text}</td>
-                      );
-                    })}
-                  </tr>
-                ))}
+                {board.rows.map((r, i) => {
+                  let last = r.cells.length - 1;
+                  while (last > 0 && r.cells[last] === "") last--;
+                  const shown = r.cells.slice(0, last + 1);
+                  const rest = board.columns.length - shown.length;
+                  return (
+                    <tr key={i}>
+                      {shown.map((text, j) => (
+                        <td
+                          key={j}
+                          data-label={board.columns[j]}
+                          className={j === 0 ? (r.sub ? "whitespace-nowrap pl-6" : "whitespace-nowrap") : "whitespace-nowrap"}
+                        >
+                          {text}
+                        </td>
+                      ))}
+                      {rest > 0 && <td colSpan={rest} />}
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -243,7 +255,7 @@ function RunDetailView({ detail, space, timeZone }: { detail: RunDetail; space: 
             </p>
           )}
           <div className="settings-table-wrap">
-            <table className="dtable settings-table">
+            <table className="dtable settings-table eval-table">
               <thead>
                 <tr>
                   <th>질문</th>
@@ -256,13 +268,13 @@ function RunDetailView({ detail, space, timeZone }: { detail: RunDetail; space: 
               <tbody>
                 {detail.wrongAnswers.map((w, i) => (
                   <tr key={`${w.qid}-${i}`}>
-                    <td data-label="질문" className="whitespace-pre-wrap break-words">
+                    <td data-label="질문" className="min-w-[16rem] whitespace-pre-wrap break-words">
                       <span className="muted">{w.qid}</span>{" "}{w.question}
                     </td>
                     <td data-label="방식">{w.armLabel}</td>
                     <td data-label="판정">{w.verdictLabel}</td>
                     <td data-label="원인">{w.causeLabel ?? "-"}</td>
-                    <td data-label="답" className="whitespace-pre-wrap break-words">{w.answer ?? "-"}</td>
+                    <td data-label="답" className="min-w-[16rem] whitespace-pre-wrap break-words">{w.answer ?? "-"}</td>
                   </tr>
                 ))}
               </tbody>

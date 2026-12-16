@@ -939,6 +939,16 @@ mark {
 .settings-table th { font-family: var(--font-sans); letter-spacing: 0; }
 .settings-table .key { font-size: inherit; border: 0; background: none; padding: 0; }
 .settings-row-actions { text-align: right; }
+/* 답변 측정 표: 600px를 넘으면 칸 너비를 내용에 맞춘다. 좁은 화면은 위 카드 배치를 그대로 쓴다. */
+@media (min-width: 601px) {
+  .settings-table.eval-table { table-layout: auto; }
+  .settings-table.eval-table th { white-space: nowrap; }
+  .settings-table.eval-table :is(th, td) { overflow-wrap: break-word; vertical-align: top; padding-right: 1.25rem; }
+  .eval-picker .select { width: 18rem; max-width: 100%; }
+}
+@media (max-width: 600px) {
+  .settings-table.eval-table td:empty { display: none; }
+}
 .settings-role { white-space: nowrap; font-weight: 600; }
 .settings-danger { border: 1px solid var(--danger-border); border-radius: var(--radius); padding: 1.25rem; margin-top: 2.5rem; }
 .settings-danger h2 { color: var(--danger); }
