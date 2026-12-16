@@ -271,9 +271,9 @@ function RunDetailView({ detail, space, timeZone }: { detail: RunDetail; space: 
                     <td data-label="질문" className="min-w-[16rem] whitespace-pre-wrap break-words">
                       <span className="muted">{w.qid}</span>{" "}{w.question}
                     </td>
-                    <td data-label="방식">{w.armLabel}</td>
-                    <td data-label="판정">{w.verdictLabel}</td>
-                    <td data-label="원인">{w.causeLabel ?? "-"}</td>
+                    <td data-label="방식" className="whitespace-nowrap">{w.armLabel}</td>
+                    <td data-label="판정" className="whitespace-nowrap">{w.verdictLabel}</td>
+                    <td data-label="원인" className="whitespace-nowrap">{w.causeLabel ?? "-"}</td>
                     <td data-label="답" className="min-w-[16rem] whitespace-pre-wrap break-words">{w.answer ?? "-"}</td>
                   </tr>
                 ))}
