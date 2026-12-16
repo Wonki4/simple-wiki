@@ -944,6 +944,7 @@ mark {
   .settings-table.eval-table { table-layout: auto; }
   .settings-table.eval-table th { white-space: nowrap; }
   .settings-table.eval-table :is(th, td) { overflow-wrap: break-word; vertical-align: top; padding-right: 1.25rem; }
+  .settings-table.eval-table :is(th, td).num { text-align: right; }
   .eval-picker .select { width: 18rem; max-width: 100%; }
 }
 @media (max-width: 600px) {

@@ -248,4 +248,49 @@ describe("EvalHistory", () => {
       expect(cell(l)).toContain("whitespace-pre-wrap");
     }
   });
+
+  it("숫자 칸: 지어냄과 점수표 셋째 열부터는 num, 정확도는 고정폭 숫자만", () => {
+    const board = {
+      warning: null,
+      title: "t",
+      counts: "c",
+      removed: [],
+      columns: ["방식", "정확도 (95% 구간)", "불완전", "답한 비율"],
+      rows: [{ sub: false, cells: ["위키 먼저", "84.8% 28/33 (69~94%)", "2", "23/24"] }],
+      notes: [],
+      list: null,
+    };
+    const html = render({ detail: detail({ board }) });
+    const classOf = (tag: string) => /class="([^"]*)"/.exec(tag)?.[1].split(" ") ?? [];
+    const ths = (label: string) => [...html.matchAll(new RegExp(`<th([^>]*)>${label}</th>`, "g"))].map((m) => classOf(m[1]));
+    const tds = (label: string) => [...html.matchAll(new RegExp(`<td data-label="${label.replace(/[()]/g, "\\$&")}"([^>]*)>`, "g"))].map((m) => classOf(m[1]));
+
+    expect(ths("지어냄")).toHaveLength(2);
+    for (const c of ths("지어냄")) expect(c).toContain("num");
+    expect(tds("지어냄")).toHaveLength(2);
+    for (const c of tds("지어냄")) expect(c).toEqual(expect.arrayContaining(["num", "tabular-nums"]));
+
+    expect(ths("불완전")[0]).toContain("num");
+    expect(tds("불완전")[0]).toEqual(expect.arrayContaining(["num", "tabular-nums"]));
+    expect(ths("답한 비율")[0]).toContain("num");
+
+    for (const label of ["정확도", "정확도 (95% 구간)", "같은 모델의 앞 실행"]) {
+      const cells = tds(label);
+      expect(cells.length, label).toBeGreaterThan(0);
+      for (const c of cells) {
+        expect(c, label).toContain("tabular-nums");
+        expect(c, label).not.toContain("num");
+      }
+    }
+    for (const label of ["정확도 (95% 구간)", "방식"]) for (const c of ths(label)) expect(c, label).not.toContain("num");
+    expect(tds("방식")[0]).not.toContain("tabular-nums");
+    for (const label of ["시각", "마지막 실행"]) expect(tds(label)[0], label).toContain("tabular-nums");
+  });
+
+  it("상세 머리의 숫자 값은 고정폭 숫자다", () => {
+    const html = render({ detail: detail() });
+    const dd = (label: string) => new RegExp(`<dt[^>]*>${label}</dt><dd class="([^"]*)"`).exec(html)?.[1].split(" ") ?? [];
+    for (const label of ["질문", "걸린 시간", "토큰", "진행"]) expect(dd(label), label).toContain("tabular-nums");
+    expect(dd("답 모델")).not.toContain("tabular-nums");
+  });
 });
