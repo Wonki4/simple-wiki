@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { renderScoreboard, renderReport } from "../lib/report.mjs";
-import { wilson } from "../lib/stats.mjs";
+import { percentInterval, wilson } from "../lib/stats.mjs";
 
 const acc = (k, n) => ({ k, n, lo: wilson(k, n)?.lo ?? null, hi: wilson(k, n)?.hi ?? null });
 const entry = (over = {}) => ({
@@ -44,13 +44,13 @@ test("점수표가 설계의 예와 같은 줄을 찍는다", () => {
   assert.match(out, /^스페이스 release-lab · 모델 m · 채점 j$/m);
   assert.match(out, /^질문 30개\(답 있음 24, 답 없음 6\) · 그중 보류 문항 6개$/m);
   assert.match(out, /^뺀 질문: 근거 원문이 없어짐 0 · 근거 원문이 바뀜 0$/m);
-  assert.match(out, /^원문만\s+83\.3% 20\/24 \(64~93%\)\s+2\s+23\/24\s+5\/6\s+-\s+6\.2\s+0\s+0$/m);
+  assert.match(out, /^원문만\s+83\.3% 20\/24 \(64~94%\)\s+2\s+23\/24\s+5\/6\s+-\s+6\.2\s+0\s+0$/m);
   assert.match(out, /^위키만\s+50\.0% 12\/24 \(31~69%\)\s+2\s+23\/24\s+5\/6\s+10\/24\s+3\.0\s+0\s+0$/m);
   assert.match(out, /^  위키에서 답함\s+/m);
   assert.match(out, /^  원문까지 감\s+/m);
   assert.match(out, /^뒤처진 위키 질문만: 원문만 3\/3 · 위키만 0\/3 · 위키 먼저 1\/3\(원문까지 감 1\)$/m);
   assert.match(out, /^틀린 답의 원인\(위키 먼저\): 못 찾음 1 · 위키에서 멈춤 2\(뒤처진 위키 1\) · 원문을 읽고도 틀림 0 · 실패 0$/m);
-  assert.match(out, /^보류 문항만\(위키 먼저\): 정확도 66\.7% 4\/6 \(30~90%\) · 답한 비율 6\/6 · 없음 판별 1\/1$/m);
+  assert.match(out, /^보류 문항만\(위키 먼저\): 정확도 66\.7% 4\/6 \(29~91%\) · 답한 비율 6\/6 · 없음 판별 1\/1$/m);
   assert.ok(out.endsWith("\n") && !out.endsWith("\n\n"));
   assert.ok(out.split("\n").every((l) => l === l.trimEnd()));
 });
@@ -59,8 +59,8 @@ test("열 머리와 경로 줄", () => {
   const lines = renderScoreboard(fixture()).split("\n");
   assert.match(lines.find((l) => l.startsWith("방식")), /^방식\s+정확도 \(95% 구간\)\s+불완전\s+답한 비율\s+없음 판별\s+첫 선택\s+호출\/질문\s+실패\s+기반 오류$/);
   const i = lines.findIndex((l) => l.startsWith("위키 먼저"));
-  assert.match(lines[i + 1], /^  위키에서 답함\s+83\.3% 10\/12 \(55~95%\)$/);
-  assert.match(lines[i + 2], /^  원문까지 감\s+66\.7% 8\/12 \(39~86%\)$/);
+  assert.match(lines[i + 1], /^  위키에서 답함\s+83\.3% 10\/12 \(55~96%\)$/);
+  assert.match(lines[i + 2], /^  원문까지 감\s+66\.7% 8\/12 \(39~87%\)$/);
 });
 
 test("분모가 0인 칸은 -이다", () => {
@@ -117,8 +117,8 @@ test("위키 먼저가 없으면 마지막 방식으로 보류·원인 줄을 �
   assert.doesNotMatch(out, /위키에서 답함/);
 });
 
-test("끝 시각에 멈췄다는 경고는 pending이 있을 때만 붙는다", () => {
-  const warn = "주의: 끝 시각에 멈춰 (질문, 방식) 4개를 아직 풀지 않았습니다.";
+test("아직 풀지 않은 것이 있다는 경고는 pending이 있을 때만 붙는다", () => {
+  const warn = "주의: (질문, 방식) 4개를 아직 풀지 않았습니다.";
   const s = fixture({ pending: 4 });
   assert.ok(renderScoreboard(s).startsWith(`${warn}\n\n스페이스`));
   assert.ok(renderReport(s, []).startsWith(`${warn}\n\n# 위키 답변 측정`));
@@ -174,4 +174,14 @@ test("표의 열이 표시 폭 기준으로 같은 위치에서 시작한다", (
   for (const p of path) { assert.equal(p.length, 2); assert.equal(p[1], header[1]); }
   // 첫 열은 "  위키에서 답함"이 들어갈 만큼 넓다
   assert.ok(header[1] >= displayWidth("  위키에서 답함") + 2);
+});
+
+test("구간은 바깥쪽으로 반올림한다: 아래는 내림, 위는 올림", () => {
+  const out = renderScoreboard(fixture({ arms: { source: entry({ accuracy: acc(2970, 3000) }) } }));
+  assert.match(out, /^원문만\s+99\.0% 2970\/3000 \(98~100%\)/m);
+  assert.equal(percentInterval(0.98576, 0.992986), "98~100%");
+  assert.equal(percentInterval(0.299988, 0.903231), "29~91%");
+  assert.equal(percentInterval(0, 1), "0~100%");
+  assert.equal(percentInterval(-0.001, 1.0000000001), "0~100%");
+  assert.equal(percentInterval(0.5, 0.5), "50~50%");
 });
