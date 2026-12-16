@@ -1,6 +1,7 @@
 import type { NextRequest } from "next/server";
 import { JsonInputError, readBoundedJson } from "@/lib/bounded-json";
 import { requireEvalActor } from "@/lib/eval-auth";
+import { evalServerError } from "@/lib/eval-errors";
 import { EVAL_BODY_LIMIT, EvalInputError, parseRunStart } from "@/lib/eval-input";
 import { openRun } from "@/lib/eval-store";
 
@@ -17,6 +18,6 @@ export async function POST(req: NextRequest) {
     if (error instanceof JsonInputError || error instanceof EvalInputError) {
       return Response.json({ error: error.message }, { status: error.status });
     }
-    throw error;
+    return evalServerError(error);
   }
 }

@@ -87,6 +87,22 @@ describe("eval-input", () => {
     expect((error as EvalInputError).status).toBe(400);
   });
 
+  it("PostgreSQL이 담지 못하는 글자를 걸러 낸다", () => {
+    const wrong = { ...contract.result.wrong[0], answer: "a\u0000b", question: "\ud800x" };
+    const r = parseRunResult({ ...contract.result, wrong: [wrong], wrongTotal: 1 });
+    expect(r.wrong[0].answer).toBe("ab");
+    expect(r.wrong[0].question).toBe("\ufffdx");
+    const board = { ...contract.result.board, notes: ["x\u0000\udc00"], rows: [{ sub: false, cells: ["\u0000위키만"] }] };
+    const b = parseRunResult({ ...contract.result, board }).board!;
+    expect(b.notes).toEqual(["x\ufffd"]);
+    expect(b.rows[0].cells).toEqual(["위키만"]);
+    expect(parseRunResult({ ...contract.failed, failure: "이유\u0000" }).failure).toBe("이유");
+    expect(parseRunStart({ ...contract.start, model: "\u0000 m \u0000" }).model).toBe("m");
+    expect(() => parseRunStart({ ...contract.start, model: "\u0000" })).toThrow("model이(가) 비어 있습니다.");
+    const summary = { ...contract.result.summary, model: "m\u0000" };
+    expect(parseRunResult({ ...contract.result, summary }).summary).toEqual(summary);
+  });
+
   it("긴 글은 잘라서 받는다", () => {
     const long = { ...contract.result.wrong[0], answer: "가".repeat(9000), question: "나".repeat(3000) };
     const r = parseRunResult({ ...contract.result, wrong: [long], wrongTotal: 1 });
