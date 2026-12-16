@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadConfig, ConfigError } from "../lib/config.mjs";
 import { createLlm, InfraError, LlmContextError } from "../lib/llm.mjs";
-import { classifyToolError, withRetry } from "../lib/mcp.mjs";
+import { READ_TOOLS, ToolNotAllowedError, classifyToolError, withRetry, wrapClient } from "../lib/mcp.mjs";
 import { fakeLlmServer, fakeMcp, toolCall, assistant, assistantText, fakeLlm } from "./fakes.mjs";
 
 const OK = { choices: [{ message: { role: "assistant", content: "안녕" } }], usage: { prompt_tokens: 3, completion_tokens: 1 } };
@@ -161,6 +161,15 @@ test("도구 오류 글을 가른다", () => {
   assert.equal(classifyToolError("요청 실패 (HTTP 503)\n{}"), "retry");
   assert.equal(classifyToolError("요청 실패 (HTTP 404)\n{}"), "model");
   assert.equal(classifyToolError("slug와 role 중 하나만 지정하세요."), "model");
+  for (const code of [400, 404, 409, 422]) assert.equal(classifyToolError(`요청 실패 (HTTP ${code})\n{}`), "model", String(code));
+  assert.equal(classifyToolError("MCP error -32602: Input validation error: Invalid arguments for tool get_page: []"), "model");
+  assert.equal(classifyToolError("요청 실패 (HTTP 401)\n{}"), "auth");
+  assert.equal(classifyToolError("요청 실패 (HTTP 403)\n{}"), "auth");
+  // 위키에 닿지 못한 MCP 서버의 예외, 알 수 없는 글, 목록에 없는 HTTP 코드는 다시 시도한다
+  assert.equal(classifyToolError("fetch failed"), "retry");
+  assert.equal(classifyToolError("Unexpected token < in JSON at position 0"), "retry");
+  assert.equal(classifyToolError("요청 실패 (HTTP 405)\n{}"), "retry");
+  assert.equal(classifyToolError(""), "retry");
 });
 
 const retryMcp = (results) => {
@@ -210,6 +219,74 @@ test("404는 모델에게 그대로 간다", async () => {
   assert.deepEqual(await withRetry(inner, { sleep }).callTool("get_page", {}), r);
   assert.equal(inner.calls.length, 1);
   assert.deepEqual(waits, []);
+});
+
+test("인자 검증 오류(-32602)는 모델에게 그대로 간다", async () => {
+  const { waits, sleep } = recorder();
+  const r = { text: "MCP error -32602: Input validation error: Invalid arguments for tool get_page: slug", isError: true };
+  const inner = retryMcp([r]);
+  assert.deepEqual(await withRetry(inner, { sleep }).callTool("get_page", {}), r);
+  assert.equal(inner.calls.length, 1);
+  assert.deepEqual(waits, []);
+});
+
+test("MCP 서버가 위키에 닿지 못한 오류(fetch failed)는 다시 시도하고 기반 오류가 된다", async () => {
+  for (const text of ["fetch failed", "알 수 없는 오류 글"]) {
+    const { waits, sleep } = recorder();
+    const inner = retryMcp([{ text, isError: true }]);
+    await assert.rejects(
+      withRetry(inner, { sleep }).callTool("get_page", {}),
+      (e) => e instanceof InfraError && e.kind === "mcp_tool_error" && e.message.includes("get_page") && e.message.includes(text),
+    );
+    assert.equal(inner.calls.length, 5, text);
+    assert.deepEqual(waits, [1000, 2000, 4000, 8000]);
+  }
+  // 중간에 회복하면 정상 결과를 돌려준다
+  const inner = retryMcp([{ text: "fetch failed", isError: true }, { text: "정상", isError: false }]);
+  assert.deepEqual(await withRetry(inner, { sleep: async () => {} }).callTool("get_page", {}), { text: "정상", isError: false });
+});
+
+test("401·403은 다시 시도하지 않는 기반 오류다", async () => {
+  for (const code of [401, 403]) {
+    const { waits, sleep } = recorder();
+    const inner = retryMcp([{ text: `요청 실패 (HTTP ${code})\n{"error":"인증이 필요합니다."}`, isError: true }]);
+    await assert.rejects(
+      withRetry(inner, { sleep }).callTool("list_spaces", {}),
+      (e) => e instanceof InfraError && e.kind === "mcp_auth" && e.message.includes(String(code)),
+    );
+    assert.equal(inner.calls.length, 1);
+    assert.deepEqual(waits, []);
+  }
+});
+
+// SDK Client 대신 쓰는 가짜. callTool에 온 요청을 적는다.
+function fakeSdkClient() {
+  const sent = [];
+  return {
+    sent,
+    getInstructions: () => "안내",
+    listTools: async () => ({ tools: [{ name: "get_page", description: "d", inputSchema: { type: "object" }, annotations: {} }] }),
+    callTool: async (req) => { sent.push(req); return { content: [{ type: "text", text: "a" }, { type: "text", text: "b" }], isError: false }; },
+    close: async () => {},
+  };
+}
+
+test("MCP 연결은 읽기 도구 일곱 개만 부르고, 나머지는 서버에 보내지 않고 막는다", async () => {
+  assert.deepEqual(READ_TOOLS, ["list_spaces", "list_pages", "search_pages", "get_page", "get_page_history", "list_wiki_pages", "get_wiki_page"]);
+  const client = fakeSdkClient();
+  const mcp = await wrapClient(client);
+  assert.equal(mcp.instructions, "안내");
+  assert.deepEqual(mcp.tools, [{ name: "get_page", description: "d", inputSchema: { type: "object" } }]);
+  assert.deepEqual(await mcp.callTool("get_page", { slug: "a" }), { text: "a\nb", isError: false });
+  for (const name of ["save_wiki_page", "update_page", "delete_page", "create_page", "", undefined]) {
+    await assert.rejects(mcp.callTool(name, {}), (e) => e instanceof ToolNotAllowedError && e.message.includes(String(name)));
+  }
+  assert.deepEqual(client.sent, [{ name: "get_page", arguments: { slug: "a" } }]);
+  // 다시 시도하는 감싸개도 이 거절을 연결 실패로 보지 않고 바로 던진다
+  const { waits, sleep } = recorder();
+  await assert.rejects(withRetry(mcp, { sleep }).callTool("update_page", {}), ToolNotAllowedError);
+  assert.deepEqual(waits, []);
+  assert.equal(client.sent.length, 1);
 });
 
 const tmp = mkdtempSync(join(tmpdir(), "wiki-eval-cfg-"));

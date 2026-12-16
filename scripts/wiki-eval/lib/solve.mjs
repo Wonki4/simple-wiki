@@ -1,6 +1,6 @@
 // 질문 하나 × 방식 하나의 대화를 끝까지 돌려 Record 하나를 만든다.
 // 모델이 도구를 부르고, submit_answer로 답을 내면 끝난다. 도구 결과는 자르지 않는다.
-import { armTools, prepareCall, filterResult } from "./arms.mjs";
+import { armTools, prepareCall, filterResult, rejectResult } from "./arms.mjs";
 import { LlmContextError, InfraError } from "./llm.mjs";
 import { nfc } from "./questions.mjs";
 
@@ -164,11 +164,17 @@ export async function solveOne({ question, arm, ctx, llm, mcp, maxToolCalls = 20
             call = { name, args, ms: Date.now() - t0, chars: content.length, isError: true, denied: true };
           } else {
             const res = await mcp.callTool(name, prepared.args);
-            content = filterResult(arm, name, res.text);
-            call = { name, args: prepared.args, ms: Date.now() - t0, chars: content.length, isError: !!res.isError };
-            if (!res.isError) {
-              const read = describeRead(name, content, ctx);
-              if (read) call.read = read;
+            const rejected = res.isError ? null : rejectResult(arm, name, res.text, ctx);
+            if (rejected) {
+              content = rejected;
+              call = { name, args: prepared.args, ms: Date.now() - t0, chars: content.length, isError: true, denied: true };
+            } else {
+              content = filterResult(arm, name, res.text, { isError: !!res.isError });
+              call = { name, args: prepared.args, ms: Date.now() - t0, chars: content.length, isError: !!res.isError };
+              if (!res.isError) {
+                const read = describeRead(name, content, ctx);
+                if (read) call.read = read;
+              }
             }
           }
         }

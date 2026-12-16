@@ -3,7 +3,8 @@ import { readFileSync } from "node:fs";
 import { QuestionFileError, parseQuestionFile, partitionBySources } from "./questions.mjs";
 import { isStaleQuestion } from "./metrics.mjs";
 import { InfraError } from "./llm.mjs";
-import { READ_TOOLS, buildCtx, sourceVersions } from "./run.mjs";
+import { READ_TOOLS } from "./mcp.mjs";
+import { buildCtx, sourceVersions } from "./run.mjs";
 
 const PING_TOOL = {
   type: "function",

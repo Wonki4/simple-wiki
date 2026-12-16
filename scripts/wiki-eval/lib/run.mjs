@@ -26,8 +26,7 @@ export class SetupError extends Error {
   }
 }
 
-// 이 측정이 부를 수 있는 MCP 도구 전부. 모두 읽기 도구다.
-export const READ_TOOLS = ["list_spaces", "list_pages", "search_pages", "get_page", "get_page_history", "list_wiki_pages", "get_wiki_page"];
+export { READ_TOOLS } from "./mcp.mjs";
 
 const ARMS = Object.keys(ARM_LABELS);
 const JUDGED = new Set(["correct", "incomplete", "wrong"]);

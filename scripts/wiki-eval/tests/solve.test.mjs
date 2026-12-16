@@ -2,6 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { solveOne, SUBMIT_ANSWER_TOOL, systemPrompt } from "../lib/solve.mjs";
 import { LlmContextError, InfraError } from "../lib/llm.mjs";
+import { withRetry } from "../lib/mcp.mjs";
+import { verdictOf } from "../lib/verdict.mjs";
 import { fakeLlm, fakeMcp, toolCall, assistant, assistantText } from "./fakes.mjs";
 
 const TOOL_NAMES = ["list_pages", "search_pages", "get_page", "get_page_history", "list_wiki_pages", "get_wiki_page"];
@@ -367,4 +369,76 @@ test("배열·숫자·null·객체가 아닌 JSON 글은 올바른 JSON이 아�
     assert.equal(mcp.calls.length, 0);
     assert.equal(rec.calls[0].isError, true);
   }
+});
+
+test("위키에 닿지 못한 도구 오류로만 끝난 absent 질문은 답 안 함이 아니라 기반 오류다", async () => {
+  const absent = { id: "q9", question: "식당 메뉴는?", expect: "absent" };
+  const llm = fakeLlm([
+    assistant(toolCall("list_wiki_pages", {})),
+    assistant(submit({ answered: false, answer: "없음", citations: [] })),
+  ]);
+  const inner = fakeMcp({ instructions: "안내", tools: mcpTools, handler: () => ({ text: "fetch failed", isError: true }) });
+  const mcp = withRetry(inner, { sleep: async () => {} });
+  const rec = await solveOne({ question: absent, arm: "wiki", ctx: ctx(), llm, mcp });
+  assert.equal(rec.status, "infra");
+  assert.equal(rec.infra, "mcp_tool_error");
+  assert.equal(llm.requests.length, 1);
+  assert.equal(inner.calls.length, 5);
+  assert.equal(verdictOf(absent, rec, null), "infra");
+});
+
+test("원문만 방식에서 돌아온 것이 위키 페이지면 막고 읽은 것으로 적지 않는다", async () => {
+  const wikiBody = { space: { key: "DOCS" }, pageId: "x", slug: "wiki-p", title: "P", content: "위키 본문", version: 4 };
+  const { llm, mcp, run } = setup({
+    arm: "source",
+    script: [assistant(toolCall("get_page", { slug: "다른-이름" })), assistant(okSubmit())],
+    handler: () => json(wikiBody),
+  });
+  const rec = await run();
+  assert.equal(mcp.calls.length, 1);
+  const tool = llm.requests[1].messages.at(-1);
+  assert.equal(tool.content, "이 실행에서는 읽을 수 없는 페이지입니다.");
+  assert.ok(!tool.content.includes("위키 본문"));
+  assert.equal(rec.calls[0].denied, true);
+  assert.equal(rec.calls[0].isError, true);
+  assert.equal(rec.calls[0].chars, tool.content.length);
+  assert.ok(!("read" in rec.calls[0]));
+
+  // NFD로 돌아와도 막는다. 위키 먼저 방식에서는 막지 않는다.
+  const nfd = setup({
+    arm: "source",
+    script: [assistant(toolCall("get_page", { slug: "x" })), assistant(okSubmit())],
+    handler: () => json({ ...wikiBody, slug: "wiki-p".normalize("NFD") }),
+  });
+  assert.equal((await nfd.run()).calls[0].denied, true);
+  const wf = setup({
+    arm: "wiki-first",
+    script: [assistant(toolCall("get_page", { slug: "x" })), assistant(okSubmit())],
+    handler: () => json(wikiBody),
+  });
+  const wfRec = await wf.run();
+  assert.ok(!wfRec.calls[0].denied);
+  assert.deepEqual(wfRec.calls[0].read, { kind: "wiki", slug: "p", version: 4 });
+});
+
+test("원문만 방식에서 퍼센트 인코딩한 위키 slug는 MCP에 가지 않는다", async () => {
+  const { mcp, run } = setup({
+    arm: "source",
+    script: [assistant(toolCall("get_page", { slug: encodeURIComponent("wiki-p") })), assistant(okSubmit())],
+  });
+  const rec = await run();
+  assert.equal(mcp.calls.length, 0);
+  assert.equal(rec.calls[0].denied, true);
+});
+
+test("모양이 예상과 다른 검색 결과는 모델에게 넘기지 않는다", async () => {
+  const { llm, run } = setup({
+    arm: "wiki",
+    script: [assistant(toolCall("search_pages", { query: "q" })), assistant(okSubmit())],
+    handler: () => json({ hits: [{ slug: "d1", snippet: "원문 내용" }] }),
+  });
+  const rec = await run();
+  const tool = llm.requests[1].messages.at(-1);
+  assert.equal(tool.content, "검색 결과를 읽을 수 없습니다.");
+  assert.equal(rec.calls[0].chars, tool.content.length);
 });
