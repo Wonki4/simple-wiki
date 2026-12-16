@@ -11,7 +11,7 @@ LLM이 위키 MCP 서버의 읽기 도구만 써서 질문 파일의 질문에 �
 |---|---|---|
 | `source` | 원문만 | `list_pages`, `search_pages`, `get_page`, `get_page_history` (검색 결과에서 위키 페이지는 빠진다) |
 | `wiki` | 위키만 | `list_wiki_pages`, `get_wiki_page`, `search_pages` (검색 결과에서 원문 문서는 빠진다) |
-| `wiki-first` | 위키 먼저 | 위 일곱 개 전부. 사람이 쓰는 MCP 클라이언트와 같은 조건이다 |
+| `wiki-first` | 위키 먼저 | 위 여섯 개 전부. 사람이 쓰는 MCP 클라이언트와 같은 조건이다 |
 
 쓰기 도구는 어느 방식에서도 주지 않는다. 모든 호출의 스페이스는 질문 파일의 스페이스로 고정된다.
 
