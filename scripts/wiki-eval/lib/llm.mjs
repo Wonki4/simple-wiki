@@ -1,6 +1,6 @@
 // OpenAI 호환 /chat/completions 클라이언트와 기반 오류 종류.
 
-// kind: llm_429 | llm_5xx | llm_conn | llm_bad_response | llm_4xx | mcp_429 | mcp_5xx | mcp_conn
+// kind: llm_429 | llm_5xx | llm_conn | llm_bad_response | llm_4xx | mcp_429 | mcp_5xx | mcp_conn | mcp_tool_error | mcp_auth
 export class InfraError extends Error {
   constructor(kind, message) {
     super(message);
