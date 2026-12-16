@@ -412,6 +412,17 @@ test("check: 뺀 질문과 뒤처진 위키 질문을 미리 알려 준다", asy
 const ledgerFile = (runRoot, space = "DOCS") => join(runRoot, "ledger", `${encodeURIComponent(space)}.jsonl`);
 const failingSolver = () => solver({ [Q1.question]: "text", [Q2.question]: "decline" });
 
+test("다른 답 모델로 맞힌 것은 회복으로 적지 않는다", async () => {
+  const qf = questionFile([Q1]);
+  const runRoot = tempRoot();
+  const go = (model, judgeLlm) => run({ qf, runRoot, llm: Object.assign(solver(), { model }), judgeLlm, args: { arms: ["source"] } });
+  await go("a", judge({ contradicts: true }));
+  await go("b", judge());
+  await go("a", judge());
+  const rows = readJsonl(ledgerFile(runRoot));
+  assert.deepEqual(rows.map((r) => [r.model, r.verdict, r.recovered === true]), [["a", "wrong", false], ["a", "correct", true]]);
+});
+
 test("실행 뒤 누적 파일에 덧붙는다", async () => {
   const first = await run({ llm: failingSolver() });
   const file = ledgerFile(first.runRoot);

@@ -102,18 +102,27 @@ test("줄은 질문 순서, 방식 순서로 나오고 목록에 없는 질문�
 test("파일 읽기와 덧붙이기", () => {
   const dir = mkdtempSync(join(TMP, "f-"));
   const file = join(dir, "ledger", "s.jsonl");
-  assert.equal(readLedgerState(file).size, 0);
+  assert.equal(readLedgerState(file, "m").size, 0);
   appendLedger(file, []);
   assert.ok(!existsSync(join(dir, "ledger")));
   appendLedger(file, [
-    { runId: "r1", qid: "q1", arm: "wiki", verdict: "wrong" },
-    { runId: "r1", qid: "q2", arm: "wiki", verdict: "wrong" },
+    { runId: "r1", model: "m", qid: "q1", arm: "wiki", verdict: "wrong" },
+    { runId: "r1", model: "m", qid: "q2", arm: "wiki", verdict: "wrong" },
   ]);
-  appendLedger(file, [{ runId: "r2", qid: "q1", arm: "wiki", verdict: "correct", recovered: true }]);
+  appendLedger(file, [{ runId: "r2", model: "m", qid: "q1", arm: "wiki", verdict: "correct", recovered: true }]);
   writeFileSync(file, readFileSync(file, "utf8") + "깨진 줄\n");
-  const state = readLedgerState(file);
+  const state = readLedgerState(file, "m");
   assert.deepEqual([...state], [["q1|wiki", "correct"], ["q2|wiki", "wrong"]]);
   assert.deepEqual([...writtenPairs(file, "r1")].sort(), ["q1|wiki", "q2|wiki"]);
   assert.deepEqual([...writtenPairs(file, "r2")], ["q1|wiki"]);
   assert.equal(writtenPairs(join(dir, "none.jsonl"), "r1").size, 0);
+});
+
+test("앞 판정은 같은 답 모델의 줄에서만 읽는다", () => {
+  const file = join(TMP, "per-model.jsonl");
+  const row = (model, qid) => ({ runId: "r0", at: "t", model, qid, arm: "wiki", verdict: "wrong", cause: "not_found", path: null, read: [] });
+  appendLedger(file, [row("a", "q1"), row("b", "q2")]);
+  assert.deepEqual([...readLedgerState(file, "a")], [["q1|wiki", "wrong"]]);
+  assert.deepEqual([...readLedgerState(file, "b")], [["q2|wiki", "wrong"]]);
+  assert.deepEqual([...readLedgerState(file, "c")], []);
 });

@@ -12,9 +12,9 @@ const ALWAYS = new Set(["incomplete", "wrong", "declined", "failed", "fabricated
 const key = (qid, arm) => `${qid}|${arm}`;
 const ledgerRows = (file) => readJsonl(file).filter((r) => typeof r.qid === "string" && typeof r.arm === "string");
 
-// (qid, arm)마다 파일의 마지막 판정. 파일이 없으면 빈 Map.
-export function readLedgerState(file) {
-  return new Map(ledgerRows(file).map((r) => [key(r.qid, r.arm), r.verdict]));
+// (qid, arm)마다 파일의 마지막 판정. 줄의 model이 넘긴 model과 같은 것만 본다. 파일이 없으면 빈 Map.
+export function readLedgerState(file, model) {
+  return new Map(ledgerRows(file).filter((r) => r.model === model).map((r) => [key(r.qid, r.arm), r.verdict]));
 }
 
 // 이 runId가 이미 적은 (qid, arm).
