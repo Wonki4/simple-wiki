@@ -132,6 +132,7 @@ model Space {
   attachments Attachment[]
   apiTokens   ApiToken[]
   favorites   SpaceFavorite[]
+  evalRuns    EvalRun[]
 }
 
 model SpaceFavorite {
@@ -308,4 +309,62 @@ model Attachment {
   storageKey String   @unique
   uploaderId String
   createdAt  DateTime @default(now())
+}
+
+// 답변 측정 실행 한 번. 측정 도구(scripts/wiki-eval)가 /api/eval/runs로 올린다.
+// 목록에 쓰는 글자와 숫자는 측정 도구가 만든 것을 그대로 둔다(서버가 다시 계산하지 않는다).
+model EvalRun {
+  id               String            @id @default(cuid())
+  spaceId          String
+  space            Space             @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  clientKey        String            @unique
+  clientRunId      String
+  trigger          String
+  status           String
+  model            String
+  judgeModel       String
+  arms             String
+  questionCount    Int
+  questionSha256   String
+  total            Int
+  done             Int               @default(0)
+  focusArm         String?
+  focusLabel       String?
+  accuracyK        Int?
+  accuracyN        Int?
+  accuracyText     String?
+  fabricated       Int?
+  wrongTotal       Int?
+  promptTokens     BigInt?
+  completionTokens BigInt?
+  failure          String?
+  summary          Json?
+  board            Json?
+  startedAt        DateTime
+  heartbeatAt      DateTime
+  finishedAt       DateTime?
+  createdAt        DateTime          @default(now())
+  wrongAnswers     EvalWrongAnswer[]
+
+  @@index([spaceId, startedAt])
+  @@index([spaceId, model, startedAt])
+}
+
+// 실행 하나의 틀린 답. answer는 실행 시작 90일 뒤에 비운다.
+model EvalWrongAnswer {
+  id           String  @id @default(cuid())
+  runId        String
+  run          EvalRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  position     Int
+  qid          String
+  question     String
+  arm          String
+  armLabel     String
+  verdict      String
+  verdictLabel String
+  cause        String?
+  causeLabel   String?
+  answer       String?
+
+  @@index([runId, position])
 }
