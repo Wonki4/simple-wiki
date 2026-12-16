@@ -313,3 +313,58 @@ test("usage가 한 번도 없으면 null이고 선택 필드는 키가 없다", 
   for (const k of ["failure", "infra", "contextChars", "largestCall"]) assert.ok(!(k in rec), k);
   assert.doesNotThrow(() => JSON.stringify(rec));
 });
+
+// 일부 서버는 arguments를 빈 글이나 이미 파싱한 객체로 보낸다.
+const withRawArguments = (tc, raw) => ({ ...tc, function: { ...tc.function, arguments: raw } });
+
+test("arguments가 빈 글이나 공백이면 빈 객체로 본다", async () => {
+  const { mcp, run } = setup({
+    arm: "source",
+    script: [
+      assistant(withRawArguments(toolCall("list_pages", {}), "")),
+      assistant(withRawArguments(toolCall("list_pages", {}), "  \n")),
+      assistant(okSubmit()),
+    ],
+  });
+  const rec = await run();
+  assert.deepEqual(mcp.calls.map((c) => c.args), [{ space: "DOCS" }, { space: "DOCS" }]);
+  assert.equal(rec.calls[0].isError, false);
+  assert.equal(rec.status, "answered");
+});
+
+test("빈 arguments의 submit_answer는 여전히 올바르지 않다", async () => {
+  const { llm, run } = setup({
+    script: [assistant(withRawArguments(toolCall("submit_answer", {}), "")), assistant(okSubmit())],
+  });
+  const rec = await run();
+  assert.match(llm.requests[1].messages.at(-1).content, /submit_answer 인자가 올바르지 않습니다/);
+  assert.equal(rec.status, "answered");
+});
+
+test("arguments가 이미 객체면 그대로 받아들인다", async () => {
+  const { mcp, run } = setup({
+    arm: "source",
+    script: [
+      assistant(withRawArguments(toolCall("get_page", {}), { slug: "a" })),
+      assistant(withRawArguments(toolCall("submit_answer", {}), { answered: true, answer: "A", citations: ["a"] })),
+    ],
+    handler: () => json({ slug: "a", version: 1 }),
+  });
+  const rec = await run();
+  assert.deepEqual(mcp.calls[0].args, { slug: "a", space: "DOCS" });
+  assert.equal(rec.status, "answered");
+  assert.deepEqual(rec.citations, ["a"]);
+});
+
+test("배열·숫자·null·객체가 아닌 JSON 글은 올바른 JSON이 아니다", async () => {
+  for (const raw of [[1], 5, null, "[1]", "null", "5", '"s"']) {
+    const { llm, mcp, run } = setup({
+      arm: "source",
+      script: [assistant(withRawArguments(toolCall("get_page", {}), raw)), assistant(okSubmit())],
+    });
+    const rec = await run();
+    assert.equal(llm.requests[1].messages.at(-1).content, "인자가 올바른 JSON이 아닙니다.", String(raw));
+    assert.equal(mcp.calls.length, 0);
+    assert.equal(rec.calls[0].isError, true);
+  }
+});
