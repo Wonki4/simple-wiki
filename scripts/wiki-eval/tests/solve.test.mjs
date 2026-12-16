@@ -424,11 +424,15 @@ test("원문만 방식에서 돌아온 것이 위키 페이지면 막고 읽은 
 test("원문만 방식에서 퍼센트 인코딩한 위키 slug는 MCP에 가지 않는다", async () => {
   const { mcp, run } = setup({
     arm: "source",
-    script: [assistant(toolCall("get_page", { slug: encodeURIComponent("wiki-p") })), assistant(okSubmit())],
+    script: [
+      assistant(toolCall("get_page", { slug: "wiki-%70" })),
+      assistant(toolCall("get_page_history", { slug: "%2577iki-p" })),
+      assistant(okSubmit()),
+    ],
   });
   const rec = await run();
   assert.equal(mcp.calls.length, 0);
-  assert.equal(rec.calls[0].denied, true);
+  assert.deepEqual(rec.calls.map((c) => c.denied), [true, true]);
 });
 
 test("모양이 예상과 다른 검색 결과는 모델에게 넘기지 않는다", async () => {
