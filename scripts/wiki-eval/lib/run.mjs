@@ -10,6 +10,7 @@ import { VERDICT_LABELS, renderReport, renderScoreboard } from "./report.mjs";
 import { InfraError, LlmContextError } from "./llm.mjs";
 import { solveOne } from "./solve.mjs";
 import { JudgeFormatError, judgeOne } from "./judge.mjs";
+import { appendLedger, ledgerLines, readLedgerState, writtenPairs } from "./ledger.mjs";
 import {
   FILES, appendLine, closeCutLine, ctxFromJson, ctxToJson, latestByPair, makeRunDir, pairKey, readJsonl, readMeta,
   writeMeta, writeReport,
@@ -277,6 +278,15 @@ export async function runEval({
 
   const summary = rebuildReport(runDir);
   for (const line of renderScoreboard(summary).trimEnd().split("\n")) out(line);
+  const ledgerPath = join(runRoot, "ledger", `${encodeURIComponent(ctx.space)}.jsonl`);
+  const previous = readLedgerState(ledgerPath);
+  const already = writtenPairs(ledgerPath, meta.runId);
+  const fresh = ledgerLines({
+    runId: meta.runId, at: now().toISOString(), model: meta.model, questions,
+    records: latestByPair(readJsonl(answersFile)), verdicts: latestByPair(readJsonl(verdictsFile)), ctx, previous,
+  }).filter((l) => !already.has(`${l.qid}|${l.arm}`));
+  appendLedger(ledgerPath, fresh);
+  if (fresh.length > 0) out(`누적 파일에 ${fresh.length}줄 덧붙임: ${ledgerPath}`);
   if (stopped) out(`이어서 돌리려면: node scripts/wiki-eval/eval.mjs run ${questionFile} --resume ${runDir}`);
   return { runDir, summary };
 }

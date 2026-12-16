@@ -405,3 +405,58 @@ test("check: 뺀 질문과 뒤처진 위키 질문을 미리 알려 준다", asy
   assert.ok(l2.includes("뺀 질문: 근거 원문이 없어짐 0 · 근거 원문이 바뀜 0"));
   assert.ok(l2.includes("뒤처진 위키 질문 0개"));
 });
+
+// ---- 누적 파일 ----
+
+const ledgerFile = (runRoot, space = "DOCS") => join(runRoot, "ledger", `${encodeURIComponent(space)}.jsonl`);
+const failingSolver = () => solver({ [Q1.question]: "text", [Q2.question]: "decline" });
+
+test("실행 뒤 누적 파일에 덧붙는다", async () => {
+  const first = await run({ llm: failingSolver() });
+  const file = ledgerFile(first.runRoot);
+  const rows1 = readJsonl(file);
+  // Q1은 세 방식 모두 failed, Q2는 모두 absent_correct
+  assert.deepEqual(rows1.map((r) => `${r.qid}/${r.arm}/${r.verdict}`), ["q1/source/failed", "q1/wiki/failed", "q1/wiki-first/failed"]);
+  assert.ok(rows1.every((r) => r.runId === first.summary.runId && r.model === "fake-model"));
+  assert.equal(rows1[2].path, "wiki");
+  assert.equal(rows1[0].path, null);
+  assert.ok(first.lines.includes(`누적 파일에 3줄 덧붙임: ${file}`));
+  assert.equal(first.lines.filter((l) => l.startsWith("누적 파일에")).length, 1);
+
+  // 같은 실행 폴더가 아닌 두 번째 실행(이번엔 맞음)은 뒤에 덧붙고 recovered가 붙는다
+  const second = await run({ runRoot: first.runRoot });
+  const rows2 = readJsonl(file);
+  assert.equal(rows2.length, 6);
+  assert.deepEqual(rows2.slice(0, 3), rows1);
+  assert.deepEqual(rows2.slice(3).map((r) => [r.verdict, r.recovered]), [["correct", true], ["correct", true], ["correct", true]]);
+  assert.notEqual(rows2[3].runId, rows1[0].runId);
+  assert.equal(readdirSync(first.runRoot).filter((n) => n !== "ledger").length, 2);
+  assert.ok(second.lines.some((l) => l.startsWith("누적 파일에 3줄")));
+
+  // 덧붙일 줄이 없으면 아무것도 쓰지 않는다
+  const third = await run({ runRoot: first.runRoot });
+  assert.equal(readJsonl(file).length, 6);
+  assert.ok(!third.lines.some((l) => l.startsWith("누적 파일에")));
+});
+
+test("이어 돌린 실행은 이미 적은 줄을 다시 쓰지 않는다", async () => {
+  const llm = failingSolver();
+  const early = new Date(2026, 11, 16, 6, 0);
+  const late = new Date(2026, 11, 16, 7, 30);
+  const now = () => (llm.requests.length >= 2 ? late : early);
+  const first = await run({ llm, args: { until: new Date(2026, 11, 16, 7, 0), now } });
+  const file = ledgerFile(first.runRoot);
+  const written = readJsonl(file);
+  assert.ok(written.length > 0 && written.length < 3);
+  // 끝 시각에 멈춘 실행은 누적 파일 줄 다음에 이어서 돌리는 안내가 마지막이다
+  assert.ok(first.lines.at(-1).includes("--resume"));
+  assert.ok(first.lines.at(-2).startsWith("누적 파일에"));
+
+  const again = await run({ qf: { dir: first.dir, file: first.file }, runRoot: first.runRoot, args: { resumeDir: first.runDir }, llm: failingSolver() });
+  const rows = readJsonl(file);
+  const keys = rows.map((r) => `${r.runId}|${r.qid}|${r.arm}`);
+  assert.equal(new Set(keys).size, keys.length);
+  assert.deepEqual(rows.map((r) => `${r.qid}/${r.arm}`), ["q1/source", "q1/wiki", "q1/wiki-first"]);
+  assert.deepEqual(rows.slice(0, written.length), written);
+  assert.ok(again.lines.some((l) => l.startsWith("누적 파일에")));
+});
