@@ -22,11 +22,21 @@ function accuracy(a) {
   return `${text} (${Math.round(a.lo * 100)}~${Math.round(a.hi * 100)}%)`;
 }
 
-const pad = (s, width) => s + " ".repeat(Math.max(0, width - s.length));
+// 표시 폭: 동아시아 전각 범위는 2칸, 나머지는 1칸.
+const WIDE_RANGES = [[0x1100, 0x115f], [0x2e80, 0xa4cf], [0xac00, 0xd7a3], [0xf900, 0xfaff], [0xfe30, 0xfe4f], [0xff00, 0xff60], [0xffe0, 0xffe6]];
+const displayWidth = (s) => {
+  let w = 0;
+  for (const ch of s) {
+    const c = ch.codePointAt(0);
+    w += WIDE_RANGES.some(([a, b]) => c >= a && c <= b) ? 2 : 1;
+  }
+  return w;
+};
+const pad = (s, width) => s + " ".repeat(Math.max(0, width - displayWidth(s)));
 
 function table(rows) {
   const widths = [];
-  for (const row of rows) row.forEach((cell, i) => { widths[i] = Math.max(widths[i] ?? 0, cell.length); });
+  for (const row of rows) row.forEach((cell, i) => { widths[i] = Math.max(widths[i] ?? 0, displayWidth(cell)); });
   return rows.map((row) => row.map((cell, i) => (i === row.length - 1 ? cell : pad(cell, widths[i]))).join(GAP).trimEnd());
 }
 

@@ -159,3 +159,19 @@ test("판정 이름은 한국어로 찍는다", () => {
   const out = renderReport(fixture(), rows);
   for (const [v, ko] of Object.entries(verdicts)) assert.ok(out.includes(`| ${ko} |`), v);
 });
+
+const WIDE = [[0x1100, 0x115f], [0x2e80, 0xa4cf], [0xac00, 0xd7a3], [0xf900, 0xfaff], [0xfe30, 0xfe4f], [0xff00, 0xff60], [0xffe0, 0xffe6]];
+const displayWidth = (s) => [...s].reduce((w, ch) => w + (WIDE.some(([a, b]) => ch.codePointAt(0) >= a && ch.codePointAt(0) <= b) ? 2 : 1), 0);
+const columnStarts = (line) => [...line.matchAll(/\S+(?: \S+)*/g)].map((m) => displayWidth(line.slice(0, m.index)));
+
+test("표의 열이 표시 폭 기준으로 같은 위치에서 시작한다", () => {
+  const lines = renderScoreboard(fixture()).split("\n");
+  const h = lines.findIndex((l) => l.startsWith("방식"));
+  const header = columnStarts(lines[h]);
+  assert.equal(header.length, 9);
+  for (const i of [1, 2, 3]) assert.deepEqual(columnStarts(lines[h + i]), header, lines[h + i]);
+  const path = [lines[h + 4], lines[h + 5]].map(columnStarts);
+  for (const p of path) { assert.equal(p.length, 2); assert.equal(p[1], header[1]); }
+  // 첫 열은 "  위키에서 답함"이 들어갈 만큼 넓다
+  assert.ok(header[1] >= displayWidth("  위키에서 답함") + 2);
+});
