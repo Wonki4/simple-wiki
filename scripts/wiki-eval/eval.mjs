@@ -10,11 +10,11 @@ import { createLlm } from "./lib/llm.mjs";
 import { connectMcp, withRetry } from "./lib/mcp.mjs";
 import { QuestionFileError } from "./lib/questions.mjs";
 import { ARM_LABELS } from "./lib/arms.mjs";
-import { renderScoreboard } from "./lib/report.mjs";
-import { SetupError, parseUntil, rebuildReport, runEval } from "./lib/run.mjs";
+import { VERDICT_LABELS, renderScoreboard } from "./lib/report.mjs";
+import { parseUntil, rebuildReport, runEval } from "./lib/run.mjs";
+import { SetupError, requireUnderRunRoot } from "./lib/runfiles.mjs";
 import { checkSetup } from "./lib/check.mjs";
 import { auditAgreement, auditEntries, auditItemsFromRun, pickAuditSample } from "./lib/audit.mjs";
-import { VERDICT_LABELS } from "./lib/report.mjs";
 import { wilson } from "./lib/stats.mjs";
 
 const RUN_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), ".run");
@@ -40,7 +40,7 @@ class UsageError extends Error {}
 
 function positiveInt(name, value) {
   if (value === undefined) return undefined;
-  if (!/^\d+$/.test(value) || Number(value) < 1) throw new UsageError(`${name}는 1 이상의 정수여야 합니다: ${value}`);
+  if (!/^\d+$/.test(value) || Number(value) < 1) throw new UsageError(`${name} 값은 1 이상의 정수여야 합니다: ${value}`);
   return Number(value);
 }
 
@@ -87,6 +87,7 @@ function parseCommand(argv) {
 const percent = (k, n) => `${((k / n) * 100).toFixed(1)}%`;
 
 function auditCommand(runDir, n = 50, seed = 1, out) {
+  requireUnderRunRoot(RUN_ROOT, runDir);
   const file = join(runDir, "audit.json");
   const { items, questionsById } = auditItemsFromRun(runDir);
   if (existsSync(file)) {
@@ -147,6 +148,7 @@ async function main(argv) {
   if (cmd.command === "audit-score") return auditScoreCommand(cmd.target, out);
 
   if (cmd.command === "report") {
+    requireUnderRunRoot(RUN_ROOT, cmd.target);
     process.stdout.write(renderScoreboard(rebuildReport(cmd.target)));
     return 0;
   }

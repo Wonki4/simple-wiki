@@ -1,7 +1,6 @@
 // 사람 검수: 채점기가 매긴 답변에서 표본을 뽑아 사람이 판정을 적게 하고, 채점기와 얼마나 일치하는지 센다.
 import { join } from "node:path";
-import { FILES, latestByPair, pairKey, readJsonl, readMeta } from "./runfiles.mjs";
-import { SetupError } from "./run.mjs";
+import { FILES, SetupError, latestByPair, pairKey, readJsonl, readMeta } from "./runfiles.mjs";
 
 export const AUDIT_VERDICTS = ["correct", "incomplete", "wrong"];
 

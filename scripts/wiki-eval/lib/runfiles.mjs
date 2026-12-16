@@ -1,6 +1,22 @@
 // 실행 폴더의 파일을 읽고 쓴다: meta.json, answers.jsonl, verdicts.jsonl, report.md, summary.json.
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { isAbsolute, join, relative, resolve } from "node:path";
+
+// 운영자가 고쳐야 시작할 수 있는 문제. 스택 없이 한 줄로 알린다.
+export class SetupError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "SetupError";
+  }
+}
+
+// 실행 결과는 runRoot 아래에만 쓴다. dir이 그 아래(runRoot 자신은 아님)가 아니면 SetupError.
+export function requireUnderRunRoot(runRoot, dir) {
+  const rel = relative(resolve(runRoot), resolve(dir));
+  if (rel === "" || rel.startsWith("..") || isAbsolute(rel)) {
+    throw new SetupError(`실행 폴더는 ${runRoot} 아래에 있어야 합니다: ${dir}`);
+  }
+}
 
 export const FILES = { meta: "meta.json", answers: "answers.jsonl", verdicts: "verdicts.jsonl", report: "report.md", summary: "summary.json" };
 const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);

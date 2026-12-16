@@ -4,7 +4,8 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { auditAgreement, auditEntries, auditItemsFromRun, pickAuditSample } from "../lib/audit.mjs";
-import { SetupError } from "../lib/run.mjs";
+import { SetupError } from "../lib/runfiles.mjs";
+import { SetupError as RunSetupError } from "../lib/run.mjs";
 
 const VERDICTS = ["correct", "incomplete", "wrong"];
 const item = (i, verdict = VERDICTS[i % 3]) => ({ qid: `q${i}`, arm: "wiki", verdict, note: `메모${i}`, answer: `답${i}` });
@@ -82,4 +83,8 @@ test("실행 폴더에서 질문별 최신 기록과 채점으로 항목을 만�
   assert.deepEqual(items, [{ qid: "q1", arm: "wiki", verdict: "correct", note: "새", answer: "새 답" }]);
   assert.equal(questionsById.get("q1").question, "질문");
   assert.throws(() => auditItemsFromRun(mkdtempSync(join(tmpdir(), "audit-"))), SetupError);
+});
+
+test("SetupError는 runfiles.mjs에 있고 run.mjs도 같은 것을 내보낸다", () => {
+  assert.equal(RunSetupError, SetupError);
 });

@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, writeFileSync, existsSync, rmSync, readdirSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ledgerLines, readLedgerState, appendLedger, writtenPairs } from "../lib/ledger.mjs";
-import { latestByPair, pairKey } from "../lib/runfiles.mjs";
+import { latestByPair } from "../lib/runfiles.mjs";
 
 const TMP = mkdtempSync(join(tmpdir(), "wiki-eval-ledger-test-"));
 after(() => rmSync(TMP, { recursive: true, force: true }));
@@ -116,5 +116,4 @@ test("파일 읽기와 덧붙이기", () => {
   assert.deepEqual([...writtenPairs(file, "r1")].sort(), ["q1|wiki", "q2|wiki"]);
   assert.deepEqual([...writtenPairs(file, "r2")], ["q1|wiki"]);
   assert.equal(writtenPairs(join(dir, "none.jsonl"), "r1").size, 0);
-  assert.ok(pairKey);
 });
