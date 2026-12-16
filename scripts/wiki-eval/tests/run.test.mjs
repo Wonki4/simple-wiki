@@ -603,3 +603,14 @@ test("check: 채점 모델이 다르면 채점 모델도 도구 호출을 확인
   assert.equal(same.requests.length, 0);
   assert.ok(!l4.some((l) => l.includes("채점 모델")));
 });
+
+test("이어 돌릴 실행 폴더가 실행 루트 밖이면 시작하지 않는다", async () => {
+  const first = await emptyRun();
+  const otherRoot = tempRoot();
+  await assert.rejects(
+    run({ qf: { dir: first.dir, file: first.file }, runRoot: otherRoot, args: { resumeDir: first.runDir } }),
+    (e) => e instanceof SetupError && e.message === `실행 폴더는 ${otherRoot} 아래에 있어야 합니다: ${first.runDir}`,
+  );
+  assert.deepEqual(readdirSync(otherRoot), []);
+  assert.ok(!existsSync(join(first.runDir, "answers.jsonl")));
+});

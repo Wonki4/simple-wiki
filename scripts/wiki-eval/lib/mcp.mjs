@@ -1,7 +1,7 @@
 // MCP 클라이언트와, 일시적 실패를 다시 시도하는 감싸개.
 import { dirname, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { InfraError, backoffMs, realSleep } from "./llm.mjs";
+import { InfraError, backoffMs, hideSecret, realSleep } from "./llm.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SDK_DIR = resolve(HERE, "../../../mcp-server/node_modules/@modelcontextprotocol/sdk/dist/esm/client");
@@ -93,6 +93,20 @@ export async function wrapClient(client) {
   };
 }
 
+// MCP 서버에 연결하지 못했다(서버가 꺼짐, 주소 틀림, 토큰 거절 등).
+export class McpConnectError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "McpConnectError";
+  }
+}
+
+// 연결 실패를 주소와 원래 메시지로 알린다. 원래 메시지에 토큰이 들어 있으면 가린다.
+export function mcpConnectError(url, error, token) {
+  const detail = hideSecret(error?.message ?? error, token, "[토큰 가림]");
+  return new McpConnectError(`MCP 서버에 연결하지 못했습니다 (${url}): ${detail}`);
+}
+
 // SDK는 호출할 때 불러온다. 단위 테스트가 node_modules 없이 이 파일을 가져올 수 있게 하기 위해서다.
 export async function connectMcp({ url, token }) {
   let Client;
@@ -105,8 +119,13 @@ export async function connectMcp({ url, token }) {
     throw new Error(`mcp-server 의존성이 설치되어 있지 않습니다. ${resolve(HERE, "../../../mcp-server")} 에서 npm install을 먼저 하세요.`);
   }
   const client = new Client({ name: "wiki-eval", version: "0.0.0" });
-  await client.connect(
-    new StreamableHTTPClientTransport(new URL(url), { requestInit: { headers: { Authorization: `Bearer ${token}` } } }),
-  );
-  return wrapClient(client);
+  try {
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL(url), { requestInit: { headers: { Authorization: `Bearer ${token}` } } }),
+    );
+    return await wrapClient(client);
+  } catch (e) {
+    await client.close().catch(() => {});
+    throw mcpConnectError(url, e, token);
+  }
 }

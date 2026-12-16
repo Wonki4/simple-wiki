@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadConfig, ConfigError } from "../lib/config.mjs";
 import { createLlm, InfraError, LlmContextError } from "../lib/llm.mjs";
-import { READ_TOOLS, ToolNotAllowedError, classifyToolError, withRetry, wrapClient } from "../lib/mcp.mjs";
+import { McpConnectError, READ_TOOLS, ToolNotAllowedError, classifyToolError, mcpConnectError, withRetry, wrapClient } from "../lib/mcp.mjs";
 import { fakeLlmServer, fakeMcp, toolCall, assistant, assistantText, fakeLlm } from "./fakes.mjs";
 
 const OK = { choices: [{ message: { role: "assistant", content: "안녕" } }], usage: { prompt_tokens: 3, completion_tokens: 1 } };
@@ -133,6 +133,47 @@ test("그 밖의 4xx는 다시 시도하지 않는 기반 오류다", async () =
     );
     assert.equal(srv.requests.length, 1);
   });
+});
+
+test("응답 본문이 키를 되돌려 보내도 오류 메시지에는 키를 넣지 않는다", async () => {
+  const key = "sk-secret-777";
+  for (const status of [401, 500, 429, 200]) {
+    let srv;
+    srv = await fakeLlmServer(() => {
+      const echoed = `받은 헤더: ${srv.requests.at(-1).headers.authorization}`;
+      return { status, body: status === 200 ? { error: echoed } : echoed };
+    });
+    try {
+      await assert.rejects(
+        createLlm({ baseUrl: srv.url, model: "m", key, sleep: async () => {}, maxAttempts: 2 }).chat({ messages: [] }),
+        (e) => e instanceof InfraError && !e.message.includes(key) && e.message.includes("Bearer [키 가림]"),
+      );
+    } finally {
+      await srv.close();
+    }
+  }
+  // 컨텍스트 초과 메시지도 같다
+  await serve(() => ({ status: 400, body: { error: { message: `maximum context length; key=${key}` } } }), async (srv) => {
+    await assert.rejects(
+      createLlm({ baseUrl: srv.url, model: "m", key, sleep: async () => {} }).chat({ messages: [] }),
+      (e) => e instanceof LlmContextError && !e.message.includes(key) && e.message.includes("[키 가림]"),
+    );
+  });
+  // 키가 잘리는 자리에 걸쳐도 조각이 남지 않는다
+  await serve(() => ({ status: 401, body: `${"x".repeat(195)}${key}` }), async (srv) => {
+    await assert.rejects(
+      createLlm({ baseUrl: srv.url, model: "m", key, sleep: async () => {} }).chat({ messages: [] }),
+      (e) => !e.message.includes("sk-") && e.message.endsWith("x[키 가림"),
+    );
+  });
+});
+
+test("MCP 서버에 연결하지 못하면 주소와 원래 메시지를 알리고 토큰은 넣지 않는다", () => {
+  const e = mcpConnectError("http://localhost:3336/mcp", new TypeError("fetch failed"), "tok-123");
+  assert.ok(e instanceof McpConnectError);
+  assert.equal(e.message, "MCP 서버에 연결하지 못했습니다 (http://localhost:3336/mcp): fetch failed");
+  const leak = mcpConnectError("http://w/mcp", new Error("Error POSTing to endpoint (HTTP 401): bad token tok-123"), "tok-123");
+  assert.equal(leak.message, "MCP 서버에 연결하지 못했습니다 (http://w/mcp): Error POSTing to endpoint (HTTP 401): bad token [토큰 가림]");
 });
 
 test("오류 메시지에는 본문을 200자까지만 넣는다", async () => {

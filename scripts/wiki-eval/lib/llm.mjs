@@ -27,9 +27,13 @@ export function backoffMs(i) {
 
 export const realSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-const snippet = (text) => String(text).slice(0, 200);
+// text 안의 secret 값을 mask로 바꾼다. secret이 비어 있으면 그대로.
+export const hideSecret = (text, secret, mask) => (secret ? String(text).split(secret).join(mask) : String(text));
 
 export function createLlm({ baseUrl, model, key, sleep = realSleep, maxAttempts = 5, timeoutMs = 600000 }) {
+  // 응답 본문이나 예외에서 만든 글은 키를 가린 뒤에 자른다. 자른 자리에 키 조각이 남지 않게 하기 위해서다.
+  const clean = (text) => hideSecret(text, key, "[키 가림]");
+  const snippet = (text) => clean(text).slice(0, 200);
   const url = `${baseUrl.replace(/\/+$/, "")}/chat/completions`;
   const headers = { "content-type": "application/json" };
   if (key) headers.authorization = `Bearer ${key}`;
@@ -53,7 +57,7 @@ export function createLlm({ baseUrl, model, key, sleep = realSleep, maxAttempts 
           "llm_conn",
           timedOut
             ? `LLM 요청이 ${timeoutMs}ms 안에 끝나지 않아 시간 초과되었습니다`
-            : `LLM 서버에 연결하지 못했습니다: ${e.message}`,
+            : `LLM 서버에 연결하지 못했습니다: ${clean(e.message)}`,
         );
         res = null;
       }

@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { QuestionFileError, parseQuestionFile, partitionBySources } from "./questions.mjs";
 import { isStaleQuestion } from "./metrics.mjs";
 import { InfraError } from "./llm.mjs";
-import { READ_TOOLS } from "./mcp.mjs";
+import { McpConnectError, READ_TOOLS } from "./mcp.mjs";
 import { buildCtx, sourceVersions } from "./run.mjs";
 
 const PING_TOOL = {
@@ -56,7 +56,7 @@ export async function checkSetup({ questionFile, mcp, llm, judgeLlm = null, out,
     }
   }
 
-  if (!mcp) fail(`MCP 연결: ${mcpError?.message ?? "연결하지 못했습니다"}`);
+  if (!mcp) fail(mcpError instanceof McpConnectError ? mcpError.message : `MCP 연결: ${mcpError?.message ?? "연결하지 못했습니다"}`);
   else {
     let ctx = null;
     if (file) {

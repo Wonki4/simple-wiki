@@ -36,3 +36,35 @@ test("slug는 NFC로 맞춰 비교한다", () => {
     sources: [{ slug: "회의록".normalize("NFD"), version: 1 }] }], new Map([["회의록".normalize("NFC"), 1]]));
   assert.equal(r.runnable.length, 1);
 });
+
+test("질문 파일 오류는 '…합니다' 꼴로 알린다", () => {
+  const bad = { space: "", extra: 1, questions: [
+    { id: "q1", question: "?", expect: "answer", points: [], sources: [{ slug: "", version: 0, x: 1 }], holdout: "y" },
+    { id: "q1", question: "", expect: "maybe" },
+    { id: "q3", question: "?", expect: "absent", points: ["x"], sources: [] },
+    3 ] };
+  let errors;
+  try { parseQuestionFile(JSON.stringify(bad)); } catch (e) { errors = e.errors; }
+  assert.deepEqual(errors, [
+    "알 수 없는 키입니다: extra",
+    "space 값은 비어 있지 않은 글이어야 합니다",
+    "q1: holdout 값은 true 또는 false여야 합니다",
+    "q1: points 값은 비어 있지 않은 글이 1개 이상 든 배열이어야 합니다",
+    "q1: 알 수 없는 키입니다: sources[0].x",
+    "q1: sources[0].slug 값은 비어 있지 않은 글이어야 합니다",
+    "q1: sources[0].version 값은 1 이상의 정수여야 합니다",
+    "q1: 중복된 id입니다 (q1)",
+    "q1: question 값은 비어 있지 않은 글이어야 합니다",
+    'q1: expect 값은 "answer" 또는 "absent"여야 합니다',
+    "q3: absent 질문에는 points를 쓰지 않습니다",
+    "q3: absent 질문에는 sources를 쓰지 않습니다",
+    "#4: 질문은 객체여야 합니다",
+  ]);
+  for (const [text, message] of [["{", /^파일이 JSON이 아닙니다 \(/], ["[]", /^파일 최상위는 객체여야 합니다$/], ['{"space":"s","questions":[]}', /^questions 값은 질문이 1개 이상 든 배열이어야 합니다$/]]) {
+    assert.throws(() => parseQuestionFile(text), (e) => message.test(e.errors[0]), text);
+  }
+  assert.throws(() => parseQuestionFile(JSON.stringify({ space: "s", questions: [{ id: "a", question: "?", expect: "answer", points: ["p"], sources: [] }] })),
+    (e) => e.errors[0] === "a: sources 값은 항목이 1개 이상 든 배열이어야 합니다");
+  assert.throws(() => parseQuestionFile(JSON.stringify({ space: "s", questions: [{ id: "a", question: "?", expect: "answer", points: ["p"], sources: [3] }] })),
+    (e) => e.errors[0] === "a: sources[0] 값은 객체여야 합니다");
+});

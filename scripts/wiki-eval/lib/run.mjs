@@ -1,7 +1,7 @@
 // 실행 조립: 위키에서 실행 맥락(Ctx)을 만들고, (질문, 방식)을 풀고 채점해 실행 폴더에 쌓고, 점수표를 쓴다.
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { isAbsolute, join, relative, resolve } from "node:path";
+import { join } from "node:path";
 import { nfc, parseQuestionFile, partitionBySources } from "./questions.mjs";
 import { ARM_LABELS, ARM_TOOLS } from "./arms.mjs";
 import { needsJudge, verdictOf } from "./verdict.mjs";
@@ -12,19 +12,11 @@ import { solveOne } from "./solve.mjs";
 import { JudgeFormatError, judgeOne } from "./judge.mjs";
 import { appendLedger, ledgerLines, readLedgerState, writtenPairs } from "./ledger.mjs";
 import {
-  FILES, appendLine, closeCutLine, ctxFromJson, ctxToJson, latestByPair, makeRunDir, pairKey, readJsonl, readMeta,
-  writeMeta, writeReport,
+  FILES, SetupError, appendLine, closeCutLine, ctxFromJson, ctxToJson, latestByPair, makeRunDir, pairKey, readJsonl, readMeta,
+  requireUnderRunRoot, writeMeta, writeReport,
 } from "./runfiles.mjs";
 
-export { readJsonl };
-
-// 운영자가 고쳐야 시작할 수 있는 문제. 스택 없이 한 줄로 알린다.
-export class SetupError extends Error {
-  constructor(message) {
-    super(message);
-    this.name = "SetupError";
-  }
-}
+export { readJsonl, SetupError };
 
 export { READ_TOOLS } from "./mcp.mjs";
 
@@ -97,11 +89,6 @@ function requireMeta(runDir) {
   return meta;
 }
 
-function isInside(root, dir) {
-  const rel = relative(resolve(root), resolve(dir));
-  return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel);
-}
-
 // 실행 폴더의 파일만으로 요약을 만들고 report.md와 summary.json을 다시 쓴다.
 export function rebuildReport(runDir) {
   const meta = requireMeta(runDir);
@@ -170,7 +157,7 @@ async function prepareRun({ questionFile, arms, limit, maxToolCalls, resumeDir, 
 
   let old = null;
   if (resumeDir) {
-    if (!isInside(runRoot, resumeDir)) throw new SetupError(`이어 돌릴 실행 폴더는 ${runRoot} 아래에 있어야 합니다.`);
+    requireUnderRunRoot(runRoot, resumeDir);
     old = requireMeta(resumeDir);
     if (old.questionFileSha256 !== sha) {
       throw new SetupError("질문 파일이 실행을 시작할 때와 달라졌습니다. 새 실행으로 시작하세요.");

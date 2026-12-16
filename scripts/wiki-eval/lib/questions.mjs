@@ -19,41 +19,41 @@ const isText = (v) => typeof v === "string" && v.trim() !== "";
 
 function checkSources(label, sources, errors) {
   if (!Array.isArray(sources) || sources.length === 0) {
-    errors.push(`${label}: sources 1개 이상의 배열이어야 한다`);
+    errors.push(`${label}: sources 값은 항목이 1개 이상 든 배열이어야 합니다`);
     return;
   }
   sources.forEach((s, i) => {
     const at = `sources[${i}]`;
-    if (!isObject(s)) return errors.push(`${label}: ${at} 객체여야 한다`);
+    if (!isObject(s)) return errors.push(`${label}: ${at} 값은 객체여야 합니다`);
     for (const k of Object.keys(s))
-      if (!SOURCE_KEYS.has(k)) errors.push(`${label}: ${at}.${k} 알 수 없는 키`);
-    if (!isText(s.slug)) errors.push(`${label}: ${at}.slug 비어 있지 않은 글이어야 한다`);
+      if (!SOURCE_KEYS.has(k)) errors.push(`${label}: 알 수 없는 키입니다: ${at}.${k}`);
+    if (!isText(s.slug)) errors.push(`${label}: ${at}.slug 값은 비어 있지 않은 글이어야 합니다`);
     if (!Number.isInteger(s.version) || s.version < 1)
-      errors.push(`${label}: ${at}.version 1 이상의 정수여야 한다`);
+      errors.push(`${label}: ${at}.version 값은 1 이상의 정수여야 합니다`);
   });
 }
 
 function checkQuestion(q, index, seen, errors) {
   const label = isObject(q) && isText(q.id) ? q.id : `#${index + 1}`;
-  if (!isObject(q)) return errors.push(`${label}: 질문은 객체여야 한다`);
+  if (!isObject(q)) return errors.push(`${label}: 질문은 객체여야 합니다`);
   for (const k of Object.keys(q))
-    if (!QUESTION_KEYS.has(k)) errors.push(`${label}: ${k} 알 수 없는 키`);
-  if (!isText(q.id)) errors.push(`${label}: id 비어 있지 않은 글이어야 한다`);
-  else if (seen.has(q.id)) errors.push(`${label}: id 중복 (${q.id})`);
+    if (!QUESTION_KEYS.has(k)) errors.push(`${label}: 알 수 없는 키입니다: ${k}`);
+  if (!isText(q.id)) errors.push(`${label}: id 값은 비어 있지 않은 글이어야 합니다`);
+  else if (seen.has(q.id)) errors.push(`${label}: 중복된 id입니다 (${q.id})`);
   else seen.add(q.id);
-  if (!isText(q.question)) errors.push(`${label}: question 비어 있지 않은 글이어야 한다`);
+  if (!isText(q.question)) errors.push(`${label}: question 값은 비어 있지 않은 글이어야 합니다`);
   if (q.holdout !== undefined && typeof q.holdout !== "boolean")
-    errors.push(`${label}: holdout true 또는 false여야 한다`);
+    errors.push(`${label}: holdout 값은 true 또는 false여야 합니다`);
 
   if (q.expect === "answer") {
     if (!Array.isArray(q.points) || q.points.length === 0 || !q.points.every(isText))
-      errors.push(`${label}: points 비어 있지 않은 글이 1개 이상 있어야 한다`);
+      errors.push(`${label}: points 값은 비어 있지 않은 글이 1개 이상 든 배열이어야 합니다`);
     checkSources(label, q.sources, errors);
   } else if (q.expect === "absent") {
-    if (q.points !== undefined) errors.push(`${label}: points absent 질문에는 쓰지 않는다`);
-    if (q.sources !== undefined) errors.push(`${label}: sources absent 질문에는 쓰지 않는다`);
+    if (q.points !== undefined) errors.push(`${label}: absent 질문에는 points를 쓰지 않습니다`);
+    if (q.sources !== undefined) errors.push(`${label}: absent 질문에는 sources를 쓰지 않습니다`);
   } else {
-    errors.push(`${label}: expect "answer" 또는 "absent"여야 한다`);
+    errors.push(`${label}: expect 값은 "answer" 또는 "absent"여야 합니다`);
   }
 }
 
@@ -62,16 +62,16 @@ export function parseQuestionFile(text) {
   try {
     data = JSON.parse(text);
   } catch (e) {
-    throw new QuestionFileError([`파일 JSON이 아니다 (${e.message})`]);
+    throw new QuestionFileError([`파일이 JSON이 아닙니다 (${e.message})`]);
   }
-  if (!isObject(data)) throw new QuestionFileError(["파일 최상위는 객체여야 한다"]);
+  if (!isObject(data)) throw new QuestionFileError(["파일 최상위는 객체여야 합니다"]);
 
   const errors = [];
   for (const k of Object.keys(data))
-    if (!TOP_KEYS.has(k)) errors.push(`${k} 알 수 없는 키`);
-  if (!isText(data.space)) errors.push("space 비어 있지 않은 글이어야 한다");
+    if (!TOP_KEYS.has(k)) errors.push(`알 수 없는 키입니다: ${k}`);
+  if (!isText(data.space)) errors.push("space 값은 비어 있지 않은 글이어야 합니다");
   if (!Array.isArray(data.questions) || data.questions.length === 0)
-    errors.push("questions 1개 이상의 배열이어야 한다");
+    errors.push("questions 값은 질문이 1개 이상 든 배열이어야 합니다");
   else {
     const seen = new Set();
     data.questions.forEach((q, i) => checkQuestion(q, i, seen, errors));
