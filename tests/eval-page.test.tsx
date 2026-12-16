@@ -1,0 +1,188 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("next/link", () => ({
+  default: ({ href, children, ...rest }: { href: string; children?: unknown }) => createElement("a", { href, ...rest }, children as never),
+}));
+vi.mock("next/navigation", () => ({
+  redirect: (to: string) => {
+    throw new Error(`redirect:${to}`);
+  },
+}));
+vi.mock("@/components/WikiShell", () => ({
+  WikiShell: ({ children }: { children?: unknown }) => createElement("div", null, children as never),
+}));
+const access = vi.hoisted(() => ({ requireSession: vi.fn(), listReadableSpaces: vi.fn() }));
+vi.mock("@/lib/access", () => access);
+const history = vi.hoisted(() => ({
+  listEvalSpaces: vi.fn(),
+  getRunDetail: vi.fn(),
+  latestByModel: vi.fn(),
+  listRuns: vi.fn(),
+}));
+vi.mock("@/lib/eval-history", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/lib/eval-history")>();
+  return { ...real, ...history };
+});
+
+import EvalPage from "@/app/eval/page";
+import { EvalHistory } from "@/components/EvalHistory";
+import type { RunDetail, RunRow } from "@/lib/eval-history";
+
+const now = new Date("2026-12-17T01:00:00Z");
+const space = { id: "s1", key: "eng", name: "엔지니어링" };
+
+function row(over: Partial<RunRow> = {}): RunRow {
+  return {
+    id: "r1",
+    startedAt: new Date("2026-12-17T00:00:00Z"),
+    finishedAt: new Date("2026-12-17T00:12:00Z"),
+    heartbeatAt: new Date("2026-12-17T00:12:00Z"),
+    model: "gpt-x",
+    judgeModel: "judge-y",
+    status: "done",
+    trigger: "manual",
+    done: 33,
+    total: 33,
+    failure: null,
+    focusArm: "wiki-first",
+    focusLabel: "위키 먼저",
+    accuracyText: "84.8% 28/33 (69~94%)",
+    fabricated: 0,
+    ...over,
+  };
+}
+
+function detail(over: Partial<RunDetail> = {}): RunDetail {
+  return {
+    ...row(),
+    spaceId: "s1",
+    clientRunId: "20261217-0000",
+    arms: "source,wiki,wiki-first",
+    questionCount: 33,
+    questionSha256: "abcdef0123456789abcdef",
+    wrongTotal: 1,
+    promptTokens: 1234567n,
+    completionTokens: 89n,
+    board: {
+      warning: null,
+      title: "t",
+      counts: "33문항 3방식",
+      removed: [],
+      columns: ["방식", "전체"],
+      rows: [
+        { sub: false, cells: ["위키 먼저", "84.8% 28/33 (69~94%)"] },
+        { sub: true, cells: ["위키 질문만", "66.7% 8/12 (39~87%)"] },
+      ],
+      notes: ["뒤처진 위키 질문만: 없음"],
+      list: null,
+    },
+    wrongAnswers: [
+      { qid: "q1", question: "배포는 어떻게 하나요?", armLabel: "위키 먼저", verdictLabel: "틀림", causeLabel: null, answer: null },
+    ],
+    ...over,
+  };
+}
+
+type Props = Parameters<typeof EvalHistory>[0];
+function render(over: Partial<Props> = {}): string {
+  const props: Props = {
+    spaces: [space],
+    space,
+    scores: [{ model: "gpt-x", run: row(), previousAccuracy: null }],
+    list: { runs: [row()], page: 1, totalPages: 1, models: ["gpt-x"] },
+    model: null,
+    detail: null,
+    missingRun: false,
+    now,
+    timeZone: "Asia/Seoul",
+    ...over,
+  };
+  return renderToStaticMarkup(createElement(EvalHistory, props));
+}
+
+describe("EvalPage", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it("전체 관리자가 아니면 /denied로 보내고 아무것도 읽지 않는다", async () => {
+    access.requireSession.mockResolvedValue({ isWikiAdmin: false });
+    await expect(EvalPage({ searchParams: Promise.resolve({}) })).rejects.toThrow("redirect:/denied");
+    expect(history.listEvalSpaces).not.toHaveBeenCalled();
+    expect(history.getRunDetail).not.toHaveBeenCalled();
+    expect(access.listReadableSpaces).not.toHaveBeenCalled();
+  });
+});
+
+describe("EvalHistory", () => {
+  it("점수와 점수표의 글자를 그대로 찍는다", () => {
+    const html = render({ detail: detail() });
+    expect(html).toContain("84.8% 28/33 (69~94%)");
+    expect(html).toContain("66.7% 8/12 (39~87%)");
+    expect(html).toContain("뒤처진 위키 질문만: 없음");
+    expect(html).toContain("첫 실행");
+  });
+
+  it("틀린 답과 상세 머리", () => {
+    const html = render({
+      detail: detail({
+        wrongAnswers: [
+          { qid: "q1", question: "배포는 어떻게 하나요?", armLabel: "위키 먼저", verdictLabel: "틀림", causeLabel: null, answer: null },
+          { qid: "q2", question: "롤백은?", armLabel: "원본", verdictLabel: "틀림", causeLabel: "찾지 못함", answer: "틀린 답" },
+        ],
+        wrongTotal: 2,
+      }),
+    });
+    expect(html).toContain("틀린 답");
+    expect(html).toContain("배포는 어떻게 하나요?");
+    expect(html).toContain("명령");
+    expect(html).toContain("입력 1,234,567 · 출력 89");
+    expect(html).toMatch(/data-label="답"[^>]*>-</);
+  });
+
+  it("못 실은 틀린 답을 알린다", () => {
+    const html = render({
+      detail: detail({
+        wrongTotal: 2500,
+        wrongAnswers: [
+          { qid: "q1", question: "가", armLabel: "a", verdictLabel: "틀림", causeLabel: null, answer: "x" },
+          { qid: "q2", question: "나", armLabel: "a", verdictLabel: "틀림", causeLabel: null, answer: "y" },
+        ],
+      }),
+    });
+    expect(html).toContain("틀린 답 2500개 가운데 2개를 보입니다.");
+  });
+
+  it("실패한 실행은 이유를 보인다", () => {
+    const failed = row({ status: "failed", failure: "모델이 도구 호출을 돌려주지 않았습니다.", accuracyText: null });
+    const html = render({ list: { runs: [failed], page: 1, totalPages: 1, models: ["gpt-x"] } });
+    expect(html).toContain("실패");
+    expect(html).toContain("모델이 도구 호출을 돌려주지 않았습니다.");
+  });
+
+  it("없는 실행", () => {
+    expect(render({ missingRun: true })).toContain("실행 기록이 없습니다.");
+  });
+
+  it("실행이 하나도 없을 때", () => {
+    const html = render({ spaces: [], space: null, scores: [], list: { runs: [], page: 1, totalPages: 1, models: [] } });
+    expect(html).toContain("아직 올라온 실행이 없습니다.");
+    expect(html).not.toContain("<table");
+  });
+
+  it("버튼이 없다", () => {
+    for (const html of [render(), render({ detail: detail() }), render({ missingRun: true }), render({ spaces: [], space: null })]) {
+      expect(html).not.toContain("지금 돌리기");
+      expect(html).not.toContain("취소");
+    }
+  });
+
+  it("모델 이름이 든 링크", () => {
+    const m = "org/모델 v2";
+    const html = render({
+      model: m,
+      list: { runs: [row({ model: m })], page: 1, totalPages: 1, models: [m] },
+    });
+    expect(html).toContain("model=org%2F%EB%AA%A8%EB%8D%B8+v2");
+  });
+});

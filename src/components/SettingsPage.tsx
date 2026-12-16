@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 
-type SettingsSection = "space" | "groups" | "tokens" | "new-space";
+type SettingsSection = "space" | "groups" | "tokens" | "new-space" | "eval";
 
 export function SettingsPage({ title, description, section, isWikiAdmin, space, children }: {
   title: string;
@@ -11,10 +11,11 @@ export function SettingsPage({ title, description, section, isWikiAdmin, space, 
   space?: { key: string; name: string };
   children: ReactNode;
 }) {
-  const showAdminNavigation = isWikiAdmin && (section === "groups" || section === "new-space");
+  const showAdminNavigation = isWikiAdmin && (section === "groups" || section === "new-space" || section === "eval");
   const links: { section: SettingsSection; href: string; label: string }[] = [
     { section: "groups", href: "/groups", label: "그룹 관리" },
     { section: "new-space", href: "/spaces/new", label: "새 스페이스" },
+    { section: "eval", href: "/eval", label: "답변 측정" },
   ];
 
   return (

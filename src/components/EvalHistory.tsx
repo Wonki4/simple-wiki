@@ -1,0 +1,275 @@
+import Link from "next/link";
+import { formatDuration, formatEvalTime } from "@/lib/eval-time";
+import { historyHref, statusLabel } from "@/lib/eval-history";
+import type { RunDetail, latestByModel, listRuns } from "@/lib/eval-history";
+
+type SpaceRef = { id: string; key: string; name: string };
+
+const PUBLISH_COMMAND = "node scripts/wiki-eval/eval.mjs run <질문 파일> --publish";
+
+function tokenText(value: bigint | null): string {
+  return value === null ? "-" : value.toLocaleString("en-US");
+}
+
+export function EvalHistory({ spaces, space, scores, list, model, detail, missingRun, now, timeZone }: {
+  spaces: SpaceRef[];
+  space: SpaceRef | null;
+  scores: Awaited<ReturnType<typeof latestByModel>>;
+  list: Awaited<ReturnType<typeof listRuns>>;
+  model: string | null;
+  detail: RunDetail | null;
+  missingRun: boolean;
+  now: Date;
+  timeZone: string;
+}) {
+  if (spaces.length === 0 || !space) {
+    return (
+      <section className="settings-section">
+        <p className="muted">아직 올라온 실행이 없습니다.</p>
+        <p className="muted mt-2"><code>{PUBLISH_COMMAND}</code></p>
+      </section>
+    );
+  }
+
+  return (
+    <>
+      <section className="settings-section">
+        <form method="get" action="/eval" className="flex flex-wrap items-center gap-2">
+          <label htmlFor="eval-space">스페이스</label>
+          <select id="eval-space" name="space" className="select" defaultValue={space.key}>
+            {spaces.map((s) => (
+              <option key={s.id} value={s.key}>{s.key} · {s.name}</option>
+            ))}
+          </select>
+          <button className="btn">보기</button>
+        </form>
+      </section>
+
+      <section className="settings-section">
+        <h2 className="section-title">모델별 최근 점수</h2>
+        <div className="settings-table-wrap">
+          <table className="dtable settings-table">
+            <thead>
+              <tr>
+                <th>답 모델</th>
+                <th>마지막 실행</th>
+                <th>정확도 (95% 구간)</th>
+                <th>같은 모델의 앞 실행</th>
+                <th>지어냄</th>
+              </tr>
+            </thead>
+            <tbody>
+              {scores.map((s) => (
+                <tr key={s.model}>
+                  <td data-label="답 모델" className="break-words">{s.model}</td>
+                  <td data-label="마지막 실행" className="whitespace-nowrap">{formatEvalTime(s.run.startedAt, timeZone)}</td>
+                  <td data-label="정확도 (95% 구간)" className="whitespace-nowrap">{s.run.accuracyText ?? "-"}</td>
+                  <td data-label="같은 모델의 앞 실행" className="whitespace-nowrap">{s.previousAccuracy ?? "첫 실행"}</td>
+                  <td data-label="지어냄" className="whitespace-nowrap">{s.run.fabricated ?? "-"}</td>
+                </tr>
+              ))}
+              {scores.length === 0 && (
+                <tr>
+                  <td colSpan={5} className="muted">끝난 실행이 없습니다.</td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section className="settings-section">
+        <h2 className="section-title">실행 이력</h2>
+        <form method="get" action="/eval" className="flex flex-wrap items-center gap-2">
+          <input type="hidden" name="space" value={space.key} />
+          <label htmlFor="eval-model">답 모델</label>
+          <select id="eval-model" name="model" className="select" defaultValue={model ?? ""}>
+            <option value="">모든 모델</option>
+            {list.models.map((m) => (
+              <option key={m} value={m}>{m}</option>
+            ))}
+          </select>
+          <button className="btn">거르기</button>
+        </form>
+        <div className="settings-table-wrap">
+          <table className="dtable settings-table">
+            <thead>
+              <tr>
+                <th>시각</th>
+                <th>답 모델</th>
+                <th>채점 모델</th>
+                <th>정확도</th>
+                <th>지어냄</th>
+                <th>상태</th>
+              </tr>
+            </thead>
+            <tbody>
+              {list.runs.map((run) => (
+                <tr key={run.id}>
+                  <td data-label="시각" className="whitespace-nowrap">
+                    <Link href={historyHref({ space: space.key, model, page: list.page, run: run.id })}>
+                      {formatEvalTime(run.startedAt, timeZone)}
+                    </Link>
+                  </td>
+                  <td data-label="답 모델" className="break-words">{run.model}</td>
+                  <td data-label="채점 모델" className="break-words">{run.judgeModel}</td>
+                  <td data-label="정확도" className="whitespace-nowrap">
+                    {run.accuracyText ?? "-"}
+                    {run.focusArm !== "wiki-first" && run.focusLabel && <span className="muted"> ({run.focusLabel})</span>}
+                  </td>
+                  <td data-label="지어냄" className="whitespace-nowrap">{run.fabricated ?? "-"}</td>
+                  <td data-label="상태">
+                    {statusLabel(run, now)}
+                    {run.status === "failed" && run.failure && (
+                      <div className="muted whitespace-pre-wrap break-words">{run.failure}</div>
+                    )}
+                  </td>
+                </tr>
+              ))}
+              {list.runs.length === 0 && (
+                <tr>
+                  <td colSpan={6} className="muted">실행이 없습니다.</td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+        {list.totalPages > 1 && (
+          <nav className="search-pagination" aria-label="실행 이력 페이지">
+            {list.page > 1 && (
+              <Link rel="prev" href={historyHref({ space: space.key, model, page: list.page - 1 })}>이전</Link>
+            )}
+            <span aria-current="page">{list.page} / {list.totalPages} 페이지</span>
+            {list.page < list.totalPages && (
+              <Link rel="next" href={historyHref({ space: space.key, model, page: list.page + 1 })}>다음</Link>
+            )}
+          </nav>
+        )}
+      </section>
+
+      {missingRun && (
+        <section className="settings-section">
+          <h2 className="section-title">실행 상세</h2>
+          <div className="notice notice-warn" role="alert">실행 기록이 없습니다.</div>
+        </section>
+      )}
+
+      {detail && <RunDetailView detail={detail} space={space} timeZone={timeZone} />}
+
+      <p className="muted mt-8">시각은 {timeZone} 기준입니다.</p>
+    </>
+  );
+}
+
+function RunDetailView({ detail, space, timeZone }: { detail: RunDetail; space: SpaceRef; timeZone: string }) {
+  const board = detail.board;
+  const head: [string, string][] = [
+    ["스페이스", `${space.key} · ${space.name}`],
+    ["시작 시각", formatEvalTime(detail.startedAt, timeZone)],
+    ["답 모델", detail.model],
+    ["채점 모델", detail.judgeModel],
+    ["질문", `${detail.questionCount}문항 · ${detail.questionSha256.slice(0, 12)}`],
+    ["걸린 시간", detail.finishedAt ? formatDuration(detail.finishedAt.getTime() - detail.startedAt.getTime()) : "-"],
+    [
+      "토큰",
+      detail.promptTokens === null && detail.completionTokens === null
+        ? "-"
+        : `입력 ${tokenText(detail.promptTokens)} · 출력 ${tokenText(detail.completionTokens)}`,
+    ],
+    ["시작 방식", detail.trigger === "manual" ? "명령" : detail.trigger],
+    ["진행", `${detail.done}/${detail.total}`],
+    ["실행 폴더", detail.clientRunId],
+  ];
+  const shown = detail.wrongAnswers.length;
+
+  return (
+    <section className="settings-section">
+      <h2 className="section-title">실행 상세</h2>
+      <dl className="mt-3 grid grid-cols-[8rem_minmax(0,1fr)] gap-x-4 gap-y-1">
+        {head.map(([label, value]) => (
+          <div key={label} className="contents">
+            <dt className="muted">{label}</dt>
+            <dd className="break-words">{value}</dd>
+          </div>
+        ))}
+      </dl>
+
+      {board?.warning && <div className="notice notice-warn mt-4">{board.warning}</div>}
+
+      {board && (
+        <>
+          <div className="settings-table-wrap">
+            <table className="dtable settings-table">
+              <thead>
+                <tr>
+                  {board.columns.map((c, i) => (
+                    <th key={i}>{c}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {board.rows.map((r, i) => (
+                  <tr key={i}>
+                    {board.columns.map((c, j) => {
+                      const text = r.cells[j] ?? "";
+                      const cls = j === 0 ? (r.sub ? "pl-6" : "") : "whitespace-nowrap";
+                      return (
+                        <td key={j} data-label={c} className={cls || undefined}>{text}</td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="muted mt-2">{board.counts}</p>
+          {board.removed.map((line, i) => (
+            <p key={`removed-${i}`} className="muted">{line}</p>
+          ))}
+          {board.notes.map((line, i) => (
+            <p key={`note-${i}`} className="muted">{line}</p>
+          ))}
+        </>
+      )}
+
+      <h3 className="section-title mt-6">틀린 답</h3>
+      {shown === 0 ? (
+        <p className="muted mt-2">없음</p>
+      ) : (
+        <>
+          {detail.wrongTotal !== null && detail.wrongTotal > shown && (
+            <p className="muted mt-2">
+              틀린 답 {detail.wrongTotal}개 가운데 {shown}개를 보입니다. 나머지는 실행 폴더의 report.md에 있습니다.
+            </p>
+          )}
+          <div className="settings-table-wrap">
+            <table className="dtable settings-table">
+              <thead>
+                <tr>
+                  <th>질문</th>
+                  <th>방식</th>
+                  <th>판정</th>
+                  <th>원인</th>
+                  <th>답</th>
+                </tr>
+              </thead>
+              <tbody>
+                {detail.wrongAnswers.map((w, i) => (
+                  <tr key={`${w.qid}-${i}`}>
+                    <td data-label="질문" className="whitespace-pre-wrap break-words">
+                      <span className="muted">{w.qid}</span>{" "}{w.question}
+                    </td>
+                    <td data-label="방식">{w.armLabel}</td>
+                    <td data-label="판정">{w.verdictLabel}</td>
+                    <td data-label="원인">{w.causeLabel ?? "-"}</td>
+                    <td data-label="답" className="whitespace-pre-wrap break-words">{w.answer ?? "-"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
