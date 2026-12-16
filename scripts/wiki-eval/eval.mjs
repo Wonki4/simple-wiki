@@ -2,7 +2,8 @@
 // 위키 답변 측정 명령. 인자를 읽어 설정·MCP·LLM 객체를 만들고 lib/run.mjs에 넘긴다.
 // 종료 코드: 정상 0, 사용법·설정 오류 2, 실행 오류 1.
 import { parseArgs } from "node:util";
-import { dirname, resolve } from "node:path";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ConfigError, loadConfig } from "./lib/config.mjs";
 import { createLlm } from "./lib/llm.mjs";
@@ -12,6 +13,9 @@ import { ARM_LABELS } from "./lib/arms.mjs";
 import { renderScoreboard } from "./lib/report.mjs";
 import { SetupError, parseUntil, rebuildReport, runEval } from "./lib/run.mjs";
 import { checkSetup } from "./lib/check.mjs";
+import { auditAgreement, auditEntries, auditItemsFromRun, pickAuditSample } from "./lib/audit.mjs";
+import { VERDICT_LABELS } from "./lib/report.mjs";
+import { wilson } from "./lib/stats.mjs";
 
 const RUN_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), ".run");
 
@@ -21,12 +25,16 @@ const USAGE = [
   "  node scripts/wiki-eval/eval.mjs run <질문 파일> [--arms source,wiki,wiki-first] [--limit N] [--resume <실행 폴더>]",
   "                                      [--until HH:MM] [--concurrency N] [--max-calls N]",
   "  node scripts/wiki-eval/eval.mjs report <실행 폴더>",
+  "  node scripts/wiki-eval/eval.mjs audit <실행 폴더> [--n 50] [--seed 1]",
+  "  node scripts/wiki-eval/eval.mjs audit-score <검수 파일>",
 ].join("\n");
 
 const RUN_OPTIONS = {
   arms: { type: "string" }, limit: { type: "string" }, resume: { type: "string" }, until: { type: "string" },
   concurrency: { type: "string" }, "max-calls": { type: "string" },
 };
+const AUDIT_OPTIONS = { n: { type: "string" }, seed: { type: "string" } };
+const TARGET_NAMES = { check: "질문 파일", run: "질문 파일", report: "실행 폴더", audit: "실행 폴더", "audit-score": "검수 파일" };
 
 class UsageError extends Error {}
 
@@ -38,19 +46,19 @@ function positiveInt(name, value) {
 
 function parseCommand(argv) {
   const [command, ...rest] = argv;
-  if (!["check", "run", "report"].includes(command)) {
+  if (!Object.hasOwn(TARGET_NAMES, command)) {
     throw new UsageError(command ? `알 수 없는 명령입니다: ${command}` : "명령이 필요합니다.");
   }
   let parsed;
   try {
-    parsed = parseArgs({ args: rest, options: command === "run" ? RUN_OPTIONS : {}, allowPositionals: true, strict: true });
+    parsed = parseArgs({ args: rest, options: command === "run" ? RUN_OPTIONS : command === "audit" ? AUDIT_OPTIONS : {}, allowPositionals: true, strict: true });
   } catch (e) {
     const option = /'(--?[^' ]+)/.exec(e.message)?.[1] ?? "";
     if (e.code === "ERR_PARSE_ARGS_UNKNOWN_OPTION") throw new UsageError(`알 수 없는 옵션입니다: ${option}`);
     throw new UsageError(`옵션 값이 없거나 올바르지 않습니다: ${option}`);
   }
   if (parsed.positionals.length !== 1) {
-    throw new UsageError(`${command} 명령에는 ${command === "report" ? "실행 폴더" : "질문 파일"} 하나가 필요합니다.`);
+    throw new UsageError(`${command} 명령에는 ${TARGET_NAMES[command]} 하나가 필요합니다.`);
   }
   const v = parsed.values;
   let arms;
@@ -72,7 +80,55 @@ function parseCommand(argv) {
     limit: positiveInt("--limit", v.limit),
     concurrency: positiveInt("--concurrency", v.concurrency),
     maxCalls: positiveInt("--max-calls", v["max-calls"]),
+    auditN: positiveInt("--n", v.n), auditSeed: positiveInt("--seed", v.seed),
   };
+}
+
+const percent = (k, n) => `${((k / n) * 100).toFixed(1)}%`;
+
+function auditCommand(runDir, n = 50, seed = 1, out) {
+  const file = join(runDir, "audit.json");
+  const { items, questionsById } = auditItemsFromRun(runDir);
+  if (existsSync(file)) {
+    console.error(`이미 있습니다: ${file}. 다시 만들려면 파일을 지우세요.`);
+    return 2;
+  }
+  const entries = auditEntries(pickAuditSample(items, n, seed), questionsById);
+  if (entries.length === 0) {
+    console.error("채점된 항목이 없습니다.");
+    return 1;
+  }
+  writeFileSync(file, `${JSON.stringify(entries, null, 2)}\n`);
+  out(`검수 파일: ${file} (${entries.length}개)`);
+  out("각 항목의 human 칸에 correct, incomplete, wrong 중 하나를 적은 뒤 audit-score로 일치율을 보세요.");
+  return 0;
+}
+
+function auditScoreCommand(file, out) {
+  let entries;
+  try {
+    entries = JSON.parse(readFileSync(file, "utf8"));
+  } catch (e) {
+    throw new SetupError(e.code === "ENOENT" ? `검수 파일이 없습니다: ${file}` : `검수 파일을 읽을 수 없습니다: ${file}`);
+  }
+  if (!Array.isArray(entries)) throw new SetupError(`검수 파일이 JSON 배열이 아닙니다: ${file}`);
+  let r;
+  try {
+    r = auditAgreement(entries);
+  } catch (e) {
+    throw new SetupError(e.message);
+  }
+  if (r.filled === 0) {
+    console.error("채운 항목이 없습니다. human 칸에 correct, incomplete, wrong 중 하나를 적으세요.");
+    return 1;
+  }
+  const w = wilson(r.agree, r.filled);
+  out(`일치 ${r.agree}/${r.filled} (${percent(r.agree, r.filled)}, 95% 구간 ${Math.round(w.lo * 100)}~${Math.round(w.hi * 100)}%) · 안 채운 항목 ${r.skipped}`);
+  const label = (v) => VERDICT_LABELS[v] ?? v;
+  for (const d of r.disagreements) {
+    out(`  #${d.n} ${d.qid} · ${ARM_LABELS[d.arm] ?? d.arm}: 채점기 ${label(d.judge)} / 사람 ${label(d.human)}`);
+  }
+  return 0;
 }
 
 async function main(argv) {
@@ -86,6 +142,9 @@ async function main(argv) {
     return 2;
   }
   const out = (line) => console.log(line);
+
+  if (cmd.command === "audit") return auditCommand(cmd.target, cmd.auditN, cmd.auditSeed, out);
+  if (cmd.command === "audit-score") return auditScoreCommand(cmd.target, out);
 
   if (cmd.command === "report") {
     process.stdout.write(renderScoreboard(rebuildReport(cmd.target)));
