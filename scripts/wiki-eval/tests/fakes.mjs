@@ -101,7 +101,8 @@ export async function fakeLlmServer(script) {
 
 // 127.0.0.1의 임의 포트에서 듣는 가짜 위키 측정 API.
 // script(request, n)은 { status, body }를 돌려주거나, 아무것도 안 돌려주면 기본 응답을 쓴다
-// (POST /api/eval/runs는 201 { id: "run-1" }, 나머지는 200 { ok: true }).
+// (POST /api/eval/runs는 201 { id: "run-1" }, GET /api/eval/next는 계약의 nextIdle과 같은 "할 일 없음",
+// 나머지는 200 { ok: true }).
 // requests의 각 항목은 { method, path, headers, body: 파싱한 요청 본문 }.
 export async function fakeWikiApi(script = () => undefined) {
   const requests = [];
@@ -115,7 +116,9 @@ export async function fakeWikiApi(script = () => undefined) {
       } catch {}
       const request = { method: req.method, path: req.url, headers: req.headers, body };
       requests.push(request);
-      const fallback = req.url === "/api/eval/runs" ? { status: 201, body: { id: "run-1" } } : { status: 200, body: { ok: true } };
+      const fallback = req.url === "/api/eval/runs" ? { status: 201, body: { id: "run-1" } }
+        : req.method === "GET" && req.url === "/api/eval/next" ? { status: 200, body: { job: null, windowEnd: null, reason: "outside" } }
+        : { status: 200, body: { ok: true } };
       const out = script(request, requests.length) ?? fallback;
       res.writeHead(out.status, { "content-type": "application/json" });
       res.end(typeof out.body === "string" ? out.body : JSON.stringify(out.body));
