@@ -131,8 +131,9 @@ export function createJobRunner({
   runRoot, wikiUrl, token, api, connect, llmFor, out, shouldStop, sleep, now = () => new Date(), pollMs = 60_000, beatMs = 60_000,
   probeGraceMs = 10 * 60_000,
 }) {
-  // 조합(스페이스, 모델)마다 사전 확인이 잠깐의 장애로 처음 실패한 시각(ms). 통과하거나 실패 줄을 남기면 지운다.
-  const probeFailingSince = new Map();
+  // 조합(스페이스, 모델)마다 사전 확인이 잠깐의 장애로 실패한 처음과 마지막 시각(ms). 통과하거나 실패 줄을 남기면 지운다.
+  // 마지막 실패에서 probeGraceMs보다 오래 지나 다시 실패하면(시간대가 끝났거나 그 조합을 한동안 받지 않았으면) 처음부터 다시 센다.
+  const probeFailing = new Map();
   // 아래 둘은 서버의 줄을 만들었거나 바꿨으면 true를 돌려준다.
   async function failStart(job, questionCount, failure) {
     try {
@@ -223,17 +224,19 @@ export function createJobRunner({
       }
       if (!isLastingProbeFailure(probe)) {
         const at = now().getTime();
-        if (!probeFailingSince.has(combo)) probeFailingSince.set(combo, at);
-        if (at - probeFailingSince.get(combo) < probeGraceMs) {
+        const seen = probeFailing.get(combo);
+        const first = seen && at - seen.last <= probeGraceMs ? seen.first : at;
+        probeFailing.set(combo, { first, last: at });
+        if (at - first < probeGraceMs) {
           out(`기다립니다: ${failure}`);
           return false; // 줄을 만들지 않았으므로 쉬고 다시 묻는다
         }
       }
-      probeFailingSince.delete(combo);
+      probeFailing.delete(combo);
       out(`돌리지 않습니다: ${failure}`);
       return await failStart(job, set.questionCount, failure);
     }
-    probeFailingSince.delete(combo);
+    probeFailing.delete(combo);
 
     let mcp;
     try {

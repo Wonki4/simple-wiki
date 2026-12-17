@@ -576,6 +576,26 @@ test("새 일: 기다리던 조합의 사전 확인이 통과하면 기억을 �
   assert.deepEqual(r.sleeps.map((x) => x.ms), [POLL, POLL]);
 });
 
+test("새 일: 기다리던 조합이 probeGraceMs보다 오래 뜸했다가 다시 실패하면 처음부터 다시 센다", async () => {
+  const T0 = NOW.getTime();
+  // T0에 실패 → 기다림. 한참(3×GRACE) 뒤 다시 실패 → 실패 줄 없이 다시 기다림. 그 뒤 pollMs마다 계속 실패하면
+  // 다시 센 때부터 GRACE가 지난 일에서 실패 줄을 하나 남긴다.
+  const restart = T0 + 3 * GRACE;
+  const times = [T0, restart, ...Array.from({ length: GRACE / POLL }, (_, i) => restart + (i + 1) * POLL)];
+  const { jobs, script } = jobsFor(times.length);
+  const r = await serve({
+    stopAfterNext: times.length + 1, probeGraceMs: GRACE, script, models: { "m-a": { pingError: down } },
+    now: () => new Date(times[Math.max(0, jobs() - 1)]),
+  });
+  assert.equal(r.requests.filter(isOpen).length, 1);
+  assert.equal(r.results.length, 1);
+  assert.equal(r.results[0].body.status, "failed");
+  // 실패 줄은 마지막 일(다시 센 때부터 GRACE)에서만: 그 앞의 일은 모두 기다렸다.
+  assert.equal(r.lines.filter((l) => l.startsWith("기다립니다: ")).length, times.length - 1);
+  const openAt = r.requests.findIndex(isOpen);
+  assert.equal(r.requests.slice(0, openAt).filter(isNext).length, times.length);
+});
+
 test("이어 돌리기: 사전 확인이 5xx면 기다리지 않고 지금처럼 아무 줄도 만들지 않는다", async () => {
   const runRoot = mkdtempSync(join(TMP, "root-"));
   await partialFolder(runRoot);
