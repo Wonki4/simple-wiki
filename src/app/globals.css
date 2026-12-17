@@ -946,9 +946,13 @@ mark {
   .settings-table.eval-table :is(th, td) { overflow-wrap: break-word; vertical-align: top; padding-right: 1.25rem; }
   .settings-table.eval-table :is(th, td).num { text-align: right; }
   .eval-picker .select { width: 18rem; max-width: 100%; }
+  /* 대상 스페이스 표는 줄마다 입력이 있어, 글자 칸도 입력 높이의 가운데에 맞춘다. */
+  .settings-table.eval-table.eval-schedule-table td { vertical-align: middle; }
 }
 @media (max-width: 600px) {
   .settings-table.eval-table td:empty { display: none; }
+  /* 줄의 저장 버튼 칸에는 카드 배치의 칸 이름을 달지 않는다(다른 설정 표의 버튼 칸과 같게). */
+  .settings-table.eval-table td.settings-row-actions[data-label]::before { display: none; }
 }
 .settings-role { white-space: nowrap; font-weight: 600; }
 .settings-danger { border: 1px solid var(--danger-border); border-radius: var(--radius); padding: 1.25rem; margin-top: 2.5rem; }
