@@ -939,6 +939,8 @@ mark {
 .settings-table th { font-family: var(--font-sans); letter-spacing: 0; }
 .settings-table .key { font-size: inherit; border: 0; background: none; padding: 0; }
 .settings-row-actions { text-align: right; }
+/* 답변 측정 표의 흐린 줄(설정에 없는 모델의 점수): 칸 글자색(.dtable td)이 줄의 색을 덮지 않게 칸에도 준다. */
+.settings-table.eval-table tr.muted td { color: var(--muted); }
 /* 답변 측정 표: 600px를 넘으면 칸 너비를 내용에 맞춘다. 좁은 화면은 위 카드 배치를 그대로 쓴다. */
 @media (min-width: 601px) {
   .settings-table.eval-table { table-layout: auto; }
