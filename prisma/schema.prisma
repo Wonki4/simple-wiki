@@ -133,6 +133,8 @@ model Space {
   apiTokens   ApiToken[]
   favorites   SpaceFavorite[]
   evalRuns    EvalRun[]
+  evalSchedule     EvalSpaceSchedule?
+  evalQuestionSets EvalQuestionSet[]
 }
 
 model SpaceFavorite {
@@ -345,9 +347,53 @@ model EvalRun {
   finishedAt       DateTime?
   createdAt        DateTime          @default(now())
   wrongAnswers     EvalWrongAnswer[]
+  questionSetId      String?
+  questionSet        EvalQuestionSet? @relation(fields: [questionSetId], references: [id], onDelete: SetNull)
+  questionSetVersion Int?
 
   @@index([spaceId, startedAt])
   @@index([spaceId, model, startedAt])
+  @@index([trigger, status])
+}
+
+// 자동 실행 설정(한 줄, id는 늘 "default").
+model EvalSettings {
+  id           String    @id
+  autoRun      Boolean   @default(false)
+  windowStart  String    @default("22:00")
+  windowEnd    String    @default("06:00")
+  weekdays     Int[]     @default([0, 1, 2, 3, 4, 5, 6])
+  models       String[]  @default([])
+  judgeModel   String?
+  concurrency  Int       @default(4)
+  runnerSeenAt DateTime?
+}
+
+// 스페이스별 자동 실행 주기.
+model EvalSpaceSchedule {
+  spaceId   String   @id
+  space     Space    @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  enabled   Boolean  @default(false)
+  cadence   String   @default("daily")
+  weekday   Int?
+  updatedAt DateTime @updatedAt
+}
+
+// 스페이스별 질문 세트. 올릴 때마다 버전이 하나씩 오른다.
+model EvalQuestionSet {
+  id             String    @id @default(cuid())
+  spaceId        String
+  space          Space     @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  version        Int
+  content        String
+  sha256         String
+  questionCount  Int
+  uploadedById   String
+  uploadedByName String
+  createdAt      DateTime  @default(now())
+  runs           EvalRun[]
+
+  @@unique([spaceId, version])
 }
 
 // 실행 하나의 틀린 답. answer는 실행 시작 90일 뒤에 비운다.
