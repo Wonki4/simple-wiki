@@ -175,16 +175,25 @@ helm upgrade wiki deploy/helm/simple-wiki --reuse-values \
 ```
 - `evalRunner.llmBaseUrl`, `evalRunner.existingSecret`은 켰을 때 필수입니다(비우면 렌더가 실패).
 - 위키·MCP 주소(`evalRunner.wikiUrl`, `evalRunner.mcpUrl`)는 비우면 클러스터 안의 서비스로 연결됩니다.
-- 실행 폴더는 기본 `emptyDir`(파드가 바뀌면 사라짐). 남기려면 `evalRunner.persistence.enabled=true`.
+- 실행 폴더는 기본 `emptyDir`(파드가 바뀌면 사라짐). 그래서 파드가 다시 뜨면 덜 풀린 실행은 이어 돌리지 못해 `중단됨`이 되고,
+  그 조합은 처음부터 다시 돕니다. 이어 돌리게 하려면 `evalRunner.persistence.enabled=true`.
 - 종료 유예는 15분입니다(풀던 쌍을 마무리). 업그레이드는 `Recreate`로 기존 파드를 내린 뒤 새로 띄웁니다.
 
 **docker-compose로 켜기** (프로필 `eval`, 기본으로는 뜨지 않음)
 ```bash
-# 전체 관리자의 읽기 전용 토큰을 파일로 둔다(기본 ./.eval-wiki-token, EVAL_WIKI_TOKEN_FILE로 바꿈)
+# 비밀 폴더를 만들고 전체 관리자의 읽기 전용 토큰(wiki-token)과, 있으면 LLM 키(llm-key)를 넣는다.
+# 파일 이름은 Helm Secret의 키 이름과 같다.
+# 컨테이너는 node 사용자(uid 1000)로 돌므로 그 사용자가 읽을 수 있어야 한다.
+mkdir -p .eval-secrets
+cp ./wiki-token .eval-secrets/wiki-token
+cp ./llm-key .eval-secrets/llm-key   # LLM 키가 있을 때만
+# LLM 키를 넣었으면 .env.prod에 한 줄 더한다(비워 두면 키 없이 돈다):
+#   EVAL_LLM_KEY_FILE=/secrets/llm-key
 EVAL_LLM_BASE_URL=http://llm.internal:4000 \
   docker compose --env-file .env.prod -f docker-compose.prod.yml --profile eval up -d --build eval-runner
 ```
-토큰 파일(`.eval-wiki-token`)은 git과 이미지 빌드에서 제외되며, `EVAL_WIKI_TOKEN_FILE`로 저장소 밖에 둘 수도 있습니다.
+폴더 `.eval-secrets`는 컨테이너의 `/secrets`에 읽기 전용으로 붙고, git과 이미지 빌드에서 제외됩니다.
+저장소 밖에 두려면 `.env.prod`에 `EVAL_SECRETS_DIR=/경로/eval-secrets`를 적습니다.
 실행 폴더는 이름 붙은 볼륨 `eval-runs`에 남습니다. 여러 개로 늘리지 마세요(`--scale` 금지).
 
 ## DB 커넥션 사이징 (스케일링)
