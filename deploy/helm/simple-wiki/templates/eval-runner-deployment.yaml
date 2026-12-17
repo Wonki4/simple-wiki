@@ -1,0 +1,73 @@
+{{- if .Values.evalRunner.enabled }}
+{{- $llmBaseUrl := required "evalRunner.llmBaseUrl is required when evalRunner.enabled=true" .Values.evalRunner.llmBaseUrl }}
+{{- $secret := required "evalRunner.existingSecret is required when evalRunner.enabled=true" .Values.evalRunner.existingSecret }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "simple-wiki.evalRunnerName" . }}
+  labels:
+    {{- include "simple-wiki.labels" . | nindent 4 }}
+    app.kubernetes.io/component: eval-runner
+spec:
+  # 실행기는 반드시 한 개. 값으로 받지 않는다(둘이 뜨면 같은 일을 두 번 돌릴 수 있다).
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "simple-wiki.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: eval-runner
+  template:
+    metadata:
+      labels:
+        {{- include "simple-wiki.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: eval-runner
+    spec:
+      # 풀던 쌍을 마무리할 시간
+      terminationGracePeriodSeconds: 900
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      serviceAccountName: {{ include "simple-wiki.serviceAccountName" . }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: eval-runner
+          image: "{{ .Values.evalRunner.image.repository }}:{{ .Values.evalRunner.image.tag }}"
+          imagePullPolicy: {{ .Values.evalRunner.image.pullPolicy }}
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+          env:
+            - name: EVAL_WIKI_URL
+              value: {{ include "simple-wiki.evalRunnerWikiUrl" . | quote }}
+            - name: WIKI_MCP_URL
+              value: {{ include "simple-wiki.evalRunnerMcpUrl" . | quote }}
+            - name: EVAL_LLM_BASE_URL
+              value: {{ $llmBaseUrl | quote }}
+            - name: WIKI_MCP_TOKEN_FILE
+              value: {{ printf "/secrets/%s" .Values.evalRunner.secretKeys.wikiToken | quote }}
+            {{- if .Values.evalRunner.secretKeys.llmKey }}
+            - name: EVAL_LLM_KEY_FILE
+              value: {{ printf "/secrets/%s" .Values.evalRunner.secretKeys.llmKey | quote }}
+            {{- end }}
+          volumeMounts:
+            - name: secrets
+              mountPath: /secrets
+              readOnly: true
+            - name: runs
+              mountPath: /app/scripts/wiki-eval/.run
+          resources:
+            {{- toYaml .Values.evalRunner.resources | nindent 12 }}
+      volumes:
+        - name: secrets
+          secret:
+            secretName: {{ $secret }}
+        - name: runs
+          {{- if .Values.evalRunner.persistence.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ include "simple-wiki.evalRunnerName" . }}
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+{{- end }}

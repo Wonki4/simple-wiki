@@ -1,0 +1,22 @@
+# simple-wiki 답변 측정 실행기(serve) 이미지. 빌드 맥락은 저장소 루트.
+#   docker build -f Dockerfile.eval-runner -t simple-wiki-eval-runner .
+# 측정 도구가 MCP 클라이언트를 ../../../mcp-server/node_modules 에서 불러오므로
+# 이미지 안의 자리는 /app/scripts/wiki-eval, /app/mcp-server/node_modules 로 맞춘다.
+FROM node:22-alpine AS deps
+WORKDIR /app/mcp-server
+COPY mcp-server/package.json mcp-server/package-lock.json ./
+# 실행 의존성만(개발 의존성 없음), 설치 스크립트(prepare 빌드 등)는 돌리지 않는다.
+RUN npm ci --omit=dev --ignore-scripts
+
+FROM node:22-alpine AS runner
+WORKDIR /app
+ENV NODE_ENV=production
+COPY --from=deps /app/mcp-server/node_modules ./mcp-server/node_modules
+COPY mcp-server/package.json ./mcp-server/package.json
+COPY scripts/wiki-eval/eval.mjs ./scripts/wiki-eval/eval.mjs
+COPY scripts/wiki-eval/lib ./scripts/wiki-eval/lib
+# 실행 폴더: 컨테이너 사용자(node)가 쓸 수 있어야 한다(볼륨을 붙여도 이 소유자를 물려받는다).
+RUN mkdir -p /app/scripts/wiki-eval/.run && chown node:node /app/scripts/wiki-eval/.run
+USER node
+# 포트를 열지 않는다. 위키에 일감을 물어 보고 돌리는 프로세스다. 반드시 한 개만 띄운다.
+CMD ["node", "scripts/wiki-eval/eval.mjs", "serve"]

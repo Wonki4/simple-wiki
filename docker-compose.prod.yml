@@ -80,6 +80,8 @@ services:
       S3_FORCE_PATH_STYLE: ${S3_FORCE_PATH_STYLE:-true}
       S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-}
       S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-}
+      # 답변 측정 자동 실행의 기준 시간대(없거나 틀리면 Asia/Seoul)
+      EVAL_TIME_ZONE: ${EVAL_TIME_ZONE:-Asia/Seoul}
     volumes:
       - attachments:/data/attachments
     ports:
@@ -113,6 +115,31 @@ services:
       app:
         condition: service_started
 
+  # 답변 측정 실행기(serve). 기본으로는 뜨지 않는다: docker compose --profile eval up -d eval-runner
+  # 반드시 한 개만 띄운다(scale 하지 않는다). 토큰 파일은 전체 관리자의 읽기 전용 토큰이다.
+  eval-runner:
+    profiles: ["eval"]
+    build:
+      context: .
+      dockerfile: Dockerfile.eval-runner
+    image: simple-wiki-eval-runner:latest
+    restart: unless-stopped
+    stop_grace_period: 15m
+    environment:
+      EVAL_WIKI_URL: http://app:3000
+      WIKI_MCP_URL: http://mcp:3333/mcp
+      EVAL_LLM_BASE_URL: ${EVAL_LLM_BASE_URL:-}
+      WIKI_MCP_TOKEN_FILE: /secrets/wiki-token
+    volumes:
+      - ${EVAL_WIKI_TOKEN_FILE:-./.eval-wiki-token}:/secrets/wiki-token:ro
+      - eval-runs:/app/scripts/wiki-eval/.run
+    depends_on:
+      app:
+        condition: service_started
+      mcp:
+        condition: service_started
+
 volumes:
   pgdata:
   attachments:
+  eval-runs:

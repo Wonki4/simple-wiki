@@ -54,6 +54,8 @@ config:
   # 역할 클레임을 못 내려주는 IdP 연계 환경에서 사용. 예: "/wiki-admins"
   adminGroup: ""
   attachmentsDir: "/data/attachments"
+  # 답변 측정 자동 실행의 시각 기준(IANA 시간대). 없거나 틀리면 앱이 Asia/Seoul로 본다.
+  evalTimeZone: "Asia/Seoul"
   # MCP Keycloak OAuth 로그인(Claude Code) — 위키 API가 Keycloak access token을 받아 주는 설정.
   # allowedAzp가 비어 있으면 JWT 경로 전체가 꺼진다(fail closed). 켜려면 audience·allowedAzp 둘 다 필요.
   # Keycloak client 설정은 deploy/README.md 체크리스트 참고.
@@ -172,3 +174,31 @@ mcp:
     tls:
       enabled: false
       secretName: ""
+
+# 답변 측정 실행기(serve). 위키에 일감을 물어 보고 정해진 시간에 측정을 돌리는 상주 프로세스.
+# 기본 꺼짐. 포트를 열지 않으므로 Service·Ingress·자동 확장은 없고, 복제본은 항상 1개(값으로 바꿀 수 없다).
+evalRunner:
+  enabled: false
+  image:
+    repository: simple-wiki-eval-runner
+    tag: "latest"
+    pullPolicy: IfNotPresent
+  wikiUrl: ""               # 비우면 클러스터 내부 앱 서비스로 자동 연결
+  mcpUrl: ""                # 비우면 클러스터 내부 MCP 서비스 + /mcp 로 자동 연결
+  llmBaseUrl: ""            # 켰을 때 필수. 질문을 풀 LLM 서버 주소(OpenAI 호환). 예: http://llm.internal:4000
+  existingSecret: ""        # 켰을 때 필수. 기존 Secret 이름. /secrets 에 읽기 전용으로 붙는다.
+  secretKeys:
+    wikiToken: wiki-token   # 전체 관리자의 읽기 전용 위키 토큰이 든 키
+    llmKey: ""              # LLM API 키가 든 키. 비우면 키 파일 없이 돈다.
+  # 실행 폴더(.run). 꺼두면 파드가 바뀔 때 사라진다(emptyDir).
+  persistence:
+    enabled: false
+    size: 1Gi
+    storageClass: ""
+    accessMode: ReadWriteOnce
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 256Mi
