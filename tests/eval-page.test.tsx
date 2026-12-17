@@ -162,6 +162,47 @@ describe("EvalHistory", () => {
     expect(html).toContain("모델이 도구 호출을 돌려주지 않았습니다.");
   });
 
+  it("이유가 있는 줄은 이유 줄을 하나 더 그리고, 이유가 없는 줄은 그리지 않는다", () => {
+    const reason = "LLM에 닿지 못했습니다: 연결 실패";
+    const runs = [
+      row({ id: "r1", status: "failed", failure: reason, accuracyText: null }),
+      row({ id: "r2" }),
+      row({ id: "r3", status: "abandoned", failure: null, accuracyText: null }),
+      row({ id: "r4", status: "partial", failure: "덜 풀린 이유", accuracyText: null }), // 실패·중단이 아니면 보이지 않는다
+    ];
+    const html = render({ detail: detail({ id: "r1" }), list: { runs, page: 1, totalPages: 1, models: ["gpt-x"] } });
+    const section = html.indexOf('<h2 class="section-title">실행 이력</h2>');
+    const tbody = html.slice(html.indexOf("<tbody>", section), html.indexOf("</tbody>", section));
+    const trs = tbody.match(/<tr[^>]*>[\s\S]*?<\/tr>/g) ?? [];
+    expect(trs).toHaveLength(5);
+    // 실행 줄 + 바로 아래의 이유 줄(빈 칸 하나 + 답 모델 칸부터 다섯 칸을 잇는 칸)
+    expect(trs[0]).toMatch(/^<tr aria-current="true" class="eval-has-reason">/);
+    expect(trs[0]).toContain(`<div class="eval-reason-inline muted whitespace-pre-wrap break-words">${reason}</div>`);
+    expect(trs[1]).toBe(`<tr class="eval-reason-row"><td></td><td colSpan="5" class="muted whitespace-pre-wrap break-words">${reason}</td></tr>`);
+    for (const tr of trs.slice(2)) {
+      expect(tr).not.toContain("eval-reason");
+      expect(tr).not.toContain("덜 풀린 이유");
+    }
+    expect(html.match(/class="eval-reason-row"/g)).toHaveLength(1);
+  });
+
+  it("실패한 실행의 상세에는 상태와 이유가 그 순서로 있다", () => {
+    const html = render({ detail: detail({ status: "failed", failure: "모델이 도구 호출을 돌려주지 않았습니다." }) });
+    const labels = [...html.matchAll(/<dt class="muted">([^<]*)<\/dt>/g)].map((m) => m[1]);
+    expect(labels.slice(0, 5)).toEqual(["스페이스", "시작 시각", "상태", "이유", "답 모델"]);
+    expect(html).toMatch(/<dt class="muted">상태<\/dt><dd[^>]*>실패<\/dd>/);
+    expect(html).toMatch(/<dt class="muted">이유<\/dt><dd[^>]*>모델이 도구 호출을 돌려주지 않았습니다\.<\/dd>/);
+  });
+
+  it("이유가 없는 실행의 상세에는 이유 줄이 없고, 상태는 이력 표와 같은 글이다", () => {
+    const running = detail({ status: "running", done: 3, total: 33, heartbeatAt: new Date(now.getTime() - 60_000) });
+    const html = render({ detail: running });
+    expect(html).toMatch(/<dt class="muted">상태<\/dt><dd[^>]*>도는 중 3\/33<\/dd>/);
+    expect(html).not.toContain('<dt class="muted">이유</dt>');
+    const stale = render({ detail: detail({ status: "running", heartbeatAt: new Date(now.getTime() - 10 * 60_000) }) });
+    expect(stale).toMatch(/<dt class="muted">상태<\/dt><dd[^>]*>중단됨<\/dd>/);
+  });
+
   it("없는 실행", () => {
     expect(render({ missingRun: true })).toContain("실행 기록이 없습니다.");
   });

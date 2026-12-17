@@ -9,8 +9,11 @@ import type { EvalSettingsValue, ScheduleRow } from "@/lib/eval-settings";
 import { formatEvalTime } from "@/lib/eval-time";
 
 const WEEKDAYS = ["일", "월", "화", "수", "목", "금", "토"];
-// 매일인 줄의 요일 칸이 보이는 값. 매주로 바꾸고 저장하면 이 값이 간다.
-const DEFAULT_WEEKDAY = 1;
+
+// 대상 스페이스의 주기 고르기 값: "daily" 또는 "weekly-<요일>"(parseScheduleForm이 읽는 모양)
+function cadenceValue(s: ScheduleRow): string {
+  return s.cadence === "weekly" && s.weekday !== null ? `weekly-${s.weekday}` : "daily";
+}
 
 function runnerText(runner: EvalOverview["runner"], timeZone: string): string {
   switch (runner.kind) {
@@ -70,11 +73,11 @@ export function EvalSettings({ settings, schedules, overview, timeZone, error, s
 
       <section className="settings-section">
         <h2 className="section-title">상태</h2>
-        <dl className="mt-3 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1">
+        <dl className="mt-3 grid grid-cols-1 sm:grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1">
           {status.map(([label, value]) => (
             <div key={label} className="contents">
               <dt className="muted">{label}</dt>
-              <dd className="break-words tabular-nums">{value}</dd>
+              <dd className="mb-2 break-words tabular-nums sm:mb-0">{value}</dd>
             </div>
           ))}
         </dl>
@@ -152,7 +155,7 @@ export function EvalSettings({ settings, schedules, overview, timeZone, error, s
         </form>
       </section>
 
-      <section id="spaces" className="settings-section">
+      <section className="settings-section">
         <h2 className="section-title">대상 스페이스</h2>
         {schedules.length === 0 ? (
           <p className="muted mt-2">질문 세트가 올라온 스페이스가 없습니다. 아래에서 질문 세트를 올리세요.</p>
@@ -181,20 +184,14 @@ export function EvalSettings({ settings, schedules, overview, timeZone, error, s
                         {`버전 ${s.questionSet.version} · ${s.questionSet.questionCount}문항 · ${uploadedOn}`}
                       </td>
                       <td data-label="주기">
-                        <div className="flex items-center gap-2">
-                          <div className="w-24">
-                            <select name="cadence" form={formId} defaultValue={s.cadence}
-                              aria-label={`${s.spaceName} 주기`} className="select">
-                              <option value="daily">매일</option>
-                              <option value="weekly">매주</option>
-                            </select>
-                          </div>
-                          <div className="w-20">
-                            <select name="weekday" form={formId} defaultValue={String(s.weekday ?? DEFAULT_WEEKDAY)}
-                              aria-label={`${s.spaceName} 요일`} className="select">
-                              {WEEKDAYS.map((label, day) => <option key={day} value={String(day)}>{label}</option>)}
-                            </select>
-                          </div>
+                        <div className="w-36">
+                          <select name="cadence" form={formId} defaultValue={cadenceValue(s)}
+                            aria-label={`${s.spaceName} 주기`} className="select">
+                            <option value="daily">매일</option>
+                            {WEEKDAYS.map((label, day) => (
+                              <option key={day} value={`weekly-${day}`}>{`매주 ${label}요일`}</option>
+                            ))}
+                          </select>
                         </div>
                       </td>
                       <td data-label="돌리기">
@@ -220,7 +217,6 @@ export function EvalSettings({ settings, schedules, overview, timeZone, error, s
         <EvalQuestionSetForm />
       </section>
 
-      <p className="muted mt-8">{`시각은 ${timeZone} 기준입니다.`}</p>
     </>
   );
 }

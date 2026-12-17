@@ -38,8 +38,7 @@ function settingsForm(over: Record<string, string> = {}, weekdays = ["1", "3"]) 
 
 function scheduleForm() {
   const form = new FormData();
-  form.set("cadence", "weekly");
-  form.set("weekday", "2");
+  form.set("cadence", "weekly-2");
   form.set("enabled", "on");
   return form;
 }
@@ -106,9 +105,10 @@ describe("saveScheduleAction", () => {
     expect(mocks.revalidatePath).not.toHaveBeenCalled();
   });
 
-  it("저장하면 대상 스페이스 자리로 돌려보낸다", async () => {
+  it("저장하면 저장 알림이 있는 화면 맨 위로 돌려보낸다", async () => {
     mocks.saveSchedule.mockResolvedValue(true);
-    await expect(saveScheduleAction("s1", scheduleForm())).rejects.toThrow("redirect:/eval/settings?saved=1#spaces");
+    const thrown = await saveScheduleAction("s1", scheduleForm()).catch((e: Error) => e.message);
+    expect(thrown).toBe("redirect:/eval/settings?saved=1");
     expect(mocks.saveSchedule).toHaveBeenCalledWith("s1", { enabled: true, cadence: "weekly", weekday: 2 });
     expect(mocks.revalidatePath).toHaveBeenCalledWith("/eval/settings");
   });
@@ -122,9 +122,9 @@ describe("uploadQuestionSetAction", () => {
   });
 
   it("파일이 없거나 비면 고르라고 한다", async () => {
-    expect(await uploadQuestionSetAction({}, uploadForm("eng"))).toEqual({ errors: ["질문 파일을 고르세요."] });
+    expect(await uploadQuestionSetAction({}, uploadForm("eng"))).toEqual({ errors: ["질문 파일을 고르세요."], spaceKey: "eng" });
     expect(await uploadQuestionSetAction({}, uploadForm("eng", new File([], "q.json"))))
-      .toEqual({ errors: ["질문 파일을 고르세요."] });
+      .toEqual({ errors: ["질문 파일을 고르세요."], spaceKey: "eng" });
     expect(mocks.saveQuestionSet).not.toHaveBeenCalled();
   });
 
@@ -132,7 +132,7 @@ describe("uploadQuestionSetAction", () => {
     const big = new File(["x".repeat(QUESTION_SET_MAX_BYTES + 1)], "q.json");
     const text = vi.spyOn(big, "text");
     expect(await uploadQuestionSetAction({}, uploadForm("eng", big)))
-      .toEqual({ errors: ["질문 파일이 너무 큽니다(800KB까지)."] });
+      .toEqual({ errors: ["질문 파일이 너무 큽니다(800KB까지)."], spaceKey: "eng" });
     expect(text).not.toHaveBeenCalled();
     expect(mocks.saveQuestionSet).not.toHaveBeenCalled();
   });
@@ -144,13 +144,14 @@ describe("uploadQuestionSetAction", () => {
     expect(state.errors).toHaveLength(21);
     expect(state.errors?.slice(0, 20)).toEqual(reasons.slice(0, 20));
     expect(state.errors?.[20]).toBe("외 5건");
+    expect(state.spaceKey).toBe("eng");
     expect(mocks.revalidatePath).not.toHaveBeenCalled();
   });
 
-  it("20개 이하의 이유는 그대로 준다", async () => {
+  it("20개 이하의 이유는 그대로 주고, 적었던 스페이스 키를 돌려준다(입력 칸이 비지 않게)", async () => {
     mocks.saveQuestionSet.mockResolvedValue({ ok: false, errors: ["스페이스가 없습니다: nope"] });
-    expect(await uploadQuestionSetAction({}, uploadForm("nope", new File(["{}"], "q.json"))))
-      .toEqual({ errors: ["스페이스가 없습니다: nope"] });
+    expect(await uploadQuestionSetAction({}, uploadForm(" nope ", new File(["{}"], "q.json"))))
+      .toEqual({ errors: ["스페이스가 없습니다: nope"], spaceKey: "nope" });
   });
 
   it("올리면 버전과 문항 수를 알리고 받은 글자를 그대로 넘긴다", async () => {

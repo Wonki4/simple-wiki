@@ -142,7 +142,7 @@ describe("EvalSettings", () => {
     expect(render({ overview: { ...overview, next: { kind: "inside", end: new Date("2026-12-17T21:00:00Z") } } }))
       .toContain("지금 시간대 안 (끝 2026-12-18 06:00)");
     expect(render({ overview: { ...overview, next: { kind: "at", start: new Date("2026-12-17T13:00:00Z") } } }))
-      .toContain("<dd class=\"break-words tabular-nums\">2026-12-17 22:00</dd>");
+      .toContain("<dd class=\"mb-2 break-words tabular-nums sm:mb-0\">2026-12-17 22:00</dd>");
     expect(render({ overview: { ...overview, next: { kind: "never" } } })).toContain("요일이나 시각이 정해지지 않았습니다");
   });
 
@@ -171,15 +171,28 @@ describe("EvalSettings", () => {
       schedules: [schedule(), schedule({ spaceId: "s2", spaceKey: "ops", spaceName: "운영", cadence: "weekly", weekday: 4, enabled: false })],
     });
     for (const id of ["s1", "s2"]) {
-      expect(html.match(new RegExp(`form="schedule-${id}"`, "g"))).toHaveLength(3);
+      expect(html.match(new RegExp(`form="schedule-${id}"`, "g"))).toHaveLength(2);
       expect(html).toContain(`<form id="schedule-${id}"`);
     }
     expect(html).toContain("버전 2 · 33문항 · 2026-12-17");
-    expect(html).toContain('<option value="weekly" selected="">매주</option>');
-    expect(html).toContain('<option value="4" selected="">목</option>');
-    expect(html).toContain('<option value="1" selected="">월</option>'); // 매일인 줄의 요일 기본값
+    // 주기는 고르기 하나: 매일 / 매주 일요일 … 매주 토요일. 요일만 따로 고르는 칸은 없다.
+    const selects = html.match(/<select[^>]*>[\s\S]*?<\/select>/g) ?? [];
+    expect(selects).toHaveLength(2);
+    for (const select of selects) {
+      expect(select).toContain('name="cadence"');
+      expect(select.match(/<option /g)).toHaveLength(8);
+      expect(select).toContain('<option value="daily"');
+      for (const [i, day] of ["일", "월", "화", "수", "목", "금", "토"].entries()) {
+        expect(select).toMatch(new RegExp(`<option value="weekly-${i}"[^>]*>매주 ${day}요일</option>`));
+      }
+    }
+    expect(selects[0]).toContain('aria-label="엔지니어링 주기"');
+    expect(selects[0]).toContain('<option value="daily" selected="">매일</option>');
+    expect(selects[1]).toContain('aria-label="운영 주기"');
+    expect(selects[1]).toContain('<option value="weekly-4" selected="">매주 목요일</option>');
+    expect(html).not.toContain('name="weekday" form=');
 
-    const table = html.slice(html.indexOf('id="spaces"'));
+    const table = html.slice(html.indexOf("<table"));
     const body = table.slice(table.indexOf("<tbody>"), table.indexOf("</tbody>"));
     const cells = body.match(/<td[^>]*>/g) ?? [];
     expect(cells).toHaveLength(10);
@@ -215,7 +228,14 @@ describe("EvalSettings", () => {
     expect(html).toMatch(/<a href="\/eval" class="tab">실행 이력<\/a>/);
   });
 
-  it("기준 시간대를 밝힌다", () => {
-    expect(render()).toContain("시각은 Asia/Seoul 기준입니다.");
+  it("기준 시간대를 한 번만 밝힌다(실행 시간대 도움말)", () => {
+    const html = render();
+    expect(html.match(/시각은 Asia\/Seoul 기준입니다\./g)).toHaveLength(1);
+    expect(html).toMatch(/<p id="eval-window-help" class="settings-help">끝이 시작보다 이르면 다음 날 끝납니다\. 시각은 Asia\/Seoul 기준입니다\.<\/p>/);
+  });
+
+  it("상태 목록은 좁은 화면에서 이름 위·값 아래로 쌓는다", () => {
+    const html = render();
+    expect(html).toContain('<dl class="mt-3 grid grid-cols-1 sm:grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1">');
   });
 });

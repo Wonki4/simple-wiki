@@ -67,14 +67,14 @@ export function parseSettingsForm(form: FormData): FormResult<EvalSettingsValue>
   };
 }
 
+// 주기는 고르기 하나로 받는다: "daily" 또는 "weekly-<0~6>"(0=일 … 6=토).
 export function parseScheduleForm(form: FormData): FormResult<ScheduleValue> {
   const enabled = text(form, "enabled") === "on";
   const cadence = text(form, "cadence");
-  if (cadence === "daily") return { ok: true, value: { enabled, cadence, weekday: null } };
-  if (cadence !== "weekly") return fail("주기는 매일 또는 매주여야 합니다.");
-  const day = text(form, "weekday");
-  if (!/^[0-6]$/.test(day)) return fail("매주로 하려면 요일을 고르세요.");
-  return { ok: true, value: { enabled, cadence, weekday: Number(day) } };
+  if (cadence === "daily") return { ok: true, value: { enabled, cadence: "daily", weekday: null } };
+  const weekly = /^weekly-([0-6])$/.exec(cadence);
+  if (!weekly) return fail("주기는 매일 또는 매주여야 합니다.");
+  return { ok: true, value: { enabled, cadence: "weekly", weekday: Number(weekly[1]) } };
 }
 
 export async function getEvalSettings(): Promise<EvalSettingsValue & { runnerSeenAt: Date | null }> {
@@ -86,12 +86,16 @@ export async function getEvalSettings(): Promise<EvalSettingsValue & { runnerSee
   };
 }
 
-// runnerSeenAt은 실행기가 올리는 값이라 여기서 쓰지 않는다.
+// runnerSeenAt은 실행기가 올리는 값이라 여기서 쓰지 않는다. 받은 값을 펼치지 않고 일곱 칸만 골라 쓴다.
 export async function saveEvalSettings(value: EvalSettingsValue): Promise<void> {
+  const data = {
+    autoRun: value.autoRun, windowStart: value.windowStart, windowEnd: value.windowEnd, weekdays: value.weekdays,
+    models: value.models, judgeModel: value.judgeModel, concurrency: value.concurrency,
+  };
   await prisma.evalSettings.upsert({
     where: { id: "default" },
-    create: { id: "default", ...value },
-    update: { ...value },
+    create: { id: "default", ...data },
+    update: data,
   });
 }
 
