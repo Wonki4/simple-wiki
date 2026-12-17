@@ -95,6 +95,22 @@ describe("planNext", () => {
     const done = run({ status: "done", startedAt: at("2026-12-17T14:00:00Z"), heartbeatAt: at("2026-12-18T14:30:00Z") });
     expect(planNext({ ...base(), runs: [done] }).job).toMatchObject({ spaceKey: "alpha", model: "m-b" });
   });
+  it("앞 시간대의 덜 풀린 실행이 실행기에서 중단됨이 됐고 소식이 이 시간대 앞이면 같은 조합을 새로 시작한다", () => {
+    const lost = run({ status: "abandoned", startedAt: at("2026-12-17T14:00:00Z"), heartbeatAt: at("2026-12-17T21:00:00Z") });
+    const p = planNext({ ...base(), runs: [lost] });
+    expect(p.job).toEqual({ kind: "new", runId: null, spaceId: "s1", spaceKey: "alpha", model: "m-a", judgeModel: "m-a", concurrency: 4, questionSet: qs1 });
+    expect(p.close).toEqual([]);
+    expect(p.remaining).toBe(4);
+  });
+  it.each([
+    ["이 시간대에 시작한", { startedAt: at("2026-12-18T14:00:00Z"), heartbeatAt: at("2026-12-18T14:05:00Z") }],
+    ["앞 시간대에 시작해 이 시간대에 다시 열었던", { startedAt: at("2026-12-17T14:00:00Z"), heartbeatAt: at("2026-12-18T14:05:00Z") }],
+  ])("%s 중단된 실행의 조합은 새 후보가 아니다", (_name, over) => {
+    const closed = run({ status: "abandoned", ...over });
+    const p = planNext({ ...base(), runs: [closed] });
+    expect(p.job).toMatchObject({ kind: "new", spaceKey: "alpha", model: "m-b" });
+    expect(p.remaining).toBe(3);
+  });
   it("오래 못 돈 조합이 먼저, 한 번도 안 돈 조합이 맨 앞", () => {
     const i = base(); i.schedules = [i.schedules[0]];
     i.lastRunAt = [{ spaceId: "s1", model: "m-a", at: at("2026-12-17T15:00:00Z") }, { spaceId: "s1", model: "m-b", at: at("2026-12-16T15:00:00Z") }];

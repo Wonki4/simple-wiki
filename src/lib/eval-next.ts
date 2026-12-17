@@ -1,6 +1,7 @@
 import type { ApiActor } from "@/lib/api-actor";
 import { prisma } from "@/lib/db";
 import { planNext, type Plan } from "@/lib/eval-plan";
+import { STALE_MS } from "@/lib/eval-constants";
 import { DEFAULT_EVAL_SETTINGS, getEvalSettings } from "@/lib/eval-settings";
 import { evalTimeZone } from "@/lib/eval-time";
 import { currentWindow } from "@/lib/eval-window";
@@ -80,13 +81,15 @@ export async function loadPlan(now: Date, scopeSpaceId: string | null): Promise<
 }
 
 // 할 일을 계산하고, 계산이 정한 상태 바꿈을 적용하고, 실행기가 물어 온 시각을 적는다.
+// 물어 온 시각은 토큰으로 부를 때만 적는다(관리자가 브라우저로 열면 실행기가 살아 있는 것처럼 보이면 안 된다).
 export async function answerNext(actor: ApiActor, now: Date = new Date()): Promise<NextAnswer> {
   const plan = await loadPlan(now, actor.tokenScope?.spaceId ?? null);
 
   for (const { runId, status } of plan.close) {
     if (status === "partial") {
       await prisma.evalRun.updateMany({
-        where: { id: runId, trigger: "auto", status: "running" },
+        // 계획을 읽은 뒤 늦게 온 소식이 있으면 닫지 않는다.
+        where: { id: runId, trigger: "auto", status: "running", heartbeatAt: { lte: new Date(now.getTime() - STALE_MS) } },
         data: { status: "partial" },
       });
     } else {
@@ -97,11 +100,13 @@ export async function answerNext(actor: ApiActor, now: Date = new Date()): Promi
     }
   }
 
-  await prisma.evalSettings.upsert({
-    where: { id: "default" },
-    create: { id: "default", ...DEFAULT_EVAL_SETTINGS, runnerSeenAt: now },
-    update: { runnerSeenAt: now },
-  });
+  if (actor.via === "token") {
+    await prisma.evalSettings.upsert({
+      where: { id: "default" },
+      create: { id: "default", ...DEFAULT_EVAL_SETTINGS, runnerSeenAt: now },
+      update: { runnerSeenAt: now },
+    });
+  }
 
   const job = plan.job;
   return {
