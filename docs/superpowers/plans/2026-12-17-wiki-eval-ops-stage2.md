@@ -834,11 +834,11 @@ export function EvalSettings(props: { settings: EvalSettingsValue; schedules: Sc
 ### Task 7: 이력 화면 보완
 
 **Files:**
-- Modify: `src/app/eval/page.tsx`, `src/components/EvalHistory.tsx`, `src/lib/eval-history.ts`
+- Modify: `src/app/eval/page.tsx`, `src/components/EvalHistory.tsx`, `src/lib/eval-history.ts`, `src/lib/eval-constants.ts`, `src/lib/eval-store.ts`
 - Test: `tests/eval-page.test.tsx`, `tests/eval-history.test.ts`
 
 **Interfaces:**
-- Consumes: `EvalTabs`(Task 6), `getEvalSettings`(Task 4), `ANSWER_RETENTION_DAYS`(1단계 `eval-store`).
+- Consumes: `EvalTabs`(Task 6), `getEvalSettings`(Task 4), `ANSWER_RETENTION_DAYS`. 이 상수의 정의는 `src/lib/eval-constants.ts`로 옮기고 `eval-store.ts`는 그것을 다시 내보낸다(값 90, 쓰는 곳 그대로). `eval-history.ts`는 `eval-constants`에서 가져오며 `eval-store`를 가져오지 않는다(화면 쪽 모듈이 상수 하나 때문에 인증 모듈을 끌어오지 않게).
 - Produces: `EvalHistory`에 속성 `activeModels: string[]`이 더해진다. `RunRow`에 `questionSetVersion: number | null`이 더해진다. `getRunDetail(id, now = new Date())`.
 
 바꾸는 것:
