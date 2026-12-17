@@ -1,8 +1,9 @@
 import { prisma } from "@/lib/db";
+import { STALE_MS } from "@/lib/eval-constants";
 import type { Board } from "@/lib/eval-input";
 
 export const RUNS_PAGE_SIZE = 30;
-export const STALE_MS = 5 * 60_000;
+export { STALE_MS };
 const LATEST_SCAN_LIMIT = 1000;
 
 export type RunRow = {
