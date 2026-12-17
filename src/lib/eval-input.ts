@@ -1,4 +1,4 @@
-// 답변 측정 API(/api/eval/runs)의 요청 본문 검증. 순수 함수만 둔다(DB, Next.js 의존 없음).
+// 답변 측정 API(/api/eval/*)의 요청 본문 검증. 순수 함수만 둔다(DB, Next.js 의존 없음).
 // 글자 수는 유니코드 코드포인트로 센다.
 
 export const EVAL_BODY_LIMIT = 8 * 1024 * 1024;
@@ -34,7 +34,8 @@ export type WrongInput = {
 export type RunStart = {
   key: string;
   space: string;
-  trigger: "manual";
+  trigger: "manual" | "auto";
+  questionSetId: string | null; // 자동 실행만 갖는다
   runId: string;
   startedAt: Date;
   model: string;
@@ -129,7 +130,12 @@ export function parseRunStart(body: unknown): RunStart {
   }
   const space = str(b.space, "space");
   const runId = str(b.runId, "runId");
-  if (b.trigger !== "manual") throw new EvalInputError("아직 받지 않는 시작 방식입니다.");
+  if (b.trigger !== "manual" && b.trigger !== "auto") throw new EvalInputError("trigger는 manual 또는 auto여야 합니다.");
+  const trigger = b.trigger;
+  const hasQuestionSet = b.questionSetId !== undefined && b.questionSetId !== null && b.questionSetId !== "";
+  if (trigger === "auto" && !hasQuestionSet) throw new EvalInputError("자동 실행에는 questionSetId가 필요합니다.");
+  if (trigger === "manual" && hasQuestionSet) throw new EvalInputError("명령 실행에는 questionSetId를 쓰지 않습니다.");
+  const questionSetId = trigger === "auto" ? str(b.questionSetId, "questionSetId", 100) : null;
   const model = str(b.model, "model", 200, { trim: true });
   const judgeModel = str(b.judgeModel, "judgeModel", 200, { trim: true });
 
@@ -151,11 +157,15 @@ export function parseRunStart(body: unknown): RunStart {
   }
   const questionCount = int(b.questionCount, "questionCount");
   const { done, total } = counts(b);
-  return { key, space, trigger: "manual", runId, startedAt, model, judgeModel, arms, questionCount, questionSha256: b.questionSha256, total, done };
+  return { key, space, trigger, questionSetId, runId, startedAt, model, judgeModel, arms, questionCount, questionSha256: b.questionSha256, total, done };
 }
 
 export function parseRunProgress(body: unknown): RunProgress {
   return counts(asObject(body));
+}
+
+export function parseAbandon(body: unknown): { reason: string } {
+  return { reason: str(asObject(body).reason, "reason", 500, { trim: true }) };
 }
 
 function strList(value: unknown, field: string, max = CELL_MAX): string[] {

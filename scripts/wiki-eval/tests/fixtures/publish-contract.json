@@ -214,5 +214,55 @@
     "wrongTotal": 0,
     "usage": null,
     "finishedAt": null
+  },
+  "startAuto": {
+    "key": "k-12345678",
+    "space": "s",
+    "trigger": "auto",
+    "runId": "20261217-000246",
+    "startedAt": "2026-12-16T15:02:46.000Z",
+    "model": "m",
+    "judgeModel": "j",
+    "arms": [
+      "wiki"
+    ],
+    "questionCount": 3,
+    "questionSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "total": 3,
+    "done": 2,
+    "questionSetId": "qs-1"
+  },
+  "abandon": {
+    "reason": "실행 폴더가 없어 이어 돌릴 수 없습니다."
+  },
+  "next": {
+    "job": {
+      "kind": "new",
+      "runId": null,
+      "space": "release-lab",
+      "model": "m-a",
+      "judgeModel": "m-a",
+      "concurrency": 4,
+      "questionSet": {
+        "id": "qs-1",
+        "version": 3,
+        "sha256": "36b27b6ca35f659ee4136e360cc374957474bc0aa67bff33a68d2798e719c450"
+      }
+    },
+    "windowEnd": "2026-12-18T21:00:00.000Z",
+    "reason": "job"
+  },
+  "nextIdle": {
+    "job": null,
+    "windowEnd": null,
+    "reason": "outside"
+  },
+  "questionSet": {
+    "id": "qs-1",
+    "space": "release-lab",
+    "version": 3,
+    "sha256": "36b27b6ca35f659ee4136e360cc374957474bc0aa67bff33a68d2798e719c450",
+    "questionCount": 1,
+    "content": "{\"space\":\"release-lab\",\"questions\":[{\"id\":\"q1\",\"question\":\"배포 창은 언제인가요?\",\"expect\":\"absent\"}]}"
   }
 }

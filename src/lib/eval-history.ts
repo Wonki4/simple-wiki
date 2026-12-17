@@ -72,6 +72,8 @@ export function statusLabel(run: Pick<RunRow, "status" | "done" | "total" | "hea
       return "덜 풀림";
     case "failed":
       return "실패";
+    case "abandoned":
+      return "중단됨";
     default:
       return run.status;
   }
