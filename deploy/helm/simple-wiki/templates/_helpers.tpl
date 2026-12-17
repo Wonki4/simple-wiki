@@ -60,6 +60,28 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end -}}
 {{- end -}}
 
+{{- define "simple-wiki.evalRunnerName" -}}
+{{- printf "%s-eval-runner" (include "simple-wiki.fullname" .) -}}
+{{- end -}}
+
+{{/* 실행기가 부르는 위키 주소(비우면 클러스터 안의 앱 서비스) */}}
+{{- define "simple-wiki.evalRunnerWikiUrl" -}}
+{{- if .Values.evalRunner.wikiUrl -}}
+{{- .Values.evalRunner.wikiUrl -}}
+{{- else -}}
+{{- printf "http://%s:%v" (include "simple-wiki.appServiceName" .) .Values.service.port -}}
+{{- end -}}
+{{- end -}}
+
+{{/* 실행기가 부르는 MCP 주소(비우면 클러스터 안의 MCP 서비스 + /mcp) */}}
+{{- define "simple-wiki.evalRunnerMcpUrl" -}}
+{{- if .Values.evalRunner.mcpUrl -}}
+{{- .Values.evalRunner.mcpUrl -}}
+{{- else -}}
+{{- printf "http://%s:%v/mcp" (include "simple-wiki.mcpName" .) .Values.mcp.service.port -}}
+{{- end -}}
+{{- end -}}
+
 {{/* MCP가 보호 리소스 메타데이터로 알리는 Keycloak issuer (비우면 웹 로그인과 같은 realm) */}}
 {{- define "simple-wiki.mcpOAuthIssuer" -}}
 {{- default .Values.config.keycloakIssuer .Values.mcp.oauth.issuer -}}
@@ -101,6 +123,8 @@ app.kubernetes.io/instance: {{ .Release.Name }}
   value: {{ .Values.config.oauth.clientLabels | quote }}
 {{- end }}
 {{- end }}
+- name: EVAL_TIME_ZONE
+  value: {{ .Values.config.evalTimeZone | quote }}
 - name: ATTACHMENTS_DIR
   value: {{ .Values.config.attachmentsDir | quote }}
 - name: STORAGE_DRIVER

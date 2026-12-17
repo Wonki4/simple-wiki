@@ -1,0 +1,18 @@
+{{- if and .Values.evalRunner.enabled .Values.evalRunner.persistence.enabled }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "simple-wiki.evalRunnerName" . }}
+  labels:
+    {{- include "simple-wiki.labels" . | nindent 4 }}
+    app.kubernetes.io/component: eval-runner
+spec:
+  accessModes:
+    - {{ .Values.evalRunner.persistence.accessMode }}
+  resources:
+    requests:
+      storage: {{ .Values.evalRunner.persistence.size }}
+  {{- if .Values.evalRunner.persistence.storageClass }}
+  storageClassName: {{ .Values.evalRunner.persistence.storageClass }}
+  {{- end }}
+{{- end }}

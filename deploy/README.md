@@ -7,7 +7,7 @@
 | **docker-compose** (`docker-compose.prod.yml`) | 단일 호스트 셀프호스트 | 함께 번들(한 번에 기동) |
 | **Helm** (`deploy/helm/simple-wiki`) | Kubernetes | 외부(관리형/기존) 사용 |
 
-빌드되는 이미지: `simple-wiki`(앱), `simple-wiki-mcp`(원격 MCP).
+빌드되는 이미지: `simple-wiki`(앱), `simple-wiki-mcp`(원격 MCP), `simple-wiki-eval-runner`(답변 측정 실행기, 선택).
 
 ---
 
@@ -144,6 +144,47 @@ helm upgrade --install wiki deploy/helm/simple-wiki ... \
 Claude Code가 토큰 엔드포인트를 거부합니다(https 또는 localhost만 허용). 그래서 compose에는 env를 주석 예시로만 두었습니다.
 OAuth 로그인은 사내 https Keycloak + Helm 구성에서 쓰고, 로컬 시험은 `docker-compose.yml`(Keycloak `localhost:8080`)로 합니다 —
 [`mcp-server/README.md`](../mcp-server/README.md#keycloak-로그인-원격-http-권장) 참고.
+
+## 답변 측정 실행기
+
+정해진 시간에 위키의 답변 측정을 돌리는 상주 프로세스(`node scripts/wiki-eval/eval.mjs serve`)입니다. 기본은 꺼져 있고,
+포트를 열지 않으며(위키에 일감을 물어 보는 쪽), **반드시 한 개만** 띄웁니다. 둘 이상 띄우면 같은 측정을 두 번 돌릴 수 있습니다
+(차트는 복제본을 1로 고정하고 자동 확장 리소스를 만들지 않습니다). 시간대·스페이스별 일정은 위키의 `/eval/settings`에서 정하고,
+시각의 기준은 위키 앱의 `EVAL_TIME_ZONE`(기본 `Asia/Seoul`; helm `config.evalTimeZone`)입니다.
+
+실행기는 **전체 관리자의 읽기 전용 토큰**으로 위키 API와 MCP(읽기 도구)만 부릅니다. 위키 DB에 닿지 않고 문서를 고칠 수 없습니다.
+LLM 서버는 OpenAI 호환 주소(`EVAL_LLM_BASE_URL`)이며, 모델 이름은 위키가 정해 준 값을 씁니다. 토큰과 키는 파일로만 읽습니다.
+
+**이미지 빌드·푸시** (빌드 맥락은 저장소 루트)
+```bash
+docker build -f Dockerfile.eval-runner -t <registry>/simple-wiki-eval-runner:1.0.0 .
+docker push <registry>/simple-wiki-eval-runner:1.0.0
+```
+
+**Helm으로 켜기**
+```bash
+# Secret: 키 wiki-token(전체 관리자의 읽기 전용 토큰), 선택으로 LLM API 키(키 이름은 evalRunner.secretKeys.llmKey)
+kubectl -n wiki create secret generic eval-secrets --from-file=wiki-token=./wiki-token --from-file=llm-key=./llm-key
+
+helm upgrade wiki deploy/helm/simple-wiki --reuse-values \
+  --set evalRunner.enabled=true \
+  --set evalRunner.image.repository=<registry>/simple-wiki-eval-runner --set evalRunner.image.tag=1.0.0 \
+  --set evalRunner.llmBaseUrl=http://llm.internal:4000 \
+  --set evalRunner.existingSecret=eval-secrets \
+  --set evalRunner.secretKeys.llmKey=llm-key
+```
+- `evalRunner.llmBaseUrl`, `evalRunner.existingSecret`은 켰을 때 필수입니다(비우면 렌더가 실패).
+- 위키·MCP 주소(`evalRunner.wikiUrl`, `evalRunner.mcpUrl`)는 비우면 클러스터 안의 서비스로 연결됩니다.
+- 실행 폴더는 기본 `emptyDir`(파드가 바뀌면 사라짐). 남기려면 `evalRunner.persistence.enabled=true`.
+- 종료 유예는 15분입니다(풀던 쌍을 마무리). 업그레이드는 `Recreate`로 기존 파드를 내린 뒤 새로 띄웁니다.
+
+**docker-compose로 켜기** (프로필 `eval`, 기본으로는 뜨지 않음)
+```bash
+# 전체 관리자의 읽기 전용 토큰을 파일로 둔다(기본 ./.eval-wiki-token, EVAL_WIKI_TOKEN_FILE로 바꿈)
+EVAL_LLM_BASE_URL=http://llm.internal:4000 \
+  docker compose --env-file .env.prod -f docker-compose.prod.yml --profile eval up -d --build eval-runner
+```
+실행 폴더는 이름 붙은 볼륨 `eval-runs`에 남습니다. 여러 개로 늘리지 마세요(`--scale` 금지).
 
 ## DB 커넥션 사이징 (스케일링)
 

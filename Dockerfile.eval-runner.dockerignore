@@ -1,0 +1,11 @@
+# Dockerfile.eval-runner 전용(BuildKit). 루트 .dockerignore는 mcp-server를 빼므로 따로 둔다.
+.git
+.next
+.env
+.env.*
+/node_modules
+scripts/wiki-eval/.run
+scripts/wiki-eval/tests
+scripts/wiki-eval/examples
+mcp-server/dist
+mcp-server/tests
