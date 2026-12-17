@@ -8,7 +8,6 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/lib/db", () => ({ prisma: { evalRun: { findFirst: mocks.findFirst } } }));
 vi.mock("@/lib/eval-next", () => ({ loadPlan: mocks.loadPlan }));
 vi.mock("@/lib/eval-settings", () => ({ getEvalSettings: mocks.getEvalSettings }));
-vi.mock("@/lib/eval-auth", () => ({ canTouchSpace: vi.fn() })); // eval-history가 끌어오는 eval-store의 인증 묶음
 
 import { getEvalOverview, runnerState } from "@/lib/eval-overview";
 

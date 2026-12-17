@@ -2,10 +2,10 @@ import { Prisma } from "@prisma/client";
 import type { ApiActor } from "@/lib/api-actor";
 import { prisma } from "@/lib/db";
 import { canTouchSpace } from "@/lib/eval-auth";
-import { STALE_MS } from "@/lib/eval-constants";
+import { ANSWER_RETENTION_DAYS, STALE_MS } from "@/lib/eval-constants";
 import type { RunProgress, RunResult, RunStart } from "@/lib/eval-input";
 
-export const ANSWER_RETENTION_DAYS = 90;
+export { ANSWER_RETENTION_DAYS };
 
 type Outcome<T> = ({ ok: true } & T) | { ok: false; status: 403 | 404 | 409; error: string };
 

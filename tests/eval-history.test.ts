@@ -21,9 +21,6 @@ vi.mock("@/lib/db", () => ({
   },
 }));
 
-// eval-store가 끌어오는 인증 묶음은 이 시험과 상관없다. 90일 상수는 진짜 것을 쓴다.
-vi.mock("@/lib/eval-auth", () => ({ canTouchSpace: vi.fn() }));
-
 beforeEach(() => {
   vi.clearAllMocks();
 });
