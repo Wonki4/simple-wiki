@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { EvalTabs } from "@/components/EvalTabs";
 import { formatDuration, formatEvalTime } from "@/lib/eval-time";
 import { historyHref, statusLabel } from "@/lib/eval-history";
 import type { RunDetail, latestByModel, listRuns } from "@/lib/eval-history";
@@ -11,7 +12,7 @@ function tokenText(value: bigint | null): string {
   return value === null ? "-" : value.toLocaleString("en-US");
 }
 
-export function EvalHistory({ spaces, space, scores, list, model, detail, missingRun, now, timeZone }: {
+export function EvalHistory({ spaces, space, scores, list, model, detail, missingRun, activeModels, now, timeZone }: {
   spaces: SpaceRef[];
   space: SpaceRef | null;
   scores: Awaited<ReturnType<typeof latestByModel>>;
@@ -19,20 +20,28 @@ export function EvalHistory({ spaces, space, scores, list, model, detail, missin
   model: string | null;
   detail: RunDetail | null;
   missingRun: boolean;
+  activeModels: string[];
   now: Date;
   timeZone: string;
 }) {
   if (spaces.length === 0 || !space) {
     return (
-      <section className="settings-section">
-        <p className="muted">아직 올라온 실행이 없습니다.</p>
-        <p className="muted mt-2"><code>{PUBLISH_COMMAND}</code></p>
-      </section>
+      <>
+        <EvalTabs current="history" />
+        <section className="settings-section">
+          <p className="muted">아직 올라온 실행이 없습니다.</p>
+          <p className="muted mt-2"><code>{PUBLISH_COMMAND}</code></p>
+          <p className="muted mt-2">정해진 시간에 알아서 돌리려면 실행 설정에서 자동 실행을 켜세요.</p>
+        </section>
+      </>
     );
   }
 
+  const dimmed = (m: string) => activeModels.length > 0 && !activeModels.includes(m);
+
   return (
     <>
+      <EvalTabs current="history" />
       <section className="settings-section">
         <form method="get" action="/eval" className="eval-picker flex flex-wrap items-center gap-x-3 gap-y-2">
           <label htmlFor="eval-space">스페이스</label>
@@ -60,7 +69,7 @@ export function EvalHistory({ spaces, space, scores, list, model, detail, missin
             </thead>
             <tbody>
               {scores.map((s) => (
-                <tr key={s.model}>
+                <tr key={s.model} className={dimmed(s.model) ? "muted" : undefined}>
                   <td data-label="답 모델" className="break-words">{s.model}</td>
                   <td data-label="마지막 실행" className="whitespace-nowrap tabular-nums">{formatEvalTime(s.run.startedAt, timeZone)}</td>
                   <td data-label="정확도 (95% 구간)" className="whitespace-nowrap tabular-nums">{s.run.accuracyText ?? "-"}</td>
@@ -76,6 +85,9 @@ export function EvalHistory({ spaces, space, scores, list, model, detail, missin
             </tbody>
           </table>
         </div>
+        {scores.some((s) => dimmed(s.model)) && (
+          <p className="muted mt-2">흐린 줄은 지금 설정의 답 모델에 없는 모델입니다.</p>
+        )}
       </section>
 
       <section className="settings-section">
@@ -123,7 +135,7 @@ export function EvalHistory({ spaces, space, scores, list, model, detail, missin
                   <td data-label="지어냄" className="num whitespace-nowrap tabular-nums">{run.fabricated ?? "-"}</td>
                   <td data-label="상태">
                     {statusLabel(run, now)}
-                    {run.status === "failed" && run.failure && (
+                    {(run.status === "failed" || run.status === "abandoned") && run.failure && (
                       <div className="muted whitespace-pre-wrap break-words">{run.failure}</div>
                     )}
                   </td>
@@ -171,7 +183,10 @@ function RunDetailView({ detail, space, timeZone }: { detail: RunDetail; space: 
     ["시작 시각", formatEvalTime(detail.startedAt, timeZone)],
     ["답 모델", detail.model],
     ["채점 모델", detail.judgeModel],
-    ["질문", `${detail.questionCount}문항 · ${detail.questionSha256.slice(0, 12)}`],
+    [
+      "질문",
+      `${detail.questionSetVersion === null ? "" : `버전 ${detail.questionSetVersion} · `}${detail.questionCount}문항 · ${detail.questionSha256.slice(0, 12)}`,
+    ],
     ["걸린 시간", detail.finishedAt ? formatDuration(detail.finishedAt.getTime() - detail.startedAt.getTime()) : "-"],
     [
       "토큰",
@@ -179,7 +194,7 @@ function RunDetailView({ detail, space, timeZone }: { detail: RunDetail; space: 
         ? "-"
         : `입력 ${tokenText(detail.promptTokens)} · 출력 ${tokenText(detail.completionTokens)}`,
     ],
-    ["시작 방식", detail.trigger === "manual" ? "명령" : detail.trigger],
+    ["시작 방식", detail.trigger === "manual" ? "명령" : detail.trigger === "auto" ? "자동" : detail.trigger],
     ["진행", `${detail.done}/${detail.total}`],
     ["실행 폴더", detail.clientRunId],
   ];
@@ -285,6 +300,9 @@ function RunDetailView({ detail, space, timeZone }: { detail: RunDetail; space: 
               </tbody>
             </table>
           </div>
+          {detail.wrongAnswers.some((w) => w.answer === null) && (
+            <p className="muted mt-2">답이 -인 줄은 답이 없었거나, 90일이 지나 비웠거나, 크기 한도 때문에 싣지 못한 것입니다.</p>
+          )}
         </>
       )}
     </section>

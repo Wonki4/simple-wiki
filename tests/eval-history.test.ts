@@ -21,6 +21,9 @@ vi.mock("@/lib/db", () => ({
   },
 }));
 
+// eval-store가 끌어오는 인증 묶음은 이 시험과 상관없다. 90일 상수는 진짜 것을 쓴다.
+vi.mock("@/lib/eval-auth", () => ({ canTouchSpace: vi.fn() }));
+
 beforeEach(() => {
   vi.clearAllMocks();
 });
@@ -30,7 +33,7 @@ function row(model: string, day: string, accuracyText: string | null) {
   return {
     id: `${model}-${day}`, startedAt: at, finishedAt: at, heartbeatAt: at, model, judgeModel: "j",
     status: "done", trigger: "manual", done: 10, total: 10, failure: null,
-    focusArm: null, focusLabel: null, accuracyText, fabricated: null,
+    focusArm: null, focusLabel: null, accuracyText, fabricated: null, questionSetVersion: null,
   };
 }
 
@@ -135,5 +138,20 @@ describe("이력 읽기와 시각 표시", () => {
     expect(db.runFindUnique.mock.calls[0][0]).toMatchObject({ where: { id: "run-1" }, include: { wrongAnswers: { orderBy: { position: "asc" } } } });
     db.runFindUnique.mockResolvedValue(null);
     expect(await getRunDetail("nope")).toBeNull();
+  });
+
+  it("시작이 90일을 넘게 앞서면 틀린 답의 글을 가린다", async () => {
+    const now = new Date("2026-12-17T00:00:00Z");
+    const make = (startedAt: Date) => ({
+      ...row("a", "17", null), startedAt, spaceId: "space-1", clientRunId: "c1", arms: "x", questionCount: 10, questionSha256: "abc",
+      wrongTotal: 1, promptTokens: null, completionTokens: null, board: null,
+      wrongAnswers: [{ qid: "q1", question: "?", armLabel: "A", verdictLabel: "틀림", causeLabel: null, answer: "글자", position: 0 }],
+    });
+    db.runFindUnique.mockResolvedValue(make(new Date(now.getTime() - 91 * 86_400_000)));
+    expect((await getRunDetail("r", now))?.wrongAnswers.map((w) => w.answer)).toEqual([null]);
+    db.runFindUnique.mockResolvedValue(make(new Date(now.getTime() - 89 * 86_400_000)));
+    expect((await getRunDetail("r", now))?.wrongAnswers.map((w) => w.answer)).toEqual(["글자"]);
+    db.runFindUnique.mockResolvedValue(make(new Date(now.getTime() - 90 * 86_400_000)));
+    expect((await getRunDetail("r", now))?.wrongAnswers.map((w) => w.answer)).toEqual(["글자"]);
   });
 });
