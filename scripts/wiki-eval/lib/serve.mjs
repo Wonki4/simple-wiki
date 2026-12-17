@@ -7,6 +7,7 @@ import { ARM_LABELS } from "./arms.mjs";
 import { probeFailureText, probeToolCalling } from "./check.mjs";
 import { createPublisher, failedPayload, runStatus } from "./publish.mjs";
 import { runEval } from "./run.mjs";
+import { runDirStamp } from "./runfiles.mjs";
 
 const ARMS = Object.keys(ARM_LABELS);
 const REQUEST_TIMEOUT_MS = 30_000;
@@ -14,6 +15,7 @@ const REASON_CHARS = 500; // 서버가 받는 중단 이유의 한도
 const QUESTION_SETS = "question-sets";
 const MISMATCH = "질문 세트의 내용이 서버가 알려 준 것과 다릅니다.";
 const NO_RUN_DIR = "실행 폴더가 없어 이어 돌릴 수 없습니다.";
+const PAST_END = "끝 시각이 지나 시작하지 않습니다.";
 
 // 측정 API 호출 실패. 글은 응답 코드와 서버의 error 글, 또는 "연결 실패"뿐이다.
 // opened: failStart가 실행 줄은 열었는데 실패 결과를 올리지 못했다(서버에 도는 중인 줄이 남았다).
@@ -30,7 +32,6 @@ export class EvalApiError extends Error {
 const isTransient = (status) => status === 408 || status === 429 || status >= 500;
 
 const oneLine = (text, max = REASON_CHARS) => [...String(text).replace(/\r\n|\r|\n/g, " ")].slice(0, max).join("");
-const digits = (date) => date.toISOString().replace(/\D/g, "").slice(0, 14); // YYYYMMDDHHmmss (UTC)
 
 // 위키의 측정 API를 부른다. 토큰과 주소는 오류 글에 넣지 않는다.
 export function createEvalApi({ wikiUrl, token, fetchImpl = fetch }) {
@@ -67,7 +68,7 @@ export function createEvalApi({ wikiUrl, token, fetchImpl = fetch }) {
     async failStart({ job, questionCount, failure, now = new Date() }) {
       const total = questionCount * ARMS.length;
       const opened = await request("POST", "/api/eval/runs", {
-        key: randomUUID(), space: job.space, trigger: "auto", runId: `preflight-${digits(now)}`, startedAt: now.toISOString(),
+        key: randomUUID(), space: job.space, trigger: "auto", runId: `preflight-${runDirStamp(now)}`, startedAt: now.toISOString(),
         model: job.model, judgeModel: job.judgeModel, arms: ARMS, questionCount, questionSha256: job.questionSet.sha256,
         total, done: 0, questionSetId: job.questionSet.id,
       });
@@ -120,10 +121,18 @@ function untilOf(windowEnd) {
   return Number.isNaN(at.getTime()) ? new Date(0) : at;
 }
 
+// 사전 확인의 실패 가운데 기다려도 나아지지 않는 것: 도구 호출을 돌려주지 않음, 4xx(모델 이름이 틀린 경우 등).
+// 그 밖의 것(연결 실패, 시간 초과, 5xx, 429, 올바르지 않은 응답 등)은 잠깐의 장애로 본다.
+const isLastingProbeFailure = (probe) => probe.noTools === true || probe.error?.kind === "llm_4xx";
+
 // 일 하나를 끝까지 한다. 던지지 않는다.
+// probeGraceMs: 새 일의 사전 확인이 잠깐의 장애로 실패하면, 같은 조합이 처음 실패한 때부터 이만큼은 줄을 남기지 않고 기다린다.
 export function createJobRunner({
   runRoot, wikiUrl, token, api, connect, llmFor, out, shouldStop, sleep, now = () => new Date(), pollMs = 60_000, beatMs = 60_000,
+  probeGraceMs = 10 * 60_000,
 }) {
+  // 조합(스페이스, 모델)마다 사전 확인이 잠깐의 장애로 처음 실패한 시각(ms). 통과하거나 실패 줄을 남기면 지운다.
+  const probeFailingSince = new Map();
   // 아래 둘은 서버의 줄을 만들었거나 바꿨으면 true를 돌려준다.
   async function failStart(job, questionCount, failure) {
     try {
@@ -203,14 +212,28 @@ export function createJobRunner({
 
     const llm = llmFor(job.model);
     const judgeLlm = job.judgeModel === job.model ? llm : llmFor(job.judgeModel);
+    const combo = JSON.stringify([job.space, job.model]);
     for (const client of job.judgeModel === job.model ? [llm] : [llm, judgeLlm]) {
       const probe = await probeToolCalling(client);
       if (!probe) continue;
       const failure = probeFailureText(client.model, probe);
+      if (resume) {
+        out(`돌리지 않습니다: ${failure}`);
+        return false; // 다음에 물으면 같은 실행이 다시 온다
+      }
+      if (!isLastingProbeFailure(probe)) {
+        const at = now().getTime();
+        if (!probeFailingSince.has(combo)) probeFailingSince.set(combo, at);
+        if (at - probeFailingSince.get(combo) < probeGraceMs) {
+          out(`기다립니다: ${failure}`);
+          return false; // 줄을 만들지 않았으므로 쉬고 다시 묻는다
+        }
+      }
+      probeFailingSince.delete(combo);
       out(`돌리지 않습니다: ${failure}`);
-      if (resume) return false; // 다음에 물으면 같은 실행이 다시 온다
       return await failStart(job, set.questionCount, failure);
     }
+    probeFailingSince.delete(combo);
 
     let mcp;
     try {
@@ -233,6 +256,11 @@ export function createJobRunner({
     const heartbeat = setInterval(() => publisher.beat(), beatMs);
     heartbeat.unref?.();
     try {
+      // 받은 뒤 질문 세트와 사전 확인을 하는 사이에 끝 시각이 지났으면 줄을 열지 않는다(덜 풀림 0/N만 남지 않게).
+      if (untilOf(windowEnd).getTime() <= now().getTime()) {
+        out(PAST_END);
+        return false;
+      }
       let result;
       try {
         result = await runEval({

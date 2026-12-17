@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { EvalApiError, createEvalApi, createJobRunner, findRunDir, serveLoop } from "../lib/serve.mjs";
 import { readJsonl } from "../lib/runfiles.mjs";
-import { createLlm } from "../lib/llm.mjs";
+import { InfraError, createLlm } from "../lib/llm.mjs";
 import { assistant, assistantText, fakeLlmFn, fakeLlmServer, fakeMcp, fakeWikiApi, toolCall } from "./fakes.mjs";
 
 const TMP = mkdtempSync(join(tmpdir(), "wiki-eval-serve-test-"));
@@ -16,9 +16,18 @@ const contract = JSON.parse(readFileSync(new URL("./fixtures/publish-contract.js
 const TOKEN = "swk_test_serve_TOKEN_9f3a";
 const LLM_KEY = "sk-test-serve-KEY-7c1e";
 const POLL = 60_000;
+const GRACE = 10 * 60_000;
+// 실행기의 시계(고정). 실행 시간대의 끝은 이보다 한참 뒤로 둔다(실제 날짜에 기대지 않게).
+const NOW = new Date("2026-12-17T12:34:56.789Z");
+const LATER = "2099-01-01T00:00:00.000Z";
+const PAST = "2026-01-01T00:00:00.000Z";
 
-// 모든 시험이 찍은 줄. 마지막 시험이 토큰과 키가 없는지 본다.
-const allLines = [];
+// 찍은 줄에 토큰·키·주소의 계정 정보가 없는지. serve()가 줄마다 본다(다른 시험에 기대지 않는다).
+function assertNoSecret(line) {
+  assert.ok(!line.includes(TOKEN), line);
+  assert.ok(!line.includes(LLM_KEY), line);
+  assert.ok(!line.includes("secret-pass"), line);
+}
 
 const SEVEN = ["list_spaces", "list_pages", "search_pages", "get_page", "get_page_history", "list_wiki_pages", "get_wiki_page"];
 const json = (o) => ({ text: JSON.stringify(o), isError: false });
@@ -37,9 +46,14 @@ function wikiMcp() {
 }
 
 // ping에는 도구 호출로 답하고, 질문에는 "없다"고 답하는 가짜 LLM. noTools면 ping에 글로만 답한다.
-function modelFor(name, { noTools = false, onSolve } = {}) {
+// pingError()가 오류를 돌려주면 ping에서 그것을 던진다.
+function modelFor(name, { noTools = false, onSolve, pingError } = {}) {
   return fakeLlmFn(({ messages, tools }) => {
-    if (tools?.[0]?.function?.name === "ping") return noTools ? assistantText("pong") : assistant(toolCall("ping", {}));
+    if (tools?.[0]?.function?.name === "ping") {
+      const error = pingError?.();
+      if (error) throw error;
+      return noTools ? assistantText("pong") : assistant(toolCall("ping", {}));
+    }
     onSolve?.();
     return assistant(toolCall("submit_answer", { answered: false, answer: "원문에 없습니다.", citations: [] }));
   }, { model: name });
@@ -51,13 +65,13 @@ const isResult = (r) => r.method === "POST" && /\/result$/.test(r.path);
 
 // 가짜 위키 하나에 serveLoop를 돌린다. 기본: 첫 next에 contract.next를 주고, 두 번째 next 뒤에 멈춘다.
 async function serve({
-  job = contract.next.job, windowEnd = contract.next.windowEnd, questionSet = contract.questionSet, script = () => undefined,
+  job = contract.next.job, windowEnd = LATER, questionSet = contract.questionSet, script = () => undefined,
   runRoot = mkdtempSync(join(TMP, "root-")), stopAfterNext = 2, stopWhen, connect, models = {}, onSolve, llmFor, throwOn,
+  now = () => NOW, probeGraceMs,
 } = {}) {
   const lines = [];
   const out = (line) => {
     lines.push(line);
-    allLines.push(line);
     if (throwOn?.(line)) throw new Error("찍다가 터짐");
   };
   const sleeps = [];
@@ -78,8 +92,7 @@ async function serve({
     const shouldStop = () => stop || nexts >= stopAfterNext || Boolean(stopWhen?.());
     const sleep = async (ms) => { sleeps.push({ ms, after: wiki.requests.length }); };
     const runJob = createJobRunner({
-      runRoot, wikiUrl: wiki.url, token: TOKEN, api, out, shouldStop, sleep,
-      now: () => new Date("2026-12-17T12:34:56.789Z"),
+      runRoot, wikiUrl: wiki.url, token: TOKEN, api, out, shouldStop, sleep, now, probeGraceMs,
       connect: connect ?? (async () => { const mcp = wikiMcp(); connects.push(mcp); return mcp; }),
       llmFor: (model) => { const llm = llmFor?.(model) ?? modelFor(model, { ...models[model], onSolve }); llms.push(llm); return llm; },
     });
@@ -87,6 +100,7 @@ async function serve({
   } finally {
     await wiki.close();
   }
+  for (const line of lines) assertNoSecret(line);
   const requests = wiki.requests;
   return {
     lines, sleeps, requests, runRoot, connects, llms,
@@ -97,6 +111,18 @@ async function serve({
 }
 
 const label = (r) => `${r.method} ${r.path}`;
+
+// 실행 폴더 하나를 덜 풀린 채로 만든다(한 쌍만 풀고 멈춘다). publish.json의 id는 run-1.
+async function partialFolder(runRoot) {
+  let stop = false;
+  const r = await serve({ runRoot, job: { ...contract.next.job, concurrency: 1 }, stopWhen: () => stop, onSolve: () => { stop = true; } });
+  assert.equal(r.results[0].body.status, "partial");
+}
+
+// 실행 폴더 이름과 같은 모양(현지 시각 YYYYMMDD-HHMMSS)
+const two = (n) => String(n).padStart(2, "0");
+const localStamp = (d) =>
+  `${d.getFullYear()}${two(d.getMonth() + 1)}${two(d.getDate())}-${two(d.getHours())}${two(d.getMinutes())}${two(d.getSeconds())}`;
 
 // ---- createEvalApi ----
 
@@ -142,14 +168,15 @@ test("abandon과 failStart가 보내는 본문", async () => {
   try {
     const api = createEvalApi({ wikiUrl: wiki.url, token: TOKEN });
     await api.abandon("run-3", contract.abandon.reason);
-    await api.failStart({ job: contract.next.job, questionCount: 2, failure: "이유", now: new Date("2026-12-17T01:02:03.456Z") });
+    const at = new Date("2026-12-17T01:02:03.456Z");
+    await api.failStart({ job: contract.next.job, questionCount: 2, failure: "이유", now: at });
     const [abandon, open, result] = wiki.requests;
     assert.equal(label(abandon), "POST /api/eval/runs/run-3/abandon");
     assert.deepEqual(abandon.body, contract.abandon);
     assert.equal(label(open), "POST /api/eval/runs");
     assert.match(open.body.key, /^[0-9a-f-]{36}$/);
     assert.deepEqual({ ...open.body, key: "k" }, {
-      key: "k", space: "release-lab", trigger: "auto", runId: "preflight-20261217010203", startedAt: "2026-12-17T01:02:03.456Z",
+      key: "k", space: "release-lab", trigger: "auto", runId: `preflight-${localStamp(at)}`, startedAt: "2026-12-17T01:02:03.456Z",
       model: "m-a", judgeModel: "m-a", arms: ["source", "wiki", "wiki-first"], questionCount: 2,
       questionSha256: contract.next.job.questionSet.sha256, total: 6, done: 0, questionSetId: "qs-1",
     });
@@ -256,16 +283,30 @@ test("채점 모델이 다르면 그것도 보고, 안 되면 그 이름으로 �
   assert.match(r.results[0].body.failure, /j-b/);
 });
 
-test("끝 시각이 이미 지났으면 덜 풀림으로 올린다", async () => {
-  const r = await serve({ windowEnd: "2026-01-01T00:00:00.000Z" });
-  assert.equal(r.results.length, 1);
-  assert.equal(r.results[0].body.status, "partial");
+for (const [name, windowEnd] of [["이미 지났으면", PAST], ["없으면", null], ["읽을 수 없으면", "언젠가"]]) {
+  test(`새 일: 끝 시각이 ${name} 줄을 만들지 않고 쉰다`, async () => {
+    const r = await serve({ windowEnd });
+    assert.deepEqual(r.requests.map(label), ["GET /api/eval/next", "GET /api/eval/question-sets/qs-1", "GET /api/eval/next"]);
+    assert.ok(r.lines.includes("끝 시각이 지나 시작하지 않습니다."));
+    assert.deepEqual(r.sleeps, [{ ms: POLL, after: 2 }]);
+    assert.deepEqual(r.runFolders(), []);
+  });
+}
+
+test("이어 돌리기: 끝 시각이 이미 지났으면 줄을 바꾸지 않고 쉰다", async () => {
+  const runRoot = mkdtempSync(join(TMP, "root-"));
+  await partialFolder(runRoot);
+  const job = { ...contract.next.job, kind: "resume", runId: "run-1" };
+  const r = await serve({ runRoot, job, windowEnd: PAST });
+  assert.equal(r.requests.filter((x) => x.method === "POST").length, 0);
+  assert.ok(r.lines.includes("끝 시각이 지나 시작하지 않습니다."));
+  assert.deepEqual(r.sleeps, [{ ms: POLL, after: 2 }]);
 });
 
 test("이어 돌리기: publish.json의 id가 같은 폴더로 이어 돌리고 같은 key로 연다", async () => {
   const runRoot = mkdtempSync(join(TMP, "root-"));
-  // 먼저 끝 시각이 지난 새 일로 실행 폴더를 하나 만든다(아무것도 풀지 않은 채 덜 풀림).
-  await serve({ runRoot, windowEnd: "2026-01-01T00:00:00.000Z" });
+  // 먼저 한 쌍만 풀고 멈춘 새 일로 실행 폴더를 하나 만든다(덜 풀림).
+  await partialFolder(runRoot);
   const [folder] = readdirSync(runRoot).filter((name) => name !== "question-sets" && name !== "ledger");
   const saved = JSON.parse(readFileSync(join(runRoot, folder, "publish.json"), "utf8"));
   assert.equal(saved.id, "run-1");
@@ -293,7 +334,7 @@ test("이어 돌리기: 폴더가 없으면 중단됨으로 알리고 돌리지 
 
 test("이어 돌리기: 모델이 도구 호출을 돌려주지 않으면 아무 줄도 만들지 않고 쉰다", async () => {
   const runRoot = mkdtempSync(join(TMP, "root-"));
-  await serve({ runRoot, windowEnd: "2026-01-01T00:00:00.000Z" });
+  await partialFolder(runRoot);
   const job = { ...contract.next.job, kind: "resume", runId: "run-1" };
   const r = await serve({ runRoot, job, models: { "m-a": { noTools: true } } });
   assert.equal(r.connects.length, 0);
@@ -425,7 +466,7 @@ test("이어 돌리기: 폴더가 없고 abandon도 500이면 다음 next 앞에
 
 test("이어 돌리기: 받은 내용의 해시가 다르면 새 줄을 열지 않고 그 실행을 중단됨으로 닫는다", async () => {
   const runRoot = mkdtempSync(join(TMP, "root-"));
-  await serve({ runRoot, windowEnd: "2026-01-01T00:00:00.000Z" });
+  await partialFolder(runRoot);
   const job = { ...contract.next.job, kind: "resume", runId: "run-1" };
   const r = await serve({ runRoot, job, questionSet: MISMATCHED });
   assert.equal(r.connects.length, 0);
@@ -445,7 +486,8 @@ test("시작을 열지 못한 채 runEval이 던지면 새 일은 시작 실패�
   const r = await serve({ job, throwOn, script: refuseFirst });
   const openBodies = r.requests.filter(isOpen).map((x) => x.body.runId);
   assert.equal(openBodies.length, 2);
-  assert.match(openBodies[1], /^preflight-\d{14}$/);
+  assert.equal(openBodies[1], `preflight-${localStamp(NOW)}`);
+  assert.match(openBodies[1], /^preflight-\d{8}-\d{6}$/);
   assert.equal(r.results.length, 1);
   assert.deepEqual([r.results[0].body.status, r.results[0].body.failure], ["failed", "찍다가 터짐"]);
   assert.deepEqual(r.sleeps, []);
@@ -457,11 +499,89 @@ test("시작을 열지 못한 채 runEval이 던지면 새 일은 시작 실패�
   assert.equal(label(r2.requests.at(-1)), "GET /api/eval/next");
 });
 
-test("어떤 줄에도 토큰과 LLM 키가 없다", () => {
-  assert.ok(allLines.length > 20);
-  for (const line of allLines) {
-    assert.ok(!line.includes(TOKEN), line);
-    assert.ok(!line.includes(LLM_KEY), line);
-    assert.ok(!line.includes("secret-pass"), line);
-  }
+test("줄마다 토큰과 키를 본다: 서버가 키를 되돌려 보내 찍힌 줄이 있으면 serve()가 실패한다", async () => {
+  // 실행기가 키를 지우지 못한 경우를 흉내 낸다: 이유 글에 키가 그대로 든 오류.
+  const leaky = (model) => fakeLlmFn(() => { throw new Error(`bad key ${LLM_KEY}`); }, { model });
+  await assert.rejects(serve({ llmFor: leaky }), (e) => e instanceof assert.AssertionError);
+});
+
+// ---- 사전 확인의 잠깐 장애 ----
+
+const down = () => new InfraError("llm_5xx", "LLM 서버 오류 (HTTP 503): 잠깐");
+const refused = () => new InfraError("llm_4xx", "LLM 요청이 거절되었습니다 (HTTP 404): 모델 없음");
+const JOB = { status: 200, body: { job: contract.next.job, windowEnd: LATER, reason: "job" } };
+const IDLE = { status: 200, body: contract.nextIdle };
+// 처음 count번의 next에는 일을 주고 그 뒤에는 일이 없다. jobs()는 지금까지 준 next의 수.
+function jobsFor(count) {
+  let nexts = 0;
+  return {
+    jobs: () => nexts,
+    script: (req) => {
+      if (!isNext(req)) return undefined;
+      nexts += 1;
+      return nexts <= count ? JOB : IDLE;
+    },
+  };
+}
+
+test("새 일: 사전 확인이 5xx면 줄을 만들지 않고 기다렸다가 다시 묻는다", async () => {
+  const r = await serve({ models: { "m-a": { pingError: down } } });
+  assert.deepEqual(r.requests.map(label), ["GET /api/eval/next", "GET /api/eval/question-sets/qs-1", "GET /api/eval/next"]);
+  assert.equal(r.requests.some(isOpen), false);
+  assert.deepEqual(r.sleeps, [{ ms: POLL, after: 2 }]);
+  assert.ok(r.lines.includes("기다립니다: 엔드포인트 오류 (llm_5xx): LLM 서버 오류 (HTTP 503): 잠깐 (m-a)"));
+  assert.equal(r.connects.length, 0);
+});
+
+test("새 일: 같은 조합의 사전 확인이 probeGraceMs를 넘겨 또 실패하면 그때 실패 줄을 하나 남긴다", async () => {
+  const T0 = NOW.getTime();
+  const times = [T0, T0 + GRACE - 1, T0 + GRACE]; // 일마다 실행기의 시계
+  const { jobs, script } = jobsFor(3);
+  const r = await serve({
+    stopAfterNext: 4, probeGraceMs: GRACE, script, models: { "m-a": { pingError: down } },
+    now: () => new Date(times[Math.max(0, jobs() - 1)]),
+  });
+  assert.equal(r.connects.length, 0);
+  assert.equal(r.requests.filter(isOpen).length, 1);
+  assert.equal(r.results.length, 1);
+  assert.equal(r.results[0].body.status, "failed");
+  assert.match(r.results[0].body.failure, /llm_5xx/);
+  assert.equal(r.lines.filter((l) => l.startsWith("기다립니다: ")).length, 2);
+  // 기다린 두 번 뒤에만 쉰다(실패 줄을 남긴 뒤에는 쉬지 않는다).
+  assert.deepEqual(r.sleeps, [{ ms: POLL, after: 2 }, { ms: POLL, after: 4 }]);
+});
+
+test("새 일: 사전 확인이 4xx면 기다리지 않고 곧바로 실패 줄을 남긴다", async () => {
+  const r = await serve({ probeGraceMs: GRACE, models: { "m-a": { pingError: refused } } });
+  assert.equal(r.requests.filter(isOpen).length, 1);
+  assert.equal(r.results[0].body.status, "failed");
+  assert.match(r.results[0].body.failure, /llm_4xx/);
+  assert.equal(r.lines.some((l) => l.startsWith("기다립니다: ")), false);
+  assert.deepEqual(r.sleeps, []);
+});
+
+test("새 일: 기다리던 조합의 사전 확인이 통과하면 기억을 지운다(다음 실패는 다시 처음부터 센다)", async () => {
+  const T0 = NOW.getTime();
+  // 첫째 일: T0에 실패 → 기다림. 둘째 일: 통과 → 돌림. 셋째 일: T0 + GRACE에 실패 → 기억이 지워졌으므로 다시 기다림.
+  const plan = [{ at: T0, fail: true }, { at: T0 + 1, fail: false }, { at: T0 + GRACE, fail: true }];
+  const { jobs, script } = jobsFor(3);
+  const step = () => plan[Math.max(0, jobs() - 1)];
+  const r = await serve({
+    stopAfterNext: 4, probeGraceMs: GRACE, script, now: () => new Date(step().at),
+    models: { "m-a": { pingError: () => (step().fail ? down() : null) } },
+  });
+  assert.equal(r.requests.filter(isOpen).length, 1);
+  assert.deepEqual(r.results.map((x) => x.body.status), ["done"]);
+  assert.equal(r.lines.filter((l) => l.startsWith("기다립니다: ")).length, 2);
+  assert.deepEqual(r.sleeps.map((x) => x.ms), [POLL, POLL]);
+});
+
+test("이어 돌리기: 사전 확인이 5xx면 기다리지 않고 지금처럼 아무 줄도 만들지 않는다", async () => {
+  const runRoot = mkdtempSync(join(TMP, "root-"));
+  await partialFolder(runRoot);
+  const job = { ...contract.next.job, kind: "resume", runId: "run-1" };
+  const r = await serve({ runRoot, job, models: { "m-a": { pingError: down } } });
+  assert.equal(r.requests.filter((x) => x.method === "POST").length, 0);
+  assert.equal(r.lines.some((l) => l.startsWith("기다립니다: ")), false);
+  assert.deepEqual(r.sleeps.map((s) => s.ms), [POLL]);
 });
