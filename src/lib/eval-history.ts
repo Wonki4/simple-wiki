@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db";
+import { ANSWER_RETENTION_DAYS } from "@/lib/eval-store";
 import { STALE_MS } from "@/lib/eval-constants";
 import type { Board } from "@/lib/eval-input";
 
@@ -22,6 +23,7 @@ export type RunRow = {
   focusLabel: string | null;
   accuracyText: string | null;
   fabricated: number | null;
+  questionSetVersion: number | null;
 };
 
 export type RunDetail = RunRow & {
@@ -60,6 +62,7 @@ const runRowSelect = {
   focusLabel: true,
   accuracyText: true,
   fabricated: true,
+  questionSetVersion: true,
 } as const;
 
 export function statusLabel(run: Pick<RunRow, "status" | "done" | "total" | "heartbeatAt">, now: Date): string {
@@ -146,12 +149,14 @@ export async function listRuns(p: {
   return { runs, page, totalPages, models };
 }
 
-export async function getRunDetail(id: string): Promise<RunDetail | null> {
+export async function getRunDetail(id: string, now: Date = new Date()): Promise<RunDetail | null> {
   const r = await prisma.evalRun.findUnique({
     where: { id },
     include: { wrongAnswers: { orderBy: { position: "asc" } } },
   });
   if (!r) return null;
+  // 90일을 넘게 지난 실행의 답은 DB에서 아직 안 비워졌어도 화면에 내지 않는다(읽을 때만 가린다).
+  const answersExpired = now.getTime() - r.startedAt.getTime() > ANSWER_RETENTION_DAYS * 86_400_000;
   return {
     id: r.id,
     startedAt: r.startedAt,
@@ -168,6 +173,7 @@ export async function getRunDetail(id: string): Promise<RunDetail | null> {
     focusLabel: r.focusLabel,
     accuracyText: r.accuracyText,
     fabricated: r.fabricated,
+    questionSetVersion: r.questionSetVersion,
     spaceId: r.spaceId,
     clientRunId: r.clientRunId,
     arms: r.arms,
@@ -183,7 +189,7 @@ export async function getRunDetail(id: string): Promise<RunDetail | null> {
       armLabel: w.armLabel,
       verdictLabel: w.verdictLabel,
       causeLabel: w.causeLabel,
-      answer: w.answer,
+      answer: answersExpired ? null : w.answer,
     })),
   };
 }

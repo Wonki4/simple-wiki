@@ -50,6 +50,7 @@ function row(over: Partial<RunRow> = {}): RunRow {
     focusLabel: "위키 먼저",
     accuracyText: "84.8% 28/33 (69~94%)",
     fabricated: 0,
+    questionSetVersion: null,
     ...over,
   };
 }
@@ -95,6 +96,7 @@ function render(over: Partial<Props> = {}): string {
     model: null,
     detail: null,
     missingRun: false,
+    activeModels: [],
     now,
     timeZone: "Asia/Seoul",
     ...over,
@@ -292,5 +294,62 @@ describe("EvalHistory", () => {
     const dd = (label: string) => new RegExp(`<dt[^>]*>${label}</dt><dd class="([^"]*)"`).exec(html)?.[1].split(" ") ?? [];
     for (const label of ["질문", "걸린 시간", "토큰", "진행"]) expect(dd(label), label).toContain("tabular-nums");
     expect(dd("답 모델")).not.toContain("tabular-nums");
+  });
+
+  it("설정에 없는 모델의 점수 줄만 흐리게 하고 안내한다", () => {
+    const html = render({
+      activeModels: ["m-a"],
+      scores: [
+        { model: "m-a", run: row({ model: "m-a" }), previousAccuracy: null },
+        { model: "m-old", run: row({ model: "m-old" }), previousAccuracy: null },
+      ],
+    });
+    expect(html).toContain("흐린 줄은 지금 설정의 답 모델에 없는 모델입니다.");
+    const trOf = (m: string) => html.split("<tr").find((t) => t.includes(`data-label="답 모델" class="break-words">${m}<`) && t.includes("마지막 실행")) ?? "";
+    expect(trOf("m-old")).toMatch(/^ class="muted"/);
+    expect(trOf("m-a")).not.toContain("muted");
+  });
+
+  it("설정의 모델이 비어 있으면 흐린 줄도 안내도 없다", () => {
+    const html = render({ activeModels: [] });
+    expect(html).not.toContain("흐린 줄은");
+    expect(html).not.toMatch(/<tr class="muted"/);
+  });
+
+  it("자동 실행과 질문 세트 버전", () => {
+    const html = render({ detail: detail({ trigger: "auto", questionSetVersion: 3 }) });
+    expect(html).toContain("<dd class=\"break-words\">자동</dd>");
+    expect(html).toContain("버전 3 · 33문항 · abcdef012345");
+  });
+
+  it("명령으로 돌린 실행에는 버전이 없다", () => {
+    const html = render({ detail: detail({ trigger: "manual", questionSetVersion: null }) });
+    expect(html).toContain("명령");
+    expect(html).toContain("33문항 · abcdef012345");
+    expect(html).not.toContain("버전");
+  });
+
+  it("중단된 실행은 이유를 같이 보인다", () => {
+    const abandoned = row({ status: "abandoned", failure: "실행 폴더가 없어 이어 돌릴 수 없습니다.", accuracyText: null });
+    const html = render({ list: { runs: [abandoned], page: 1, totalPages: 1, models: ["gpt-x"] } });
+    expect(html).toContain("중단됨");
+    expect(html).toContain("실행 폴더가 없어 이어 돌릴 수 없습니다.");
+  });
+
+  it("답이 - 인 줄이 있을 때만 안내한다", () => {
+    const note = "답이 -인 줄은 답이 없었거나, 90일이 지나 비웠거나, 크기 한도 때문에 싣지 못한 것입니다.";
+    expect(render({ detail: detail() })).toContain(note);
+    const w = { qid: "q2", question: "롤백은?", armLabel: "원본", verdictLabel: "틀림", causeLabel: null, answer: "글" };
+    expect(render({ detail: detail({ wrongAnswers: [w], wrongTotal: 1 }) })).not.toContain(note);
+  });
+
+  it("갈래: 실행 이력만 현재 쪽이고, 빈 화면에도 있다", () => {
+    const html = render();
+    expect(html.match(/aria-current="page"/g)?.length).toBeGreaterThanOrEqual(1);
+    expect(html).toMatch(/aria-current="page"[^>]*>실행 이력</);
+    expect(html).not.toMatch(/aria-current="page"[^>]*>실행 설정</);
+    const empty = render({ spaces: [], space: null, scores: [], list: { runs: [], page: 1, totalPages: 1, models: [] } });
+    expect(empty).toMatch(/aria-current="page"[^>]*>실행 이력</);
+    expect(empty).toContain("정해진 시간에 알아서 돌리려면 실행 설정에서 자동 실행을 켜세요.");
   });
 });
