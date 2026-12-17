@@ -75,3 +75,17 @@ test("publish는 실행 루트 밖의 폴더를 거절한다", () => {
   assert.equal(r.status, 2);
   assert.equal(r.stderr.trim(), `실행 폴더는 ${RUN_ROOT} 아래에 있어야 합니다: ${dir}`);
 });
+
+test("serve는 인자를 받지 않는다", () => {
+  const r = cli("serve", "extra");
+  assert.equal(r.status, 2);
+  assert.equal(r.stderr.split("\n")[0], "serve 명령은 인자를 받지 않습니다.");
+  assert.match(r.stderr, /^ {2}node scripts\/wiki-eval\/eval\.mjs serve$/m);
+});
+
+test("serve는 설정이 없으면 시작하지 않는다", () => {
+  const r = cli("serve");
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /^- EVAL_WIKI_URL: 값이 필요합니다$/m);
+  assert.equal(r.stdout, "");
+});

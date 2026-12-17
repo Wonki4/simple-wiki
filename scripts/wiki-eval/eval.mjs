@@ -5,7 +5,7 @@ import { parseArgs } from "node:util";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ConfigError, loadConfig, loadPublishConfig } from "./lib/config.mjs";
+import { ConfigError, loadConfig, loadPublishConfig, loadServeConfig } from "./lib/config.mjs";
 import { createLlm } from "./lib/llm.mjs";
 import { connectMcp, withRetry } from "./lib/mcp.mjs";
 import { QuestionFileError } from "./lib/questions.mjs";
@@ -15,6 +15,7 @@ import { createPublisher, runStatus } from "./lib/publish.mjs";
 import { parseUntil, rebuildReport, runEval } from "./lib/run.mjs";
 import { SetupError, readMeta, requireUnderRunRoot } from "./lib/runfiles.mjs";
 import { checkSetup } from "./lib/check.mjs";
+import { createEvalApi, createJobRunner, serveLoop } from "./lib/serve.mjs";
 import { auditAgreement, auditEntries, auditItemsFromRun, pickAuditSample } from "./lib/audit.mjs";
 import { percentInterval, wilson } from "./lib/stats.mjs";
 
@@ -30,6 +31,7 @@ const USAGE = [
   "  node scripts/wiki-eval/eval.mjs report <실행 폴더>",
   "  node scripts/wiki-eval/eval.mjs audit <실행 폴더> [--n 50] [--seed 1]",
   "  node scripts/wiki-eval/eval.mjs audit-score <검수 파일>",
+  "  node scripts/wiki-eval/eval.mjs serve",
 ].join("\n");
 
 const RUN_OPTIONS = {
@@ -49,6 +51,10 @@ function positiveInt(name, value) {
 
 function parseCommand(argv) {
   const [command, ...rest] = argv;
+  if (command === "serve") {
+    if (rest.length) throw new UsageError("serve 명령은 인자를 받지 않습니다.");
+    return { command };
+  }
   if (!Object.hasOwn(TARGET_NAMES, command)) {
     throw new UsageError(command ? `알 수 없는 명령입니다: ${command}` : "명령이 필요합니다.");
   }
@@ -135,6 +141,42 @@ function auditScoreCommand(file, out) {
   return 0;
 }
 
+// 위키가 정한 시간에 할 일을 묻고 돌린다. SIGTERM·SIGINT를 받으면 풀던 쌍을 마무리하고 끝낸다(두 번째 신호는 곧바로).
+async function serveCommand(out) {
+  const config = loadServeConfig(process.env);
+  let stopping = false;
+  const wakers = new Set(); // 쉬고 있는 sleep을 멈춤 신호에 곧바로 깨운다
+  const onSignal = () => {
+    if (stopping) process.exit(1);
+    stopping = true;
+    out("멈춤 신호를 받았습니다. 풀던 쌍을 마무리하고 끝냅니다. 한 번 더 보내면 곧바로 끝납니다.");
+    for (const wake of wakers) wake();
+  };
+  process.on("SIGTERM", onSignal);
+  process.on("SIGINT", onSignal);
+  const sleep = (ms) => new Promise((resolve) => {
+    if (stopping) return resolve();
+    const wake = () => {
+      clearTimeout(timer);
+      wakers.delete(wake);
+      resolve();
+    };
+    const timer = setTimeout(wake, ms);
+    wakers.add(wake);
+  });
+  const shouldStop = () => stopping;
+  const api = createEvalApi({ wikiUrl: config.wikiUrl, token: config.mcpToken });
+  const runJob = createJobRunner({
+    runRoot: RUN_ROOT, wikiUrl: config.wikiUrl, token: config.mcpToken, api, out, shouldStop, sleep,
+    connect: async () => withRetry(await connectMcp({ url: config.mcpUrl, token: config.mcpToken })),
+    llmFor: (model) => createLlm({ baseUrl: config.llmBaseUrl, model, key: config.llmKey }),
+  });
+  out("위키에 할 일을 묻기 시작합니다.");
+  await serveLoop({ api, runJob, out, sleep, shouldStop });
+  out("멈췄습니다.");
+  return 0;
+}
+
 async function main(argv) {
   let cmd;
   try {
@@ -146,6 +188,8 @@ async function main(argv) {
     return 2;
   }
   const out = (line) => console.log(line);
+
+  if (cmd.command === "serve") return serveCommand(out);
 
   if (cmd.command === "audit") return auditCommand(cmd.target, cmd.auditN, cmd.auditSeed, out);
   if (cmd.command === "audit-score") return auditScoreCommand(cmd.target, out);
