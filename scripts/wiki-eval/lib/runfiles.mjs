@@ -67,13 +67,14 @@ export function writeReport(runDir, report, summary) {
 }
 
 const two = (n) => String(n).padStart(2, "0");
-const stamp = (d) =>
+// 실행 폴더 이름의 시각 부분: 현지 시각 YYYYMMDD-HHmmss
+export const runDirStamp = (d) =>
   `${d.getFullYear()}${two(d.getMonth() + 1)}${two(d.getDate())}-${two(d.getHours())}${two(d.getMinutes())}${two(d.getSeconds())}`;
 
 // <runRoot>/<YYYYMMDD-HHmmss>를 만든다(현지 시각). 이미 있으면 -2, -3, …을 붙인다. 폴더 이름(runId)을 돌려준다.
 export function makeRunDir(runRoot, date) {
   mkdirSync(runRoot, { recursive: true });
-  const base = stamp(date);
+  const base = runDirStamp(date);
   for (let i = 1; ; i++) {
     const runId = i === 1 ? base : `${base}-${i}`;
     try {
