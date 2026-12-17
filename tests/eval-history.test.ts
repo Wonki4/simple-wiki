@@ -128,7 +128,7 @@ describe("이력 읽기와 시각 표시", () => {
       wrongTotal: 1, promptTokens: BigInt(5), completionTokens: BigInt(6), board: { title: "t" },
       wrongAnswers: [{ qid: "q1", question: "?", armLabel: "A", verdictLabel: "틀림", causeLabel: null, answer: "x", id: "w", runId: "r", position: 0 }],
     });
-    const d = await getRunDetail("run-1");
+    const d = await getRunDetail("run-1", new Date("2026-12-18T00:00:00Z"));
     expect(d?.board).toEqual({ title: "t" });
     expect(d?.promptTokens).toBe(BigInt(5));
     expect(d?.wrongAnswers).toEqual([{ qid: "q1", question: "?", armLabel: "A", verdictLabel: "틀림", causeLabel: null, answer: "x" }]);
