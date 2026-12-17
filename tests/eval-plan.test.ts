@@ -72,6 +72,7 @@ describe("planNext", () => {
     const p = planNext({ ...base(), runs: [left] });
     expect(p.job).toMatchObject({ kind: "resume", runId: "r0", spaceKey: "beta", model: "m-a", questionSet: qs2 });
     expect(p.close).toEqual([]);
+    expect(p.remaining).toBe(4); // 이어 돌릴 것 1 + 새 조합 3(beta × m-a는 두 번 세지 않는다)
   });
   it.each([
     ["설정에서 빠진 모델", { model: "m-old", judgeModel: "m-old" }, (i: ReturnType<typeof base>) => i],

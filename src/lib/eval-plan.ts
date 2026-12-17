@@ -91,6 +91,8 @@ export function planNext(input: PlanInput): Plan {
       attempted.add(comboKey(run.spaceId, run.model));
     }
   }
+  // 이어 돌릴 것이 있는 조합은 이어 돌리기로 이미 센다.
+  for (const r of resumable) attempted.add(comboKey(r.run.spaceId, r.run.model));
   const lastAtByCombo = new Map(lastRunAt.map((l) => [comboKey(l.spaceId, l.model), l.at.getTime()]));
   let candidates: Candidate[] = [];
   for (const schedule of schedules) {
