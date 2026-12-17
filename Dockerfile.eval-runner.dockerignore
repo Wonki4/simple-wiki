@@ -3,6 +3,7 @@
 .next
 .env
 .env.*
+.eval-wiki-token
 /node_modules
 scripts/wiki-eval/.run
 scripts/wiki-eval/tests

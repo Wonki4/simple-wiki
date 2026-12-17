@@ -184,6 +184,7 @@ helm upgrade wiki deploy/helm/simple-wiki --reuse-values \
 EVAL_LLM_BASE_URL=http://llm.internal:4000 \
   docker compose --env-file .env.prod -f docker-compose.prod.yml --profile eval up -d --build eval-runner
 ```
+토큰 파일(`.eval-wiki-token`)은 git과 이미지 빌드에서 제외되며, `EVAL_WIKI_TOKEN_FILE`로 저장소 밖에 둘 수도 있습니다.
 실행 폴더는 이름 붙은 볼륨 `eval-runs`에 남습니다. 여러 개로 늘리지 마세요(`--scale` 금지).
 
 ## DB 커넥션 사이징 (스케일링)
