@@ -5,12 +5,22 @@ import { EVAL_BODY_LIMIT } from "@/lib/eval-input";
 import { POST as openRoute } from "@/app/api/eval/runs/route";
 import { POST as progressRoute } from "@/app/api/eval/runs/[id]/progress/route";
 import { POST as resultRoute } from "@/app/api/eval/runs/[id]/result/route";
+import { POST as abandonRoute } from "@/app/api/eval/runs/[id]/abandon/route";
+import { GET as questionSetRoute } from "@/app/api/eval/question-sets/[id]/route";
+import { GET as nextRoute } from "@/app/api/eval/next/route";
 
 const m = vi.hoisted(() => {
   const prisma = {
     space: { findUnique: vi.fn() },
-    evalRun: { findUnique: vi.fn(), create: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
+    evalRun: {
+      findUnique: vi.fn(), findFirst: vi.fn(), findMany: vi.fn(), groupBy: vi.fn(),
+      create: vi.fn(), update: vi.fn(), updateMany: vi.fn(),
+    },
     evalWrongAnswer: { deleteMany: vi.fn(), createMany: vi.fn(), updateMany: vi.fn() },
+    evalQuestionSet: { findUnique: vi.fn(), findMany: vi.fn() },
+    evalSettings: { findUnique: vi.fn(), upsert: vi.fn() },
+    evalSpaceSchedule: { findMany: vi.fn() },
+    $executeRaw: vi.fn(),
     $transaction: vi.fn(),
   };
   prisma.$transaction.mockImplementation((fn: (tx: typeof prisma) => unknown) => fn(prisma));
@@ -40,14 +50,34 @@ const call = {
   runs: (body: unknown, headers?: Record<string, string>) => openRoute(post(body, headers)),
   progress: (body: unknown, headers?: Record<string, string>) => progressRoute(post(body, headers), idCtx),
   result: (body: unknown, headers?: Record<string, string>) => resultRoute(post(body, headers), idCtx),
+  abandon: (body: unknown, headers?: Record<string, string>) => abandonRoute(post(body, headers), idCtx),
 };
-const bodies = { runs: contract.start, progress: contract.progress, result: contract.result };
+const bodies = { runs: contract.start, progress: contract.progress, result: contract.result, abandon: contract.abandon };
+const get = {
+  questionSet: (id = "qs-1") =>
+    questionSetRoute(new NextRequest(`http://localhost/api/eval/question-sets/${id}`), { params: Promise.resolve({ id }) }),
+  next: () => nextRoute(new NextRequest("http://localhost/api/eval/next")),
+};
 
+// 가짜 prisma의 모든 함수가 불린 횟수
 function dbCalls() {
-  const p = m.prisma;
-  return [p.space.findUnique, p.evalRun.findUnique, p.evalRun.create, p.evalRun.update, p.evalRun.updateMany,
-    p.evalWrongAnswer.deleteMany, p.evalWrongAnswer.createMany, p.evalWrongAnswer.updateMany, p.$transaction]
-    .reduce((n, f) => n + f.mock.calls.length, 0);
+  const fns = Object.values(m.prisma).flatMap((v) => (typeof v === "function" ? [v] : Object.values(v)));
+  return fns.reduce((n, f) => n + (f as ReturnType<typeof vi.fn>).mock.calls.length, 0);
+}
+
+// 자동 실행: 질문 세트 qs-1(스페이스 space-1, 버전 3)의 해시로 연다.
+const autoStart = { ...contract.startAuto, questionSha256: contract.questionSet.sha256 };
+const questionSetRow = {
+  id: "qs-1", spaceId: "space-1", version: 3, sha256: contract.questionSet.sha256, questionCount: 1,
+  content: contract.questionSet.content, space: { key: "release-lab" },
+};
+type FakeRun = { id: string; trigger: string; status: string; heartbeatAt: Date };
+// 다른 실행의 줄들. findFirst는 받은 where로 이 줄들을 거른다.
+let otherRuns: FakeRun[] = [];
+function findFirstRun({ where }: { where: { trigger: string; status: string; heartbeatAt: { gt: Date }; id?: { not: string } } }) {
+  return otherRuns.find((r) =>
+    r.trigger === where.trigger && r.status === where.status && r.heartbeatAt > where.heartbeatAt.gt &&
+    (!where.id || r.id !== where.id.not)) ?? null;
 }
 
 beforeEach(() => {
@@ -61,17 +91,27 @@ beforeEach(() => {
   m.prisma.evalRun.update.mockResolvedValue({ id: "run-1" });
   m.prisma.evalRun.updateMany.mockResolvedValue({ count: 1 });
   m.prisma.evalWrongAnswer.updateMany.mockResolvedValue({ count: 0 });
+  otherRuns = [];
+  m.prisma.evalRun.findFirst.mockImplementation(async (args) => findFirstRun(args));
+  m.prisma.evalRun.findMany.mockResolvedValue([]);
+  m.prisma.evalRun.groupBy.mockResolvedValue([]);
+  m.prisma.evalQuestionSet.findUnique.mockResolvedValue(questionSetRow);
+  m.prisma.evalQuestionSet.findMany.mockResolvedValue([]);
+  m.prisma.evalSettings.findUnique.mockResolvedValue(null);
+  m.prisma.evalSettings.upsert.mockResolvedValue({});
+  m.prisma.evalSpaceSchedule.findMany.mockResolvedValue([]);
+  m.prisma.$executeRaw.mockResolvedValue(1);
 });
 
 describe("권한", () => {
-  it.each(["runs", "progress", "result"] as const)("인증이 없으면 401 (%s)", async (route) => {
+  it.each(["runs", "progress", "result", "abandon"] as const)("인증이 없으면 401 (%s)", async (route) => {
     m.resolveApiActor.mockResolvedValue(null);
     const res = await call[route](bodies[route]);
     expect(res.status).toBe(401);
     expect(dbCalls()).toBe(0);
   });
 
-  it.each(["runs", "progress", "result"] as const)("전체 관리자가 아니면 403 (%s)", async (route) => {
+  it.each(["runs", "progress", "result", "abandon"] as const)("전체 관리자가 아니면 403 (%s)", async (route) => {
     m.resolveApiActor.mockResolvedValue(member);
     const res = await call[route](bodies[route]);
     expect(res.status).toBe(403);
@@ -92,6 +132,7 @@ describe("권한", () => {
     expect(m.prisma.evalRun.create).not.toHaveBeenCalled();
     expect((await call.progress(contract.progress)).status).toBe(403);
     expect((await call.result(contract.result)).status).toBe(403);
+    expect((await call.abandon(contract.abandon)).status).toBe(403);
     expect(m.prisma.evalRun.updateMany).not.toHaveBeenCalled();
     expect(m.prisma.evalWrongAnswer.deleteMany).not.toHaveBeenCalled();
   });
@@ -132,6 +173,183 @@ describe("실행 열기", () => {
     expect(await res.json()).toEqual({ error: "다른 실행에 이미 쓰인 키입니다." });
     expect(m.prisma.evalRun.create).not.toHaveBeenCalled();
     expect(m.prisma.evalRun.update).not.toHaveBeenCalled();
+  });
+});
+
+describe("자동 실행 열기", () => {
+  const now = Date.now();
+  const ago = (minutes: number) => new Date(now - minutes * 60_000);
+
+  it("질문 세트를 붙여 새 자동 실행을 만든다", async () => {
+    m.prisma.evalRun.findUnique.mockResolvedValue(null);
+    const res = await call.runs(autoStart);
+    expect(res.status).toBe(201);
+    expect(await res.json()).toEqual({ id: "run-1" });
+    expect(m.prisma.evalRun.create.mock.calls[0][0].data).toMatchObject({
+      spaceId: "space-1", trigger: "auto", status: "running", questionSetId: "qs-1", questionSetVersion: 3,
+    });
+    expect(m.prisma.$executeRaw).toHaveBeenCalledTimes(1);
+    expect(m.prisma.$executeRaw.mock.calls[0][0].join("")).toContain("pg_advisory_xact_lock(7420117)");
+    expect(m.prisma.$executeRaw.mock.invocationCallOrder[0]).toBeLessThan(m.prisma.evalRun.findFirst.mock.invocationCallOrder[0]);
+  });
+
+  it("다른 자동 실행이 도는 중이면(소식 1분 전) 409", async () => {
+    m.prisma.evalRun.findUnique.mockResolvedValue(null);
+    otherRuns = [{ id: "run-0", trigger: "auto", status: "running", heartbeatAt: ago(1) }];
+    const res = await call.runs(autoStart);
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: "다른 자동 실행이 도는 중입니다." });
+    expect(m.prisma.evalRun.create).not.toHaveBeenCalled();
+  });
+
+  it("다른 자동 실행의 소식이 6분 전이면 연다", async () => {
+    m.prisma.evalRun.findUnique.mockResolvedValue(null);
+    otherRuns = [{ id: "run-0", trigger: "auto", status: "running", heartbeatAt: ago(6) }];
+    expect((await call.runs(autoStart)).status).toBe(201);
+    expect(m.prisma.evalRun.create).toHaveBeenCalledTimes(1);
+  });
+
+  it("도는 중인 명령 실행은 자동 실행을 막지 않는다", async () => {
+    m.prisma.evalRun.findUnique.mockResolvedValue(null);
+    otherRuns = [{ id: "run-0", trigger: "manual", status: "running", heartbeatAt: ago(1) }];
+    expect((await call.runs(autoStart)).status).toBe(201);
+  });
+
+  it("명령 실행은 자동 실행이 도는 중이어도 열린다", async () => {
+    m.prisma.evalRun.findUnique.mockResolvedValue(null);
+    otherRuns = [{ id: "run-0", trigger: "auto", status: "running", heartbeatAt: ago(1) }];
+    const res = await call.runs(contract.start);
+    expect(res.status).toBe(201);
+    expect(m.prisma.$executeRaw).not.toHaveBeenCalled();
+    expect(m.prisma.evalRun.create.mock.calls[0][0].data).not.toHaveProperty("questionSetId");
+  });
+
+  it("같은 key로 다시 열면 그 줄을 다시 연다(자기 자신은 도는 중으로 치지 않는다)", async () => {
+    m.prisma.evalRun.findUnique.mockResolvedValue({ id: "run-1", spaceId: "space-1" });
+    otherRuns = [{ id: "run-1", trigger: "auto", status: "running", heartbeatAt: ago(1) }];
+    const res = await call.runs(autoStart);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ id: "run-1" });
+    expect(m.prisma.evalRun.create).not.toHaveBeenCalled();
+    expect(m.prisma.evalRun.update.mock.calls[0][0]).toMatchObject({ where: { id: "run-1" }, data: { status: "running", finishedAt: null, failure: null } });
+  });
+
+  it("같은 key로 다시 열 때도 다른 자동 실행이 도는 중이면 409", async () => {
+    m.prisma.evalRun.findUnique.mockResolvedValue({ id: "run-1", spaceId: "space-1" });
+    otherRuns = [{ id: "run-0", trigger: "auto", status: "running", heartbeatAt: ago(1) }];
+    const res = await call.runs(autoStart);
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: "다른 자동 실행이 도는 중입니다." });
+    expect(m.prisma.evalRun.update).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["질문 세트가 없다", null, autoStart, 404, "질문 세트가 없습니다."],
+    ["다른 스페이스의 질문 세트", { ...questionSetRow, spaceId: "space-2" }, autoStart, 409, "질문 세트가 이 스페이스의 것이 아닙니다."],
+    ["해시가 다르다", questionSetRow, contract.startAuto, 409, "질문 세트의 내용이 다릅니다."],
+  ])("%s", async (_name, row, body, status, error) => {
+    m.prisma.evalRun.findUnique.mockResolvedValue(null);
+    m.prisma.evalQuestionSet.findUnique.mockResolvedValue(row);
+    const res = await call.runs(body);
+    expect(res.status).toBe(status);
+    expect(await res.json()).toEqual({ error });
+    expect(m.prisma.evalRun.create).not.toHaveBeenCalled();
+  });
+});
+
+describe("중단 알림", () => {
+  it("도는 중이거나 덜 풀린 실행만 중단됨으로 바꾸고 결과는 건드리지 않는다", async () => {
+    const res = await call.abandon(contract.abandon);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true });
+    const arg = m.prisma.evalRun.updateMany.mock.calls[0][0];
+    expect(arg.where).toEqual({ id: "run-1", status: { in: ["running", "partial"] } });
+    expect(arg.data).toMatchObject({ status: "abandoned", failure: contract.abandon.reason });
+    expect(arg.data.finishedAt).toBeInstanceOf(Date);
+    expect(arg.data.heartbeatAt).toEqual(arg.data.finishedAt);
+    expect(arg.data).not.toHaveProperty("summary");
+    expect(arg.data).not.toHaveProperty("board");
+    expect(m.prisma.evalWrongAnswer.deleteMany).not.toHaveBeenCalled();
+  });
+
+  it("이미 끝난 실행이어도 200", async () => {
+    m.prisma.evalRun.updateMany.mockResolvedValue({ count: 0 });
+    expect((await call.abandon(contract.abandon)).status).toBe(200);
+  });
+
+  it("없는 실행은 404, 다른 스페이스로 한정된 토큰은 403", async () => {
+    m.prisma.evalRun.findUnique.mockResolvedValue(null);
+    const missing = await call.abandon(contract.abandon);
+    expect(missing.status).toBe(404);
+    expect(await missing.json()).toEqual({ error: "실행 기록이 없습니다." });
+    m.prisma.evalRun.findUnique.mockResolvedValue({ id: "run-1", spaceId: "space-1", startedAt: new Date() });
+    m.resolveApiActor.mockResolvedValue(scopedToken);
+    expect((await call.abandon(contract.abandon)).status).toBe(403);
+    expect(m.prisma.evalRun.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("이유가 비었으면 400", async () => {
+    expect((await call.abandon({ reason: " " })).status).toBe(400);
+    expect(m.prisma.evalRun.updateMany).not.toHaveBeenCalled();
+  });
+});
+
+describe("질문 세트 받기", () => {
+  it("질문 세트를 계약의 모양으로 준다", async () => {
+    const res = await get.questionSet();
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual(contract.questionSet);
+    expect(m.prisma.evalQuestionSet.findUnique.mock.calls[0][0].where).toEqual({ id: "qs-1" });
+  });
+
+  it("없으면 404", async () => {
+    m.prisma.evalQuestionSet.findUnique.mockResolvedValue(null);
+    const res = await get.questionSet("qs-x");
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: "질문 세트가 없습니다." });
+  });
+
+  it("다른 스페이스로 한정된 토큰은 403, 그 스페이스로 한정된 토큰은 200", async () => {
+    m.resolveApiActor.mockResolvedValue(scopedToken);
+    const res = await get.questionSet();
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: "권한이 부족합니다." });
+    m.resolveApiActor.mockResolvedValue({ ...scopedToken, tokenScope: { readOnly: true, spaceId: "space-1" } });
+    expect((await get.questionSet()).status).toBe(200);
+  });
+
+  it.each([["토큰 없음", null, 401], ["전체 관리자가 아님", member, 403]])("%s → %i, DB를 부르지 않는다", async (_n, actor, status) => {
+    m.resolveApiActor.mockResolvedValue(actor);
+    expect((await get.questionSet()).status).toBe(status);
+    expect(dbCalls()).toBe(0);
+  });
+});
+
+describe("할 일 묻기", () => {
+  it.each([["토큰 없음", null, 401], ["전체 관리자가 아님", member, 403]])("%s → %i, DB를 부르지 않는다", async (_n, actor, status) => {
+    m.resolveApiActor.mockResolvedValue(actor);
+    expect((await get.next()).status).toBe(status);
+    expect(dbCalls()).toBe(0);
+  });
+
+  it("읽기 전용 토큰도 묻는다", async () => {
+    m.resolveApiActor.mockResolvedValue(readOnlyToken);
+    const res = await get.next();
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ job: null, windowEnd: null, reason: "off" });
+    expect(m.prisma.evalSettings.upsert).toHaveBeenCalledTimes(1);
+  });
+
+  it("알 수 없는 오류는 고정 문구로 500", async () => {
+    m.prisma.evalSettings.findUnique.mockRejectedValue(Object.assign(new Error("비밀"), { code: "P1001" }));
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const res = await get.next();
+      expect(res.status).toBe(500);
+      expect(spy).toHaveBeenCalledWith("[eval] 저장 실패:", "P1001");
+    } finally {
+      spy.mockRestore();
+    }
   });
 });
 
@@ -211,7 +429,7 @@ describe("알 수 없는 오류", () => {
     m.prisma.evalRun.findUnique.mockRejectedValue(error);
   }
 
-  it.each(["runs", "progress", "result"] as const)("고정 문구로 500을 주고 오류 코드만 찍는다 (%s)", async (route) => {
+  it.each(["runs", "progress", "result", "abandon"] as const)("고정 문구로 500을 주고 오류 코드만 찍는다 (%s)", async (route) => {
     failStore(Object.assign(new Error("비밀 답 글"), { code: "P2022", meta: { column: "비밀 답 글" } }));
     const spy = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
@@ -250,7 +468,7 @@ describe("알 수 없는 오류", () => {
 });
 
 describe("입력", () => {
-  it.each(["runs", "progress", "result"] as const)("본문이 한도를 넘으면 413 (%s)", async (route) => {
+  it.each(["runs", "progress", "result", "abandon"] as const)("본문이 한도를 넘으면 413 (%s)", async (route) => {
     const res = await call[route](bodies[route], { "content-length": String(EVAL_BODY_LIMIT + 1) });
     expect(res.status).toBe(413);
     expect(await res.json()).toEqual({ error: "요청 본문이 너무 큽니다." });

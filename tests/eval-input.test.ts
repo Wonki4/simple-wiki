@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   EvalInputError,
+  parseAbandon,
   parseRunProgress,
   parseRunResult,
   parseRunStart,
@@ -14,6 +15,7 @@ describe("eval-input", () => {
     const start = parseRunStart(contract.start);
     expect(start).toMatchObject({ key: "k-12345678", space: "s", trigger: "manual", model: "m", arms: ["wiki"], total: 3, done: 2 });
     expect(start.startedAt.toISOString()).toBe("2026-12-16T15:02:46.000Z");
+    expect(start.questionSetId).toBeNull();
     expect(parseRunProgress(contract.progress)).toEqual({ done: 2, total: 3 });
     const result = parseRunResult(contract.result);
     expect(result.status).toBe("partial");
@@ -23,6 +25,52 @@ describe("eval-input", () => {
     expect(result.finishedAt).toEqual(new Date("2026-12-16T15:03:08.000Z"));
     expect(parseRunResult(contract.failed)).toMatchObject({ status: "failed", summary: null, board: null, wrong: [], promptTokens: null, finishedAt: null });
   });
+
+  it("자동 실행의 시작은 질문 세트를 품는다", () => {
+    expect(parseRunStart(contract.startAuto)).toMatchObject({ trigger: "auto", questionSetId: "qs-1" });
+    expect(parseRunStart(contract.start)).toMatchObject({ trigger: "manual", questionSetId: null });
+  });
+
+  function errorOf(call: () => unknown): EvalInputError {
+    try {
+      call();
+    } catch (e) {
+      expect(e).toBeInstanceOf(EvalInputError);
+      return e as EvalInputError;
+    }
+    throw new Error("거절하지 않았습니다.");
+  }
+
+  it.each([
+    ["자동인데 questionSetId가 없다", { ...contract.start, trigger: "auto" }, "자동 실행에는 questionSetId가 필요합니다."],
+    ["자동인데 questionSetId가 null", { ...contract.startAuto, questionSetId: null }, "자동 실행에는 questionSetId가 필요합니다."],
+    ["명령인데 questionSetId가 있다", { ...contract.start, questionSetId: "qs-1" }, "명령 실행에는 questionSetId를 쓰지 않습니다."],
+  ])("400: %s", (_name, body, message) => {
+    const error = errorOf(() => parseRunStart(body));
+    expect(error.status).toBe(400);
+    expect(error.message).toBe(message);
+  });
+
+  it.each([
+    ["질문 세트 id가 101자", { ...contract.startAuto, questionSetId: "q".repeat(101) }],
+    ["질문 세트 id가 글자가 아님", { ...contract.startAuto, questionSetId: 7 }],
+    ["모르는 시작 방식", { ...contract.startAuto, trigger: "scheduled" }],
+  ])("400: %s", (_name, body) => {
+    expect(errorOf(() => parseRunStart(body)).status).toBe(400);
+  });
+
+  it("중단 알림의 이유를 다듬어 받는다", () => {
+    expect(parseAbandon(contract.abandon)).toEqual({ reason: "실행 폴더가 없어 이어 돌릴 수 없습니다." });
+    expect(parseAbandon({ reason: "  이유  " })).toEqual({ reason: "이유" });
+    expect(parseAbandon({ reason: "가".repeat(500) }).reason).toHaveLength(500);
+  });
+
+  it.each([["빈 이유", { reason: "" }], ["공백뿐", { reason: "   " }], ["501자", { reason: "가".repeat(501) }], ["글자가 아님", { reason: 3 }], ["없음", {}], ["객체가 아님", []]])(
+    "중단 알림 400: %s",
+    (_name, body) => {
+      expect(errorOf(() => parseAbandon(body)).status).toBe(400);
+    },
+  );
 
   it("finishedAt: 없거나 null이면 null, 날짜 글자면 그 날짜", () => {
     const { finishedAt: _drop, ...without } = contract.result;

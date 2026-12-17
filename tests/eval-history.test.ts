@@ -59,6 +59,7 @@ describe("이력 읽기와 시각 표시", () => {
     expect(statusLabel(run("running", "2026-12-17T00:06:00Z"), now)).toBe("도는 중 12/99");
     expect(statusLabel(run("running", "2026-12-17T00:04:59Z"), now)).toBe("중단됨");
     expect(["done", "partial", "failed"].map((s) => statusLabel(run(s, "2026-12-16T00:00:00Z"), now))).toEqual(["끝남", "덜 풀림", "실패"]);
+    expect(statusLabel(run("abandoned", "2026-12-16T00:00:00Z"), now)).toBe("중단됨");
     expect(statusLabel(run("weird", "2026-12-16T00:00:00Z"), now)).toBe("weird");
   });
 
