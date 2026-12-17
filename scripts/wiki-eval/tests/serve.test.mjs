@@ -52,10 +52,14 @@ const isResult = (r) => r.method === "POST" && /\/result$/.test(r.path);
 // 가짜 위키 하나에 serveLoop를 돌린다. 기본: 첫 next에 contract.next를 주고, 두 번째 next 뒤에 멈춘다.
 async function serve({
   job = contract.next.job, windowEnd = contract.next.windowEnd, questionSet = contract.questionSet, script = () => undefined,
-  runRoot = mkdtempSync(join(TMP, "root-")), stopAfterNext = 2, stopWhen, connect, models = {}, onSolve, llmFor,
+  runRoot = mkdtempSync(join(TMP, "root-")), stopAfterNext = 2, stopWhen, connect, models = {}, onSolve, llmFor, throwOn,
 } = {}) {
   const lines = [];
-  const out = (line) => { lines.push(line); allLines.push(line); };
+  const out = (line) => {
+    lines.push(line);
+    allLines.push(line);
+    if (throwOn?.(line)) throw new Error("찍다가 터짐");
+  };
   const sleeps = [];
   let nexts = 0;
   let stop = false;
@@ -389,6 +393,68 @@ test("next를 묻는 사이에 멈춤 표시가 켜지면 받은 일을 시작�
   const r = await serve({ stopWhen: () => stop, script: (req) => { if (isNext(req)) stop = true; } });
   assert.deepEqual(r.requests.map(label), ["GET /api/eval/next"]);
   assert.deepEqual(r.sleeps, []);
+});
+
+// ---- 줄을 못 남긴 일 뒤에는 쉰다 ----
+
+const MISMATCHED = { ...contract.questionSet, content: `${contract.questionSet.content} ` };
+const isOpen = (r) => r.method === "POST" && r.path === "/api/eval/runs";
+
+test("새 일의 시작 실패를 올리는 POST runs가 500이면 다음 next 앞에 한 번 쉰다", async () => {
+  const r = await serve({ models: { "m-a": { noTools: true } }, script: (req) => (isOpen(req) ? { status: 500, body: {} } : undefined) });
+  assert.deepEqual(r.requests.map(label), [
+    "GET /api/eval/next", "GET /api/eval/question-sets/qs-1", "POST /api/eval/runs", "GET /api/eval/next",
+  ]);
+  assert.deepEqual(r.sleeps, [{ ms: POLL, after: 3 }]);
+  assert.ok(r.lines.includes("시작 실패를 올리지 못했습니다: HTTP 500"));
+});
+
+test("시작 실패의 줄은 열었는데 결과 POST가 실패하면 줄이 남았으므로 쉬지 않는다", async () => {
+  const r = await serve({ models: { "m-a": { noTools: true } }, script: (req) => (isResult(req) ? { status: 500, body: {} } : undefined) });
+  assert.equal(r.requests.filter(isOpen).length, 1);
+  assert.equal(r.results.length, 1);
+  assert.deepEqual(r.sleeps, []);
+});
+
+test("이어 돌리기: 폴더가 없고 abandon도 500이면 다음 next 앞에 한 번 쉰다", async () => {
+  const job = { ...contract.next.job, kind: "resume", runId: "run-5" };
+  const r = await serve({ job, script: (req) => (/\/abandon$/.test(req.path) ? { status: 500, body: {} } : undefined) });
+  assert.deepEqual(r.requests.map(label), ["GET /api/eval/next", "POST /api/eval/runs/run-5/abandon", "GET /api/eval/next"]);
+  assert.deepEqual(r.sleeps, [{ ms: POLL, after: 2 }]);
+});
+
+test("이어 돌리기: 받은 내용의 해시가 다르면 새 줄을 열지 않고 그 실행을 중단됨으로 닫는다", async () => {
+  const runRoot = mkdtempSync(join(TMP, "root-"));
+  await serve({ runRoot, windowEnd: "2026-01-01T00:00:00.000Z" });
+  const job = { ...contract.next.job, kind: "resume", runId: "run-1" };
+  const r = await serve({ runRoot, job, questionSet: MISMATCHED });
+  assert.equal(r.connects.length, 0);
+  assert.equal(r.llms.length, 0);
+  assert.equal(r.requests.some(isOpen), false);
+  const abandons = r.requests.filter((x) => label(x) === "POST /api/eval/runs/run-1/abandon");
+  assert.deepEqual(abandons.map((x) => x.body), [{ reason: "질문 세트의 내용이 서버가 알려 준 것과 다릅니다." }]);
+  assert.deepEqual(r.sleeps, []);
+});
+
+test("시작을 열지 못한 채 runEval이 던지면 새 일은 시작 실패로 올리고, 그것도 안 되면 쉰다", async () => {
+  // 첫 POST runs(publisher의 시작)는 409로 거절된다. 첫 쌍을 찍는 줄에서 runEval이 던진다.
+  const throwOn = (line) => line.startsWith("[1/");
+  let opens = 0;
+  const refuseFirst = (req) => (isOpen(req) && ++opens === 1 ? { status: 409, body: { error: "다른 자동 실행이 도는 중입니다." } } : undefined);
+  const job = { ...contract.next.job, concurrency: 1 };
+  const r = await serve({ job, throwOn, script: refuseFirst });
+  const openBodies = r.requests.filter(isOpen).map((x) => x.body.runId);
+  assert.equal(openBodies.length, 2);
+  assert.match(openBodies[1], /^preflight-\d{14}$/);
+  assert.equal(r.results.length, 1);
+  assert.deepEqual([r.results[0].body.status, r.results[0].body.failure], ["failed", "찍다가 터짐"]);
+  assert.deepEqual(r.sleeps, []);
+
+  // 시작 실패를 올리는 것도 거절되면 아무 줄도 남지 않았으므로 한 번 쉰다.
+  const r2 = await serve({ job, throwOn, script: (req) => (isOpen(req) ? { status: 409, body: {} } : undefined) });
+  assert.equal(r2.results.length, 0);
+  assert.deepEqual(r2.sleeps.map((x) => x.ms), [POLL]);
+  assert.equal(label(r2.requests.at(-1)), "GET /api/eval/next");
 });
 
 test("어떤 줄에도 토큰과 LLM 키가 없다", () => {
