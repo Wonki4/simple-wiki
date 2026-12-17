@@ -295,7 +295,7 @@ export function planNext(input: {
 2. `status === "running"`이고 `now - heartbeatAt > STALE_MS`인 실행은 `close`에 `partial`로 넣고, 아래에서는 `partial`로 다룬다.
 3. `partial`인 실행마다 조합이 아직 유효한지 본다. 유효하려면 모두 참이어야 한다: 그 스페이스의 주기가 있고 켜져 있다, `settings.models`에 그 모델이 있다, `run.judgeModel === (settings.judgeModel ?? run.model)`, 그 스페이스의 질문 세트가 있고 그 `id`가 `run.questionSetId`와 같다. 아니면 `close`에 `abandoned`로 넣는다(같은 실행이 2번에서 `partial`로 들어갔으면 `abandoned` 하나만 남긴다).
 4. 유효한 `partial`은 이어 돌릴 것이다. `heartbeatAt < window.start`이거나 `now - heartbeatAt >= RESUME_GAP_MS`이면 지금 이을 수 있다. 아니면 기다린다(남은 일에는 센다).
-5. 새 조합의 후보는 "켜진 주기 × `settings.models`"이고 그 스페이스에 질문 세트가 있어야 한다. `weekly`는 `window.weekday === schedule.weekday`일 때만이다. 그 조합의 자동 실행 가운데 `startedAt >= window.start`이거나 `heartbeatAt >= window.start`인 것이 하나라도 있으면(상태가 무엇이든) 이미 시도한 것이라 뺀다.
+5. 새 조합의 후보는 "켜진 주기 × `settings.models`"이고 그 스페이스에 질문 세트가 있어야 한다. `weekly`는 `window.weekday === schedule.weekday`일 때만이다. 그 조합의 자동 실행 가운데 `startedAt >= window.start`이거나 `heartbeatAt >= window.start`인 것이 하나라도 있으면(상태가 무엇이든) 이미 시도한 것이라 뺀다. 4번의 이어 돌릴 것(유효한 `partial`)이 있는 조합도 뺀다(이어 돌리기로 이미 세었다).
 6. `scopeSpaceId`가 있으면 이어 돌릴 것, 새 후보, `close`를 그 스페이스의 것만 남긴다.
 7. `remaining` = 이어 돌릴 것(기다리는 것 포함) + 새 후보의 수.
 8. 소식이 끊기지 않은 `running`이 하나라도 있으면(스페이스가 무엇이든) `reason: "busy"`, `job: null`.
@@ -380,6 +380,7 @@ describe("planNext", () => {
     const p = planNext({ ...base(), runs: [left] });
     expect(p.job).toMatchObject({ kind: "resume", runId: "r0", spaceKey: "beta", model: "m-a", questionSet: qs2 });
     expect(p.close).toEqual([]);
+    expect(p.remaining).toBe(4); // 이어 돌릴 것 1 + 새 조합 3(beta × m-a는 두 번 세지 않는다)
   });
   it.each([
     ["설정에서 빠진 모델", { model: "m-old", judgeModel: "m-old" }, (i: ReturnType<typeof base>) => i],
