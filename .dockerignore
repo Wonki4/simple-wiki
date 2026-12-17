@@ -14,4 +14,4 @@ keycloak
 .github
 playwright.config.ts
 vitest.config.ts
-.eval-wiki-token
+.eval-secrets

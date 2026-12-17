@@ -116,7 +116,8 @@ services:
         condition: service_started
 
   # 답변 측정 실행기(serve). 기본으로는 뜨지 않는다: docker compose --profile eval up -d eval-runner
-  # 반드시 한 개만 띄운다(scale 하지 않는다). 토큰 파일은 전체 관리자의 읽기 전용 토큰이다.
+  # 반드시 한 개만 띄운다(scale 하지 않는다). 비밀 폴더(기본 ./.eval-secrets)를 /secrets에 읽기 전용으로 붙인다:
+  # wiki-token(전체 관리자의 읽기 전용 토큰, 필수), llm-key(LLM 키, 있으면 .env.prod에 EVAL_LLM_KEY_FILE=/secrets/llm-key).
   eval-runner:
     profiles: ["eval"]
     build:
@@ -130,8 +131,9 @@ services:
       WIKI_MCP_URL: http://mcp:3333/mcp
       EVAL_LLM_BASE_URL: ${EVAL_LLM_BASE_URL:-}
       WIKI_MCP_TOKEN_FILE: /secrets/wiki-token
+      EVAL_LLM_KEY_FILE: ${EVAL_LLM_KEY_FILE:-}
     volumes:
-      - ${EVAL_WIKI_TOKEN_FILE:-./.eval-wiki-token}:/secrets/wiki-token:ro
+      - ${EVAL_SECRETS_DIR:-./.eval-secrets}:/secrets:ro
       - eval-runs:/app/scripts/wiki-eval/.run
     depends_on:
       app:

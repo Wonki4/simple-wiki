@@ -1,7 +1,7 @@
 node_modules/
 .next/
-# 답변 측정 실행기의 위키 토큰 파일(docker-compose.prod.yml 기본 경로)
-.eval-wiki-token
+# 답변 측정 실행기의 비밀 폴더(위키 토큰·LLM 키, docker-compose.prod.yml 기본 경로)
+.eval-secrets
 .env
 data/
 next-env.d.ts
