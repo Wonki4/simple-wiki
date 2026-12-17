@@ -1,6 +1,5 @@
 import { prisma } from "@/lib/db";
-import { ANSWER_RETENTION_DAYS } from "@/lib/eval-store";
-import { STALE_MS } from "@/lib/eval-constants";
+import { ANSWER_RETENTION_DAYS, STALE_MS } from "@/lib/eval-constants";
 import type { Board } from "@/lib/eval-input";
 
 export const RUNS_PAGE_SIZE = 30;
