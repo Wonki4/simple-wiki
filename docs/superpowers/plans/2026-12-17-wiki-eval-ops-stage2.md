@@ -646,7 +646,7 @@ API의 모양:
 - 같은 key의 줄이 이미 있으면 1단계처럼 다시 연다.
 - 새로 만들 때는 한 트랜잭션에서 먼저 `SELECT pg_advisory_xact_lock(7420117)`을 `$executeRaw`로 잡고, `trigger: "auto"`이고 `status: "running"`이며 `heartbeatAt`이 `now - STALE_MS`보다 뒤인 **다른** 줄이 있으면 409 `다른 자동 실행이 도는 중입니다.` 없으면 `questionSetId`와 `questionSetVersion`을 넣어 만든다. 같은 key를 다시 열 때도 다른 자동 실행이 도는 중이면 같은 409다.
 
-`abandonRun`: `status`가 `running`이나 `partial`인 줄만 `status: "abandoned", failure: reason, finishedAt: now, heartbeatAt: now`로 바꾼다(`updateMany`로 가려서). 요약, 점수표, 틀린 답은 건드리지 않는다. 이미 끝난 실행이어도 200이다.
+`abandonRun`: `status`가 `running`이나 `partial`인 줄만 `status: "abandoned", failure: reason, finishedAt: now`로 바꾼다(`heartbeatAt`은 건드리지 않는다 — 건드리면 폴더를 잃고 닫힌 앞 시간대의 실행이 "이 시간대에 시도한 것"으로 세어져 그 조합이 다시 돌지 않는다)(`updateMany`로 가려서). 요약, 점수표, 틀린 답은 건드리지 않는다. 이미 끝난 실행이어도 200이다.
 
 `answerNext`:
 
