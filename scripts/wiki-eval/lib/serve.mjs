@@ -16,11 +16,13 @@ const MISMATCH = "질문 세트의 내용이 서버가 알려 준 것과 다릅�
 const NO_RUN_DIR = "실행 폴더가 없어 이어 돌릴 수 없습니다.";
 
 // 측정 API 호출 실패. 글은 응답 코드와 서버의 error 글, 또는 "연결 실패"뿐이다.
+// opened: failStart가 실행 줄은 열었는데 실패 결과를 올리지 못했다(서버에 도는 중인 줄이 남았다).
 export class EvalApiError extends Error {
   constructor(message, retryable) {
     super(message);
     this.name = "EvalApiError";
     this.retryable = retryable;
+    this.opened = false;
   }
 }
 
@@ -70,7 +72,12 @@ export function createEvalApi({ wikiUrl, token, fetchImpl = fetch }) {
         total, done: 0, questionSetId: job.questionSet.id,
       });
       if (typeof opened.id !== "string") throw new EvalApiError("응답에 id가 없습니다", false);
-      await request("POST", `/api/eval/runs/${enc(opened.id)}/result`, failedPayload({ failure, done: 0, total }));
+      try {
+        await request("POST", `/api/eval/runs/${enc(opened.id)}/result`, failedPayload({ failure, done: 0, total }));
+      } catch (e) {
+        e.opened = true;
+        throw e;
+      }
     },
   };
 }
@@ -117,25 +124,30 @@ function untilOf(windowEnd) {
 export function createJobRunner({
   runRoot, wikiUrl, token, api, connect, llmFor, out, shouldStop, sleep, now = () => new Date(), pollMs = 60_000, beatMs = 60_000,
 }) {
+  // 아래 둘은 서버의 줄을 만들었거나 바꿨으면 true를 돌려준다.
   async function failStart(job, questionCount, failure) {
     try {
       await api.failStart({ job, questionCount, failure, now: now() });
+      return true;
     } catch (e) {
       out(`시작 실패를 올리지 못했습니다: ${e.message}`);
+      return e?.opened === true;
     }
   }
 
   async function abandon(runId, reason) {
     try {
       await api.abandon(runId, reason);
+      return true;
     } catch (e) {
       out(`중단을 올리지 못했습니다: ${e.message}`);
+      return false;
     }
   }
 
   // 결과를 올린다. 다시 해 볼 만한 실패면 pollMs를 쉬고 다시(멈춤 표시가 켜지면 그만), 아니면 중단됨으로 알린다.
-  // 서버에 남은 줄이 없으면 false.
-  async function upload(job, publisher, result) {
+  // 이 일에서 서버의 줄을 만들었거나 바꿨으면 true. written()은 publisher의 시작·결과 요청이 받아들여진 적이 있는지.
+  async function upload(job, publisher, result, written) {
     const status = runStatus(result);
     for (;;) {
       const r = await publisher.finishOnce({ runDir: result.runDir, summary: result.summary, status });
@@ -147,13 +159,12 @@ export function createJobRunner({
         const reason = `결과를 올리지 못했습니다: ${r.message}`;
         out(reason);
         const id = publisher.runId() ?? job.runId;
-        if (!id) return false;
-        await abandon(id, reason);
-        return true;
+        const abandoned = id ? await abandon(id, reason) : false;
+        return written() || abandoned;
       }
       if (shouldStop()) {
         out(`결과를 올리지 못한 채 멈춥니다: ${r.message}`);
-        return true;
+        return written();
       }
       out(`결과를 올리지 못했습니다(${pollMs / 1000}초 뒤 다시): ${r.message}`);
       await sleep(pollMs);
@@ -170,8 +181,7 @@ export function createJobRunner({
       resumeDir = findRunDir(runRoot, job.runId);
       if (!resumeDir) {
         out(`이어 돌리지 않습니다: ${NO_RUN_DIR}`);
-        await abandon(job.runId, NO_RUN_DIR);
-        return true;
+        return await abandon(job.runId, NO_RUN_DIR);
       }
     }
 
@@ -186,8 +196,8 @@ export function createJobRunner({
     const sha = content === null ? null : createHash("sha256").update(Buffer.from(content, "utf8")).digest("hex");
     if (sha !== job.questionSet.sha256) {
       out(`돌리지 않습니다: ${MISMATCH}`);
-      await failStart(job, set.questionCount, MISMATCH);
-      return true;
+      // 이어 돌리기는 새 줄을 열지 않고 그 실행을 닫는다(덜 풀림으로 두면 곧바로 같은 일이 다시 온다).
+      return resume ? await abandon(job.runId, MISMATCH) : await failStart(job, set.questionCount, MISMATCH);
     }
     const questionFile = saveQuestionSet(runRoot, job.questionSet.id, content);
 
@@ -199,8 +209,7 @@ export function createJobRunner({
       const failure = probeFailureText(client.model, probe);
       out(`돌리지 않습니다: ${failure}`);
       if (resume) return false; // 다음에 물으면 같은 실행이 다시 온다
-      await failStart(job, set.questionCount, failure);
-      return true;
+      return await failStart(job, set.questionCount, failure);
     }
 
     let mcp;
@@ -211,31 +220,38 @@ export function createJobRunner({
       return false;
     }
 
-    const publisher = createPublisher({ wikiUrl, token, out, trigger: "auto", questionSetId: job.questionSet.id });
+    // publisher는 쓰기 실패를 삼키므로, 실행 줄을 열거나 결과를 올린 요청이 실제로 받아들여졌는지를 여기서 본다.
+    let rowWritten = false;
+    const watchedFetch = async (url, init) => {
+      const res = await fetch(url, init);
+      if (res.ok && init?.method === "POST" && /\/api\/eval\/runs(\/[^/]+\/result)?$/.test(String(url))) rowWritten = true;
+      return res;
+    };
+    const publisher = createPublisher({
+      wikiUrl, token, out, trigger: "auto", questionSetId: job.questionSet.id, fetchImpl: watchedFetch,
+    });
     const heartbeat = setInterval(() => publisher.beat(), beatMs);
     heartbeat.unref?.();
-    let started = false;
     try {
       let result;
       try {
         result = await runEval({
           questionFile, concurrency: job.concurrency, until: untilOf(windowEnd), resumeDir, runRoot,
           mcp, llm, judgeLlm, out, shouldStop,
-          onStart: (s) => {
-            started = true;
-            return publisher.start(s);
-          },
+          onStart: (s) => publisher.start(s),
           onProgress: (p) => publisher.progress(p),
         });
       } catch (e) {
         const failure = e?.message ?? String(e);
         out(`실행이 멈췄습니다: ${failure}`);
-        if (started) await publisher.fail(failure);
-        else if (resume) await abandon(job.runId, failure);
-        else await failStart(job, set.questionCount, failure);
-        return true;
+        // 이 일에서 연 줄이 있으면 그 줄을 실패로 닫는다. 없으면 이어 돌리기는 중단됨, 새 일은 시작 실패로 남긴다.
+        if (rowWritten) {
+          await publisher.fail(failure);
+          return true;
+        }
+        return resume ? await abandon(job.runId, failure) : await failStart(job, set.questionCount, failure);
       }
-      return await upload(job, publisher, result);
+      return await upload(job, publisher, result, () => rowWritten);
     } finally {
       clearInterval(heartbeat);
       try {
