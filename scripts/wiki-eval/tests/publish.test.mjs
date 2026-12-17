@@ -282,3 +282,139 @@ test("실패를 알린다", async () => {
     assert.equal(wiki.requests.length, 0);
   });
 });
+
+// ---- 2단계: 자동 실행, 한 번만 올리기, 진행 다시 보내기 ----
+
+test("시작 내용: auto는 questionSetId가 들어가고 manual은 열쇠가 없다", () => {
+  const contract = JSON.parse(readFileSync(new URL("./fixtures/publish-contract.json", import.meta.url), "utf8"));
+  const meta = readMeta(runFolder());
+  assert.deepEqual(startPayload({ key: "k-12345678", meta, total: 3, done: 2, trigger: "auto", questionSetId: "qs-1" }), contract.startAuto);
+  const manual = startPayload({ key: "k-12345678", meta, total: 3, done: 2 });
+  assert.deepEqual(manual, contract.start);
+  assert.equal(Object.hasOwn(manual, "questionSetId"), false);
+});
+
+test("auto 게시자의 시작 본문에 trigger와 questionSetId가 실린다", async () => {
+  await withWiki(undefined, async (wiki) => {
+    const dir = runFolder();
+    const { publisher } = publisherFor(wiki, { trigger: "auto", questionSetId: "qs-1" });
+    await publisher.start(bodyOf(dir));
+    assert.equal(wiki.requests[0].body.trigger, "auto");
+    assert.equal(wiki.requests[0].body.questionSetId, "qs-1");
+  });
+});
+
+test("finishOnce: 200이면 한 번 올리고 글을 찍지 않는다", async () => {
+  await withWiki(undefined, async (wiki) => {
+    const dir = runFolder();
+    const { publisher, lines } = publisherFor(wiki);
+    await publisher.start(bodyOf(dir));
+    const r = await publisher.finishOnce({ runDir: dir, summary: rebuildReport(dir), status: "partial" });
+    assert.deepEqual(r, { ok: true });
+    assert.deepEqual(wiki.requests.map((q) => q.path), ["/api/eval/runs", "/api/eval/runs/run-1/result"]);
+    assert.deepEqual(lines, []);
+  });
+});
+
+test("finishOnce: 500은 다시 시도하지 않고 retryable로 알린다", async () => {
+  await withWiki((req) => (req.path.endsWith("/result") ? { status: 500, body: { error: "서버 오류" } } : undefined), async (wiki) => {
+    const dir = runFolder();
+    const { publisher, lines } = publisherFor(wiki);
+    await publisher.start(bodyOf(dir));
+    const r = await publisher.finishOnce({ runDir: dir, summary: rebuildReport(dir), status: "partial" });
+    assert.equal(r.ok, false);
+    assert.equal(r.retryable, true);
+    assert.match(r.message, /^HTTP 500/);
+    assert.equal(wiki.requests.filter((q) => q.path.endsWith("/result")).length, 1);
+    assert.deepEqual(lines, []);
+  });
+});
+
+test("finishOnce: 그 밖의 4xx는 retryable이 아니고 408과 429는 retryable이다", async () => {
+  const error = "board.rows이(가) 너무 많습니다.";
+  await withWiki((req) => (req.path.endsWith("/result") ? { status: 400, body: { error } } : undefined), async (wiki) => {
+    const dir = runFolder();
+    const { publisher } = publisherFor(wiki);
+    await publisher.start(bodyOf(dir));
+    const r = await publisher.finishOnce({ runDir: dir, summary: rebuildReport(dir), status: "partial" });
+    assert.deepEqual(r, { ok: false, retryable: false, message: `HTTP 400 ${error}` });
+  });
+  for (const [status, retryable] of [[408, true], [429, true], [404, false]]) {
+    await withWiki((req) => (req.path.endsWith("/result") ? { status, body: {} } : undefined), async (wiki) => {
+      const dir = runFolder();
+      const { publisher } = publisherFor(wiki);
+      await publisher.start(bodyOf(dir));
+      const r = await publisher.finishOnce({ runDir: dir, summary: rebuildReport(dir), status: "partial" });
+      assert.equal(r.retryable, retryable, String(status));
+    });
+  }
+});
+
+test("finishOnce: 위키에 닿지 못하면 연결 실패이고 토큰이 없다", async () => {
+  const dir = runFolder();
+  const { publisher, lines } = publisherFor(null);
+  const r = await publisher.finishOnce({ runDir: dir, summary: rebuildReport(dir), status: "partial" });
+  assert.deepEqual(r, { ok: false, retryable: true, message: "연결 실패" });
+  assert.ok(!JSON.stringify(r).includes(TOKEN));
+  assert.deepEqual(lines, []);
+});
+
+test("finishOnce: 시작을 못 올렸으면 먼저 실행 줄을 연다", async () => {
+  await withWiki(undefined, async (wiki) => {
+    const dir = runFolder();
+    const { publisher } = publisherFor(wiki, { trigger: "auto", questionSetId: "qs-1" });
+    const r = await publisher.finishOnce({ runDir: dir, summary: rebuildReport(dir), status: "partial" });
+    assert.deepEqual(r, { ok: true });
+    assert.deepEqual(wiki.requests.map((q) => q.path), ["/api/eval/runs", "/api/eval/runs/run-1/result"]);
+    assert.equal(wiki.requests[0].body.questionSetId, "qs-1");
+    assert.equal(publishJson(dir).id, "run-1");
+  });
+  // 여는 데 실패해도 같은 모양으로 알린다
+  await withWiki((req) => (req.path === "/api/eval/runs" ? { status: 503, body: { error: "점검 중" } } : undefined), async (wiki) => {
+    const dir = runFolder();
+    const { publisher } = publisherFor(wiki);
+    const r = await publisher.finishOnce({ runDir: dir, summary: rebuildReport(dir), status: "partial" });
+    assert.deepEqual(r, { ok: false, retryable: true, message: "HTTP 503 점검 중" });
+    assert.equal(wiki.requests.length, 1);
+  });
+});
+
+test("beat: 마지막으로 아는 진행 수를 다시 보낸다", async () => {
+  await withWiki(undefined, async (wiki) => {
+    const dir = runFolder();
+    let t = 0;
+    const { publisher } = publisherFor(wiki, { now: () => t, minIntervalMs: 10_000 });
+    await publisher.start(bodyOf(dir));
+    publisher.progress({ done: 3, total: 9 });
+    await new Promise((r) => setTimeout(r, 50));
+    publisher.beat(); // 간격이 지나지 않았다
+    await new Promise((r) => setTimeout(r, 50));
+    assert.equal(wiki.requests.filter((q) => q.path.endsWith("/progress")).length, 1);
+    t = 10_000;
+    publisher.beat();
+    await new Promise((r) => setTimeout(r, 100));
+    const sent = wiki.requests.filter((q) => q.path.endsWith("/progress"));
+    assert.equal(sent.length, 2);
+    assert.deepEqual(sent[1].body, { done: 3, total: 9 });
+  });
+});
+
+test("beat: 올린 줄이 없으면 아무것도 하지 않는다", async () => {
+  await withWiki(undefined, async (wiki) => {
+    const { publisher } = publisherFor(wiki);
+    publisher.beat();
+    publisher.progress({ done: 1, total: 3 });
+    publisher.beat();
+    await new Promise((r) => setTimeout(r, 50));
+    assert.equal(wiki.requests.length, 0);
+  });
+});
+
+test("runId: 시작 전에는 null, 시작 뒤에는 서버의 id", async () => {
+  await withWiki(undefined, async (wiki) => {
+    const { publisher } = publisherFor(wiki);
+    assert.equal(publisher.runId(), null);
+    await publisher.start(bodyOf(runFolder()));
+    assert.equal(publisher.runId(), "run-1");
+  });
+});

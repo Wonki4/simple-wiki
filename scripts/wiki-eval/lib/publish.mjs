@@ -24,11 +24,13 @@ export function runStatus({ summary, stopped }) {
   return stopped || summary.pending > 0 || bad ? "partial" : "done";
 }
 
-export function startPayload({ key, meta, total, done }) {
+// manual은 questionSetId 열쇠를 아예 넣지 않는다(서버가 거절한다). auto는 questionSetId와 함께만 받는다.
+export function startPayload({ key, meta, total, done, trigger = "manual", questionSetId = null }) {
   return {
-    key, space: meta.space, trigger: "manual", runId: meta.runId, startedAt: meta.startedAt,
+    key, space: meta.space, trigger, runId: meta.runId, startedAt: meta.startedAt,
     model: meta.model, judgeModel: meta.judgeModel, arms: meta.arms,
     questionCount: meta.questions.length, questionSha256: meta.questionFileSha256, total, done,
+    ...(trigger === "auto" && { questionSetId }),
   };
 }
 
@@ -109,16 +111,21 @@ const PUBLISH_FILE = "publish.json";
 
 // 응답 코드가 4xx면 다시 해 봐야 소용없다.
 class PublishError extends Error {
-  constructor(message, retryable) {
+  constructor(message, retryable, status = null) {
     super(message);
     this.retryable = retryable;
+    this.status = status; // HTTP 응답 코드. 응답이 없으면 null
   }
 }
+
+// finishOnce가 호출한 쪽에 알리는 기준: 연결 실패, 5xx, 408, 429만 나중에 다시 해 볼 만하다.
+const isTransient = (status) => status === 408 || status === 429 || status >= 500;
 
 // 위키의 측정 API에 실행을 올린다. 올리지 못해도 던지지 않는다(실행 자체를 막지 않는다).
 // 토큰과 위키 주소는 publish.json에도, 오류 글에도 넣지 않는다.
 export function createPublisher({
   wikiUrl, token, out, fetchImpl = fetch, now = Date.now, minIntervalMs = 10_000, attempts = 3, retryDelayMs = 2_000,
+  trigger = "manual", questionSetId = null,
 }) {
   let state = null; // { key, id } of the run folder in use
   let stateDir = null;
@@ -144,7 +151,7 @@ export function createPublisher({
     } catch {}
     if (!res.ok) {
       const detail = typeof json?.error === "string" ? ` ${json.error}` : "";
-      throw new PublishError(`HTTP ${res.status}${detail}`, res.status >= 500);
+      throw new PublishError(`HTTP ${res.status}${detail}`, res.status >= 500, res.status);
     }
     return json;
   }
@@ -172,7 +179,7 @@ export function createPublisher({
   async function open({ runDir, meta, total, done }) {
     const s = loadState(runDir);
     counts = { done, total };
-    const res = await post("/api/eval/runs", startPayload({ key: s.key, meta, total, done }));
+    const res = await post("/api/eval/runs", startPayload({ key: s.key, meta, total, done, trigger, questionSetId }));
     if (typeof res?.id !== "string") throw new PublishError("응답에 id가 없습니다", false);
     s.id = res.id;
     save();
@@ -187,14 +194,28 @@ export function createPublisher({
     }
   }
 
-  function progress({ done, total }) {
-    counts = { done, total };
+  // 진행 알림과 beat가 같은 간격 제한을 쓴다.
+  function sendProgress({ done, total }) {
     if (!state?.id) return;
     const at = now();
     if (lastProgressAt !== null && at - lastProgressAt < minIntervalMs) return;
     lastProgressAt = at;
     post(`/api/eval/runs/${encodeURIComponent(state.id)}/progress`, { done, total }).catch(() => {});
   }
+
+  function progress({ done, total }) {
+    counts = { done, total };
+    sendProgress(counts);
+  }
+
+  // 마지막으로 아는 진행 수를 다시 보낸다. 올린 줄이 없거나 진행 수를 모르면 아무것도 하지 않는다.
+  function beat() {
+    try {
+      if (counts.total > 0) sendProgress(counts);
+    } catch {}
+  }
+
+  const runId = () => state?.id ?? null;
 
   async function finish({ runDir, summary, status }) {
     const payload = resultPayload({ runDir, summary, status });
@@ -229,5 +250,20 @@ export function createPublisher({
     } catch {}
   }
 
-  return { start, progress, finish, fail };
+  // 결과를 한 번만 시도해 올린다. 던지지 않고 아무 글도 찍지 않는다.
+  async function finishOnce({ runDir, summary, status }) {
+    try {
+      const payload = resultPayload({ runDir, summary, status });
+      if (!state?.id) {
+        await open({ runDir, meta: readMeta(runDir), total: payload.total, done: payload.done });
+      }
+      await post(`/api/eval/runs/${encodeURIComponent(state.id)}/result`, payload);
+      return { ok: true };
+    } catch (e) {
+      const retryable = e instanceof PublishError ? (e.status === null ? e.retryable : isTransient(e.status)) : false;
+      return { ok: false, retryable, message: e instanceof PublishError ? e.message : String(e?.message ?? e) };
+    }
+  }
+
+  return { start, progress, finish, fail, finishOnce, beat, runId };
 }

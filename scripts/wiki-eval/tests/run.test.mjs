@@ -6,7 +6,7 @@ import { join } from "node:path";
 import {
   buildCtx, readJsonl, runEval, parseUntil, rebuildReport, SetupError, READ_TOOLS,
 } from "../lib/run.mjs";
-import { checkSetup } from "../lib/check.mjs";
+import { checkSetup, probeToolCalling, probeFailureText } from "../lib/check.mjs";
 import { InfraError } from "../lib/llm.mjs";
 import { fakeLlm, fakeLlmFn, fakeMcp, toolCall, assistant, assistantText } from "./fakes.mjs";
 
@@ -646,4 +646,29 @@ test("이어 돌릴 실행 폴더가 실행 루트 밖이면 시작하지 않는
   );
   assert.deepEqual(readdirSync(otherRoot), []);
   assert.ok(!existsSync(join(first.runDir, "answers.jsonl")));
+});
+
+test("shouldStop이 참이면 새 쌍을 꺼내지 않고 풀던 쌍은 마무리한다", async () => {
+  const llm = solver({ [Q2.question]: "decline" });
+  const r = await run({ llm, args: { shouldStop: () => llm.requests.length >= 1 } });
+  assert.equal(r.stopped, true);
+  assert.ok(r.answers.length >= 1 && r.answers.length < 6);
+  assert.equal(r.answers.length, r.verdicts.length);
+  assert.ok(r.summary.pending > 0);
+});
+
+test("probeToolCalling: 도구 호출, 글만, 던짐", async () => {
+  assert.equal(await probeToolCalling(pingLlm()), null);
+  assert.deepEqual(await probeToolCalling(fakeLlm([assistantText("pong")])), { noTools: true });
+  const err = new InfraError("llm_conn", "닿지 않음");
+  assert.equal((await probeToolCalling(fakeLlm([err]))).error, err);
+});
+
+test("probeFailureText: 모델 이름이 끝에 붙는다", () => {
+  assert.equal(probeFailureText("m-a", { noTools: true }), "도구 호출을 돌려주지 않았습니다 (m-a)");
+  assert.equal(
+    probeFailureText("m-a", { error: new InfraError("llm_conn", "닿지 않음") }),
+    "엔드포인트 오류 (llm_conn): 닿지 않음 (m-a)",
+  );
+  assert.equal(probeFailureText("m-a", { error: new Error("뚝") }), "엔드포인트 오류: 뚝 (m-a)");
 });

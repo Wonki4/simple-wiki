@@ -24,7 +24,7 @@ function previewLines(questions, ctx) {
 }
 
 // 모델에게 ping 도구를 부르게 한다. 도구 호출이 오면 null, 아니면 무엇이 잘못됐는지.
-async function probe(llm) {
+export async function probeToolCalling(llm) {
   try {
     const { message } = await llm.chat({ messages: [{ role: "user", content: "ping 도구를 호출하세요." }], tools: [PING_TOOL] });
     return Array.isArray(message?.tool_calls) && message.tool_calls.length > 0 ? null : { noTools: true };
@@ -34,6 +34,11 @@ async function probe(llm) {
 }
 
 const errorText = (e) => (e instanceof InfraError ? `엔드포인트 오류 (${e.kind}): ${e.message}` : `엔드포인트 오류: ${e.message}`);
+
+// probeToolCalling이 돌려준 실패를 한 줄로 쓴다. 모델 이름을 끝에 붙인다.
+export function probeFailureText(model, result) {
+  return result.noTools ? `도구 호출을 돌려주지 않았습니다 (${model})` : `${errorText(result.error)} (${model})`;
+}
 
 // 한 단계마다 "통과:" 또는 "실패:"로 한 줄을 찍는다. 한 단계가 실패해도 이어지는 독립된 단계는 한다.
 // mcp가 null이면(연결 실패) mcpError의 메시지를 알린다. judgeLlm의 모델이 llm과 다를 때만 채점 모델도 확인한다.
@@ -74,14 +79,14 @@ export async function checkSetup({ questionFile, mcp, llm, judgeLlm = null, out,
     if (ctx) for (const line of previewLines(file.questions, ctx)) out(line);
   }
 
-  const answer = await probe(llm);
+  const answer = await probeToolCalling(llm);
   if (!answer) out(`통과: LLM 도구 호출 (${llm.model})`);
   else if (answer.noTools) fail("LLM 엔드포인트가 도구 호출을 돌려주지 않았습니다.");
   else fail(`LLM ${errorText(answer.error)}`);
 
   if (judgeLlm && judgeLlm.model !== llm.model) {
     const label = `채점 모델 도구 호출 (${judgeLlm.model})`;
-    const judged = await probe(judgeLlm);
+    const judged = await probeToolCalling(judgeLlm);
     if (!judged) out(`통과: ${label}`);
     else if (judged.noTools) fail(`${label}: 엔드포인트가 도구 호출을 돌려주지 않았습니다.`);
     else fail(`${label}: ${errorText(judged.error)}`);
