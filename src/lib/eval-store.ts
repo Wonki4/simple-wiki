@@ -13,6 +13,7 @@ const FORBIDDEN = { ok: false, status: 403, error: "권한이 부족합니다." 
 const NO_RUN = { ok: false, status: 404, error: "실행 기록이 없습니다." } as const;
 const KEY_TAKEN = { ok: false, status: 409, error: "다른 실행에 이미 쓰인 키입니다." } as const;
 const AUTO_BUSY = { ok: false, status: 409, error: "다른 자동 실행이 도는 중입니다." } as const;
+const TRIGGER_MISMATCH = { ok: false, status: 409, error: "시작 방식이 다른 실행은 이을 수 없습니다." } as const;
 
 type Tx = Prisma.TransactionClient;
 
@@ -50,6 +51,7 @@ export async function openRun(
 }
 
 // 같은 key의 줄이 있으면 다시 열고, 없으면 만든다. 자동 실행이면(questionSet이 있으면) 도는 중인 다른 자동 실행이 없어야 한다.
+// 시작 방식(trigger)이 다른 줄은 다시 열지 않는다(명령으로 자동 실행의 줄을 열면 잠금과 할 일 계산을 건너뛴다).
 async function openOrReopen(
   db: Tx,
   spaceId: string,
@@ -59,9 +61,10 @@ async function openOrReopen(
 ): Promise<Outcome<{ id: string; created: boolean }>> {
   const existing = await db.evalRun.findUnique({
     where: { clientKey: input.key },
-    select: { id: true, spaceId: true },
+    select: { id: true, spaceId: true, trigger: true },
   });
   if (existing && existing.spaceId !== spaceId) return KEY_TAKEN;
+  if (existing && existing.trigger !== input.trigger) return TRIGGER_MISMATCH;
 
   if (questionSet) {
     const busy = await db.evalRun.findFirst({
@@ -139,6 +142,7 @@ export async function recordProgress(
 
 // 실행기가 이어 돌릴 수 없는 실행을 알린다. 도는 중이거나 덜 풀린 실행만 중단됨으로 바꾸고 결과는 건드리지 않는다.
 // 이미 끝난 실행이어도 성공으로 답한다.
+// 소식 시각(heartbeatAt)은 옮기지 않는다. 옮기면 잃은 실행의 조합이 이번 시간대에 "시도한 것"이 되어 처음부터 다시 돌지 않는다.
 export async function abandonRun(
   actor: ApiActor,
   id: string,
@@ -149,7 +153,7 @@ export async function abandonRun(
   if (!found.ok) return found;
   await prisma.evalRun.updateMany({
     where: { id, status: { in: ["running", "partial"] } },
-    data: { status: "abandoned", failure: reason, finishedAt: now, heartbeatAt: now },
+    data: { status: "abandoned", failure: reason, finishedAt: now },
   });
   return { ok: true };
 }

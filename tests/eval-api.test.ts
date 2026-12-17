@@ -158,7 +158,7 @@ describe("실행 열기", () => {
   });
 
   it("같은 key로 다시 열면 새 줄을 만들지 않는다", async () => {
-    m.prisma.evalRun.findUnique.mockResolvedValue({ id: "run-1", spaceId: "space-1" });
+    m.prisma.evalRun.findUnique.mockResolvedValue({ id: "run-1", spaceId: "space-1", trigger: "manual" });
     const res = await call.runs(contract.start);
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ id: "run-1" });
@@ -166,8 +166,20 @@ describe("실행 열기", () => {
     expect(m.prisma.evalRun.update.mock.calls[0][0].data).toMatchObject({ status: "running", finishedAt: null, failure: null });
   });
 
+  it.each([
+    ["명령 실행으로 자동 실행의 줄", contract.start, "auto"],
+    ["자동 실행으로 명령 실행의 줄", autoStart, "manual"],
+  ])("%s을 다시 열 수 없다(409)", async (_name, body, trigger) => {
+    m.prisma.evalRun.findUnique.mockResolvedValue({ id: "run-1", spaceId: "space-1", trigger });
+    const res = await call.runs(body);
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: "시작 방식이 다른 실행은 이을 수 없습니다." });
+    expect(m.prisma.evalRun.update).not.toHaveBeenCalled();
+    expect(m.prisma.evalRun.create).not.toHaveBeenCalled();
+  });
+
   it("다른 스페이스에서 쓴 key는 409", async () => {
-    m.prisma.evalRun.findUnique.mockResolvedValue({ id: "run-9", spaceId: "space-2" });
+    m.prisma.evalRun.findUnique.mockResolvedValue({ id: "run-9", spaceId: "space-2", trigger: "manual" });
     const res = await call.runs(contract.start);
     expect(res.status).toBe(409);
     expect(await res.json()).toEqual({ error: "다른 실행에 이미 쓰인 키입니다." });
@@ -225,7 +237,7 @@ describe("자동 실행 열기", () => {
   });
 
   it("같은 key로 다시 열면 그 줄을 다시 연다(자기 자신은 도는 중으로 치지 않는다)", async () => {
-    m.prisma.evalRun.findUnique.mockResolvedValue({ id: "run-1", spaceId: "space-1" });
+    m.prisma.evalRun.findUnique.mockResolvedValue({ id: "run-1", spaceId: "space-1", trigger: "auto" });
     otherRuns = [{ id: "run-1", trigger: "auto", status: "running", heartbeatAt: ago(1) }];
     const res = await call.runs(autoStart);
     expect(res.status).toBe(200);
@@ -235,7 +247,7 @@ describe("자동 실행 열기", () => {
   });
 
   it("같은 key로 다시 열 때도 다른 자동 실행이 도는 중이면 409", async () => {
-    m.prisma.evalRun.findUnique.mockResolvedValue({ id: "run-1", spaceId: "space-1" });
+    m.prisma.evalRun.findUnique.mockResolvedValue({ id: "run-1", spaceId: "space-1", trigger: "auto" });
     otherRuns = [{ id: "run-0", trigger: "auto", status: "running", heartbeatAt: ago(1) }];
     const res = await call.runs(autoStart);
     expect(res.status).toBe(409);
@@ -266,7 +278,8 @@ describe("중단 알림", () => {
     expect(arg.where).toEqual({ id: "run-1", status: { in: ["running", "partial"] } });
     expect(arg.data).toMatchObject({ status: "abandoned", failure: contract.abandon.reason });
     expect(arg.data.finishedAt).toBeInstanceOf(Date);
-    expect(arg.data.heartbeatAt).toEqual(arg.data.finishedAt);
+    // 소식 시각은 옮기지 않는다(옮기면 잃은 실행의 조합이 이 시간대에 "시도한 것"이 되어 다시 돌지 않는다).
+    expect(arg.data).not.toHaveProperty("heartbeatAt");
     expect(arg.data).not.toHaveProperty("summary");
     expect(arg.data).not.toHaveProperty("board");
     expect(m.prisma.evalWrongAnswer.deleteMany).not.toHaveBeenCalled();

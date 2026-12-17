@@ -96,12 +96,21 @@ describe("할 일 묻기", () => {
     }
   });
 
+  it.each(["session", "oauth"])("토큰이 아닌 %s로 물으면 실행기 응답 시각을 적지 않는다(답과 닫기는 같다)", async (via) => {
+    db.runFindMany.mockResolvedValue([autoRun({ heartbeatAt: ago(10) })]);
+    const answer = await answerNext({ ...admin, via, tokenName: null, tokenId: null, tokenScope: undefined } as never, now);
+    expect(db.settingsUpsert).not.toHaveBeenCalled();
+    expect(db.runUpdateMany).toHaveBeenCalledTimes(1);
+    expect(answer.job).toMatchObject({ kind: "resume", runId: "run-7" });
+  });
+
   it("소식이 10분 끊긴 자동 실행은 덜 풀림으로 닫고 그 실행을 잇게 한다", async () => {
     db.runFindMany.mockResolvedValue([autoRun({ heartbeatAt: ago(10) })]);
     const answer = await answerNext(admin as never, now);
     expect(db.runUpdateMany).toHaveBeenCalledTimes(1);
     expect(db.runUpdateMany).toHaveBeenCalledWith({
-      where: { id: "run-7", trigger: "auto", status: "running" },
+      // 계획을 읽은 뒤 늦게 온 소식이 있으면 닫지 않는다.
+      where: { id: "run-7", trigger: "auto", status: "running", heartbeatAt: { lte: ago(5) } },
       data: { status: "partial" },
     });
     expect(answer.reason).toBe("job");
