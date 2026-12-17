@@ -948,9 +948,15 @@ mark {
   .eval-picker .select { width: 18rem; max-width: 100%; }
   /* 대상 스페이스 표는 줄마다 입력이 있어, 글자 칸도 입력 높이의 가운데에 맞춘다. */
   .settings-table.eval-table.eval-schedule-table td { vertical-align: middle; }
+  /* 실행 이력의 실패·중단 이유는 칸 폭을 빼앗지 않게 바로 아래의 온 폭 줄에 둔다. 두 줄이 한 줄처럼 읽히게 테두리는 이유 줄 아래에만. */
+  .settings-table.eval-table .eval-reason-inline { display: none; }
+  .settings-table.eval-table tr.eval-has-reason > td { border-bottom: 0; padding-bottom: 0; }
+  .settings-table.eval-table tr.eval-reason-row > td { padding-top: .25rem; }
 }
 @media (max-width: 600px) {
   .settings-table.eval-table td:empty { display: none; }
+  /* 카드 배치에서는 이유를 상태 칸 안에 보인다. */
+  .settings-table.eval-table tr.eval-reason-row { display: none; }
   /* 줄의 저장 버튼 칸에는 카드 배치의 칸 이름을 달지 않는다(다른 설정 표의 버튼 칸과 같게). */
   .settings-table.eval-table td.settings-row-actions[data-label]::before { display: none; }
 }

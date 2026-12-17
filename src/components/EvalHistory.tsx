@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Fragment } from "react";
 import { EvalTabs } from "@/components/EvalTabs";
 import { formatDuration, formatEvalTime } from "@/lib/eval-time";
 import { historyHref, statusLabel } from "@/lib/eval-history";
@@ -10,6 +11,11 @@ const PUBLISH_COMMAND = "node scripts/wiki-eval/eval.mjs run <질문 파일> --p
 
 function tokenText(value: bigint | null): string {
   return value === null ? "-" : value.toLocaleString("en-US");
+}
+
+// 이력 표에 이유를 보이는 실행: 실패했거나 중단됐고 이유가 적혀 있다.
+function shownReason(run: { status: string; failure: string | null }): string | null {
+  return (run.status === "failed" || run.status === "abandoned") && run.failure ? run.failure : null;
 }
 
 export function EvalHistory({ spaces, space, scores, list, model, detail, missingRun, activeModels, now, timeZone }: {
@@ -116,8 +122,11 @@ export function EvalHistory({ spaces, space, scores, list, model, detail, missin
               </tr>
             </thead>
             <tbody>
-              {list.runs.map((run) => (
-                <tr key={run.id} aria-current={detail?.id === run.id ? "true" : undefined}>
+              {list.runs.map((run) => {
+                const reason = shownReason(run);
+                return (
+                <Fragment key={run.id}>
+                <tr aria-current={detail?.id === run.id ? "true" : undefined} className={reason ? "eval-has-reason" : undefined}>
                   <td data-label="시각" className="whitespace-nowrap tabular-nums">
                     <Link
                       href={`${historyHref({ space: space.key, model, page: list.page, run: run.id })}#run-detail`}
@@ -135,12 +144,20 @@ export function EvalHistory({ spaces, space, scores, list, model, detail, missin
                   <td data-label="지어냄" className="num whitespace-nowrap tabular-nums">{run.fabricated ?? "-"}</td>
                   <td data-label="상태">
                     {statusLabel(run, now)}
-                    {(run.status === "failed" || run.status === "abandoned") && run.failure && (
-                      <div className="muted whitespace-pre-wrap break-words">{run.failure}</div>
-                    )}
+                    {/* 좁은 화면(카드 배치)에서만 보인다. 넓은 화면은 아래의 이유 줄로 보인다. */}
+                    {reason && <div className="eval-reason-inline muted whitespace-pre-wrap break-words">{reason}</div>}
                   </td>
                 </tr>
-              ))}
+                {/* 넓은 화면에서 이유가 칸 폭을 빼앗지 않게, 답 모델 칸부터 끝까지 잇는 줄에 둔다. */}
+                {reason && (
+                  <tr className="eval-reason-row">
+                    <td />
+                    <td colSpan={5} className="muted whitespace-pre-wrap break-words">{reason}</td>
+                  </tr>
+                )}
+                </Fragment>
+                );
+              })}
               {list.runs.length === 0 && (
                 <tr>
                   <td colSpan={6} className="muted">실행이 없습니다.</td>
@@ -169,18 +186,20 @@ export function EvalHistory({ spaces, space, scores, list, model, detail, missin
         </section>
       )}
 
-      {detail && <RunDetailView detail={detail} space={space} timeZone={timeZone} />}
+      {detail && <RunDetailView detail={detail} space={space} now={now} timeZone={timeZone} />}
 
       <p className="muted mt-8">시각은 {timeZone} 기준입니다.</p>
     </>
   );
 }
 
-function RunDetailView({ detail, space, timeZone }: { detail: RunDetail; space: SpaceRef; timeZone: string }) {
+function RunDetailView({ detail, space, now, timeZone }: { detail: RunDetail; space: SpaceRef; now: Date; timeZone: string }) {
   const board = detail.board;
   const head: [string, string][] = [
     ["스페이스", `${space.key} · ${space.name}`],
     ["시작 시각", formatEvalTime(detail.startedAt, timeZone)],
+    ["상태", statusLabel(detail, now)],
+    ...(detail.failure ? [["이유", detail.failure] as [string, string]] : []),
     ["답 모델", detail.model],
     ["채점 모델", detail.judgeModel],
     [

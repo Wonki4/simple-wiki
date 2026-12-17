@@ -59,11 +59,14 @@ describe("설정 폼", () => {
     const out = parseSettingsForm(form([...good.filter(([k]) => k !== "models"), ["models", "m\u0000-a"]]));
     expect(out).toMatchObject({ ok: true, value: { models: ["m-a"] } });
   });
-  it("주기 폼", () => {
-    expect(parseScheduleForm(form([["enabled", "on"], ["cadence", "weekly"], ["weekday", "3"]]))).toEqual({ ok: true, value: { enabled: true, cadence: "weekly", weekday: 3 } });
-    expect(parseScheduleForm(form([["cadence", "daily"], ["weekday", "3"]]))).toEqual({ ok: true, value: { enabled: false, cadence: "daily", weekday: null } });
-    expect(parseScheduleForm(form([["cadence", "monthly"]]))).toEqual({ ok: false, error: "주기는 매일 또는 매주여야 합니다." });
-    expect(parseScheduleForm(form([["cadence", "weekly"]]))).toEqual({ ok: false, error: "매주로 하려면 요일을 고르세요." });
+  it("주기 폼은 고르기 하나(cadence)로 매일과 매주의 요일을 읽는다", () => {
+    expect(parseScheduleForm(form([["enabled", "on"], ["cadence", "weekly-3"]]))).toEqual({ ok: true, value: { enabled: true, cadence: "weekly", weekday: 3 } });
+    expect(parseScheduleForm(form([["cadence", "weekly-0"]]))).toEqual({ ok: true, value: { enabled: false, cadence: "weekly", weekday: 0 } });
+    expect(parseScheduleForm(form([["cadence", "weekly-6"]]))).toEqual({ ok: true, value: { enabled: false, cadence: "weekly", weekday: 6 } });
+    expect(parseScheduleForm(form([["cadence", "daily"]]))).toEqual({ ok: true, value: { enabled: false, cadence: "daily", weekday: null } });
+  });
+  it.each(["monthly", "weekly", "weekly-7", "weekly-", "weekly-1x", "weekly-01", ""])("주기 값 %j는 거절한다", (cadence) => {
+    expect(parseScheduleForm(form([["cadence", cadence], ["weekday", "3"]]))).toEqual({ ok: false, error: "주기는 매일 또는 매주여야 합니다." });
   });
 });
 
@@ -90,6 +93,14 @@ describe("DB 저장", () => {
     expect(arg.where).toEqual({ id: "default" });
     expect("runnerSeenAt" in arg.create).toBe(false);
     expect("runnerSeenAt" in arg.update).toBe(false);
+  });
+  it("설정 저장은 일곱 칸만 골라 쓴다(딸려 온 runnerSeenAt은 쓰지 않는다)", async () => {
+    const extra = { ...DEFAULT_EVAL_SETTINGS, autoRun: true, models: ["m-a"], runnerSeenAt: new Date("2026-12-18T00:00:00Z") };
+    await saveEvalSettings(extra);
+    const arg = p.evalSettings.upsert.mock.calls[0][0];
+    const seven = { autoRun: true, windowStart: "22:00", windowEnd: "06:00", weekdays: [0, 1, 2, 3, 4, 5, 6], models: ["m-a"], judgeModel: null, concurrency: 4 };
+    expect(arg.create).toEqual({ id: "default", ...seven });
+    expect(arg.update).toEqual(seven);
   });
   it("질문 세트를 처음 올린다", async () => {
     expect(await upload()).toEqual({ ok: true, version: 1, questionCount: exampleCount });

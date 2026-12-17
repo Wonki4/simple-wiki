@@ -15,11 +15,11 @@ export function EvalQuestionSetForm() {
           </ul>
         </div>
       )}
-      {state.done && <div className="notice" role="status">{state.done}</div>}
+      {state.done && <div className="notice border border-[var(--border)]" role="status">{state.done}</div>}
       <form action={formAction} className="flex flex-col gap-4">
         <label className="field">
           <span>스페이스 키</span>
-          <input name="spaceKey" required autoComplete="off" className="input" />
+          <input name="spaceKey" required autoComplete="off" defaultValue={state.spaceKey ?? ""} className="input" />
         </label>
         <div>
           <label className="field">
