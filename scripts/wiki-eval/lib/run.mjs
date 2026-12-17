@@ -218,7 +218,7 @@ const localMinute = (d) => `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.
 // maxToolCalls: 주지 않으면 새 실행은 20, 이어 돌리기는 meta.json의 값.
 export async function runEval({
   questionFile, arms, limit, resumeDir, concurrency = 4, maxToolCalls, runRoot,
-  mcp, llm, judgeLlm, out, until = null, now = () => new Date(), onStart, onProgress,
+  mcp, llm, judgeLlm, out, until = null, now = () => new Date(), onStart, onProgress, shouldStop,
 }) {
   const { runDir, meta, ctx, questions, resumed } = await prepareRun({
     questionFile, arms, limit, maxToolCalls, resumeDir, runRoot, mcp, llm, judgeLlm, out, now,
@@ -283,7 +283,7 @@ export async function runEval({
     }
   }
 
-  const beforeEnd = () => !(until && now() >= until);
+  const beforeEnd = () => !(until && now() >= until) && !shouldStop?.();
   const rejudgeStopped = await pool(rejudge, concurrency, async ({ question, arm, key }) => {
     const verdict = await judge(question, records.get(key));
     out(`[다시 채점] ${question.id} · ${ARM_LABELS[arm]} · ${VERDICT_LABELS[verdict]}`);

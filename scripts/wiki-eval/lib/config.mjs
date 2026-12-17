@@ -61,6 +61,18 @@ export function loadPublishConfig(env) {
   return { wikiUrl, mcpToken };
 }
 
+// serve가 쓰는 설정. 모델 이름은 서버가 주므로 EVAL_LLM_MODEL, EVAL_JUDGE_MODEL은 읽지 않는다.
+export function loadServeConfig(env) {
+  const problems = [];
+  const wikiUrl = readWikiUrl(env, problems);
+  const llmBaseUrl = requiredFrom(env, problems)("EVAL_LLM_BASE_URL");
+  const keyFile = (env.EVAL_LLM_KEY_FILE ?? "").trim();
+  const llmKey = keyFile ? readSecret("EVAL_LLM_KEY_FILE", keyFile, problems) : null;
+  const mcpToken = readToken(env, problems);
+  if (problems.length) throw new ConfigError(problems);
+  return { wikiUrl, mcpUrl: (env.WIKI_MCP_URL ?? "").trim() || "http://localhost:3334/mcp", mcpToken, llmBaseUrl, llmKey };
+}
+
 export function loadConfig(env, { publish = false } = {}) {
   const problems = [];
   const required = requiredFrom(env, problems);

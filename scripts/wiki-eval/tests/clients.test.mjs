@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadConfig, loadPublishConfig, ConfigError } from "../lib/config.mjs";
+import { loadConfig, loadPublishConfig, loadServeConfig, ConfigError } from "../lib/config.mjs";
 import { createLlm, InfraError, LlmContextError } from "../lib/llm.mjs";
 import { McpConnectError, READ_TOOLS, ToolNotAllowedError, classifyToolError, mcpConnectError, withRetry, wrapClient } from "../lib/mcp.mjs";
 import { fakeLlmServer, fakeMcp, toolCall, assistant, assistantText, fakeLlm } from "./fakes.mjs";
@@ -409,4 +409,26 @@ test("위키 주소는 올릴 때만 읽는다", () => {
   assert.deepEqual(loadPublishConfig({ WIKI_MCP_TOKEN_FILE: env.WIKI_MCP_TOKEN_FILE, EVAL_WIKI_URL: "https://wiki.test" }), { wikiUrl: "https://wiki.test", mcpToken: "tok-1" });
   assert.deepEqual(problemsOf2(() => loadConfig({ ...env, EVAL_WIKI_URL: "wiki.test" }, { publish: true })), ["EVAL_WIKI_URL: http(s) 주소여야 합니다"]);
   assert.deepEqual(problemsOf2(() => loadPublishConfig({ WIKI_MCP_TOKEN_FILE: env.WIKI_MCP_TOKEN_FILE })), ["EVAL_WIKI_URL: 값이 필요합니다"]);
+});
+
+test("loadServeConfig: 다섯 값을 읽고 모델은 읽지 않는다", () => {
+  const env = {
+    EVAL_WIKI_URL: "http://wiki.test/", EVAL_LLM_BASE_URL: "http://llm", EVAL_LLM_MODEL: "m", EVAL_JUDGE_MODEL: "j",
+    EVAL_LLM_KEY_FILE: file("serve-key", "k-1\n"), WIKI_MCP_TOKEN_FILE: file("serve-tok", "t-1\n"),
+  };
+  assert.deepEqual(loadServeConfig(env), {
+    wikiUrl: "http://wiki.test", mcpUrl: "http://localhost:3334/mcp", mcpToken: "t-1", llmBaseUrl: "http://llm", llmKey: "k-1",
+  });
+  const bare = loadServeConfig({ EVAL_WIKI_URL: "http://w", EVAL_LLM_BASE_URL: "http://l", WIKI_MCP_TOKEN_FILE: env.WIKI_MCP_TOKEN_FILE, WIKI_MCP_URL: "http://m/mcp" });
+  assert.equal(bare.llmKey, null);
+  assert.equal(bare.mcpUrl, "http://m/mcp");
+});
+
+test("loadServeConfig: 위키 주소나 LLM 주소가 없으면 이름으로 알린다", () => {
+  const tok = file("serve-tok2", "t\n");
+  const problems = (env) => { try { loadServeConfig(env); } catch (e) { assert.ok(e instanceof ConfigError); return e.problems; } assert.fail("던져야 한다"); };
+  const p = problems({ WIKI_MCP_TOKEN_FILE: tok });
+  assert.ok(p.some((s) => s.includes("EVAL_WIKI_URL")) && p.some((s) => s.includes("EVAL_LLM_BASE_URL")));
+  assert.ok(problems({ EVAL_WIKI_URL: "http://w", WIKI_MCP_TOKEN_FILE: tok }).some((s) => s.includes("EVAL_LLM_BASE_URL")));
+  assert.ok(problems({ EVAL_LLM_BASE_URL: "http://l", WIKI_MCP_TOKEN_FILE: tok }).some((s) => s.includes("EVAL_WIKI_URL")));
 });

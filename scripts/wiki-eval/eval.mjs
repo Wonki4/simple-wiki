@@ -18,6 +18,7 @@ import { checkSetup } from "./lib/check.mjs";
 import { auditAgreement, auditEntries, auditItemsFromRun, pickAuditSample } from "./lib/audit.mjs";
 import { percentInterval, wilson } from "./lib/stats.mjs";
 
+const BEAT_MS = 60_000;
 const RUN_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), ".run");
 
 const USAGE = [
@@ -192,6 +193,9 @@ async function main(argv) {
 
   const mcp = await connect();
   const publisher = cmd.publish ? createPublisher({ wikiUrl: config.wikiUrl, token: config.mcpToken, out }) : null;
+  // 한 쌍이 오래 걸려도 이력에서 중단됨으로 보이지 않게 60초마다 소식을 다시 보낸다.
+  const heartbeat = publisher ? setInterval(() => publisher.beat(), BEAT_MS) : null;
+  heartbeat?.unref();
   try {
     const result = await runEval({
       questionFile: cmd.target, arms: cmd.arms, limit: cmd.limit, resumeDir: cmd.resume, until: cmd.until,
@@ -206,6 +210,7 @@ async function main(argv) {
     const status = runStatus({ summary: result.summary, stopped: result.stopped });
     return (await publisher.finish({ runDir: result.runDir, summary: result.summary, status })) ? 0 : 1;
   } finally {
+    if (heartbeat) clearInterval(heartbeat);
     await mcp.close();
   }
 }
