@@ -6,7 +6,7 @@ import { login } from "./helpers";
 const db = new PrismaClient();
 test.afterAll(() => db.$disconnect());
 
-test("긴 문서 목차가 화면의 여유 폭을 사용하고 중첩된 소제목으로 이동한다", async ({ page }) => {
+test("넓은 화면에서 문서는 읽기 영역 가운데에 있고 목차는 그 오른쪽에 있으며, 좁은 화면에서는 접힌 목차로 소제목에 이동한다", async ({ page }) => {
   await login(page, "wiki-admin", "admin1234");
   const key = `toc-${randomUUID()}`;
   const space = await db.space.create({ data: { key, name: "목차 검증", visibility: "restricted" } });
@@ -24,10 +24,26 @@ test("긴 문서 목차가 화면의 여유 폭을 사용하고 중첩된 소제
     const path = `/s/${key}/${title}`;
     const toc = page.getByRole("navigation", { name: "문서 목차" });
     for (const route of [path, `${path}/history/1`]) {
+      // 전체 화면: 문서는 왼쪽 메뉴를 뺀 읽기 영역의 가운데에 있고, 목차는 문서 바로 오른쪽 여백에 있다.
+      for (const width of [1920, 1728, 1536]) {
+        await page.setViewportSize({ width, height: 1000 });
+        await page.goto(route);
+        await expect(toc.getByRole("link", { name: section, exact: true })).toBeVisible();
+        const area = (await page.locator(".shell__content").boundingBox())!;
+        const body = (await page.locator(".document-body").boundingBox())!;
+        const rail = (await toc.boundingBox())!;
+        expect(Math.abs(body.x + body.width / 2 - (area.x + area.width / 2))).toBeLessThanOrEqual(1);
+        expect(body.width).toBeCloseTo(704, 0);
+        expect(rail.x - (body.x + body.width)).toBeCloseTo(32, 0);
+        expect(rail.x + rail.width).toBeLessThanOrEqual(area.x + area.width);
+        if (width >= 1728) expect(rail.width).toBeGreaterThanOrEqual(280);
+      }
+
+      // 여백이 목차보다 좁은 화면: 목차 폭을 지키고 문서가 왼쪽으로 옮겨 간다. 문서 폭은 그대로다.
       await page.setViewportSize({ width: 1440, height: 900 });
       await page.goto(route);
       await expect(toc.getByRole("link", { name: section, exact: true })).toBeVisible();
-      expect((await toc.boundingBox())!.width).toBeGreaterThanOrEqual(280);
+      expect((await toc.boundingBox())!.width).toBeGreaterThanOrEqual(224);
       await expect(page.locator(".document-body")).toHaveCSS("width", "704px");
 
       for (const width of [390, 320]) {
