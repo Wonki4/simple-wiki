@@ -14,13 +14,13 @@ MCP 클라이언트에서 위키 문서를 읽고 쓸 수 있습니다.
 |---|---|---|
 | `list_spaces` | 읽을 수 있는 스페이스 목록 | viewer |
 | `list_pages` | 스페이스의 페이지 목록 | viewer |
-| `search_pages` | 제목·본문 검색. 선택 인자 `space`와 `page`(1부터)로 범위와 결과 페이지 지정. 페이지당 50건, 전체 건수·페이지 수 반환 | viewer |
-| `get_page` | 페이지 마크다운 원문 | viewer |
+| `search_pages` | 제목·본문 검색. 검색어의 낱말이 모두 그 모양 그대로 있는 페이지만 나옴. 선택 인자 `space`와 `page`(1부터)로 범위와 결과 페이지 지정. 페이지당 50건, 전체 건수·페이지 수 반환. LLM Wiki 페이지 결과에는 `wikiSlug`. 0건이면 다시 찾는 법을 `notice`로 안내 | viewer |
+| `get_page` | 페이지 마크다운 원문과 `kind`(document·wiki). LLM Wiki 페이지를 읽으면 `get_wiki_page`로 읽으라고 `notice`로 안내 | viewer |
 | `create_page` | 새 페이지 생성 | editor |
 | `update_page` | 페이지 수정(새 리비전) | editor |
 | `save_page_html` | 에이전트가 작성한 HTML을 문서에 저장하고 HTML Viewer 링크를 반환 | editor |
 | `list_wiki_pages` | LLM Wiki 페이지 목록(제목·본문 검색). 각 페이지의 `link`, 첫 문단, 근거 수와 개요·작성 규칙 페이지의 주소 | viewer |
-| `get_wiki_page` | 위키 페이지 본문·버전과 근거 원문 목록. `slug` 또는 `role`(overview·rules)로 조회 | viewer |
+| `get_wiki_page` | 위키 페이지 본문·버전과 근거 원문 목록. `slug` 또는 `role`(overview·rules)로 조회. 인용한 뒤 바뀐 근거, 휴지통 근거, "충돌:" 표시가 있으면 `notice`로 안내 | viewer |
 | `save_wiki_page` | 위키 페이지 생성(`slug` 생략)·수정(`slug` 지정). 본문 인용과 `sources`가 같아야 저장 | editor |
 | `delete_wiki_page` | 위키 페이지를 휴지통으로 이동 | editor |
 | `get_wiki_status` | 아직 반영하지 않은 원문과 점검 항목(원문이 바뀐 페이지, 끊긴 링크, 고아 페이지 등) | viewer |
@@ -32,6 +32,18 @@ MCP 클라이언트에서 위키 문서를 읽고 쓸 수 있습니다.
 | `restore_trashed_page` | 휴지통 문서를 ID로 복원 | editor |
 
 권한은 발급자의 현재 권한과 토큰의 발급 범위를 함께 적용합니다. 범위 밖 스페이스는 목록과 검색에서 제외되며 직접 조회하면 404가 반환됩니다.
+
+### 질문에 답할 때
+
+서버의 `instructions`와 읽기 도구의 응답이 에이전트에게 아래 규칙을 안내합니다.
+
+- LLM Wiki 페이지로 찾고, 답에 쓰는 수치·날짜·기준은 근거 원문을 `get_page`로 읽어 확인합니다. 인용한 뒤 바뀐 원문은 반드시 읽습니다.
+- 원문으로 다 확인하지 못했으면 확인한 범위를 답에 밝힙니다.
+- 문서끼리 내용이 다르면 한쪽을 고르지 않고 양쪽을 보여 줍니다.
+- 검색은 낱말 한두 개로 합니다. 못 찾으면 낱말을 나누거나 바꿔 다시 찾고, 그래도 없으면 "없습니다"가 아니라 "찾지 못했습니다"라고 답합니다.
+- 답 끝에 근거로 읽은 문서의 제목을 적습니다.
+
+필요한 순간의 안내는 응답 JSON의 첫 항목 `notice`(글의 배열)로 옵니다. 안내할 것이 없으면 `notice`가 없습니다.
 
 ### LLM Wiki
 

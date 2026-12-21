@@ -15,9 +15,20 @@ export const SERVER_INSTRUCTIONS = `이 서버는 사내 마크다운 위키(sim
 
 권장 흐름:
 1. 무엇이 있는지 모르면 list_spaces로 접근 가능한 스페이스를 확인합니다.
-2. 특정 내용을 찾을 땐 search_pages(제목·본문 전문검색, 스니펫 반환)를 먼저 씁니다.
+2. 특정 내용을 찾을 땐 search_pages(제목·본문 검색, 스니펫 반환)를 먼저 씁니다. 검색어는 낱말 한두 개로 짧게 씁니다.
 3. 문서 원문이 필요하면 get_page(space, slug) — 응답의 version을 기억합니다.
 4. 새 문서는 create_page, 같은 제목이 있으면 409 → update_page로 전환합니다.
+
+질문에 답할 때
+1. 찾기: search_pages는 낱말 한두 개로 짧게 검색합니다. 검색어의 낱말이 모두 그 모양 그대로 있는 페이지만 나오므로, 문장으로 검색하면 결과가 없습니다. 스페이스에 LLM Wiki가 있으면 개요(get_wiki_page의 role: "overview")와 list_wiki_pages(query)로 관련 페이지를 찾습니다.
+2. 읽기: 위키 페이지로 전체 그림을 잡습니다. 위키 페이지는 원문을 정리한 글이라, 원문이 바뀐 뒤 고쳐지지 않았을 수 있습니다.
+3. 확인: 답에 쓰는 수치, 날짜, 기준, 절차는 그 문장의 각주가 가리키는 원문을 get_page로 읽어 확인합니다. sources에서 changed가 true인 원문은 반드시 읽습니다. 위키 페이지와 원문이 다르면 원문을 따르고, 달랐다는 것을 답에 적습니다.
+4. 원문으로 다 확인하지 못했으면, 어느 문서를 원문으로 확인했고 어느 부분이 위키 페이지 기준인지 답에 밝힙니다.
+5. 문서끼리 내용이 다르거나 위키 페이지에 "충돌:" 표시가 있으면 한쪽을 고르지 않습니다. 양쪽 내용을 각각 문서 제목, 날짜와 함께 보여 줍니다. 어느 쪽이 나중인지 원문에서 분명하면 그것도 알립니다.
+6. 못 찾았을 때: "없다"고 답하기 전에 낱말을 하나로 줄이거나 다른 말(같은 뜻의 말, 영문·한글 표기, 줄임말, 조사를 뗀 말)로 다시 검색하고, 개요와 list_wiki_pages에서 관련 주제를 찾고, list_pages로 문서 제목을 훑습니다. 그래도 없으면 추측하지 않고, "없습니다"가 아니라 "찾지 못했습니다"라고 답합니다. 어떤 말로 찾아봤는지 밝히고, 어떤 문서가 있으면 답할 수 있는지 말합니다.
+7. 답 끝에 근거로 읽은 문서의 제목을 적습니다. 위키에 없는 내용을 자신의 지식으로 채웠으면 위키에 있는 내용과 구분해 적습니다.
+- 도구 응답에 notice가 있으면 먼저 읽고 따릅니다.
+- 여러 페이지를 종합한 답이 다시 쓸 만하면 페이지로 남길지 사용자에게 제안합니다.
 
 "위키"라는 말
 - 이 서비스 전체를 위키라고 부릅니다. 사용자가 "위키에 올려 줘", "위키에 정리해 줘", "위키에 써 줘"라고 하면 문서를 만들라는 뜻입니다(create_page). LLM Wiki 페이지를 만들라는 뜻이 아닙니다.
@@ -76,10 +87,6 @@ LLM Wiki는 스페이스의 원문 문서들을 LLM이 읽고 종합해 쓰는 �
 - get_wiki_status의 항목을 처리합니다. changedPages는 바뀐 원문을 읽어 반영하고, trashedSourcePages는 휴지통 원문에 기댄 서술을 다른 근거로 바꾸거나 뺍니다(휴지통 원문은 sources에 넣을 수 없습니다). brokenLinks는 링크를 고치거나 그 페이지를 만들고, orphanPages는 개요나 관련 페이지에서 링크합니다. singleSourcePages는 가까운 페이지에 합친 뒤 delete_wiki_page로 지우거나, 같은 주제의 원문을 더 찾아 보강합니다.
 - 페이지들을 읽어 서로 어긋나는 서술을 찾고, 원문을 확인해 고칩니다.
 - "충돌:"로 표시된 줄은 원문을 다시 확인합니다. 그사이 원문에서 정리됐으면 지금 기준으로 고쳐 쓰고 표시를 지우며, 그 충돌을 적어 둔 개요도 함께 고칩니다. 여전히 알 수 없으면 어떤 충돌이 남아 있는지 사용자에게 알립니다.
-
-질문에 답할 때
-- 위키 페이지를 먼저 읽고, 필요하면 근거 원문을 확인합니다. 여러 페이지를 종합한 답이 다시 쓸 만하면 페이지로 남길지 사용자에게 제안합니다.
-- 위키와 원문에 답이 없으면 추측하지 않고 없다고 답하며, 어떤 문서가 있으면 답할 수 있는지 말합니다. "충돌:"로 표시된 내용은 한쪽만 전하지 않고 양쪽을 전합니다.
 
 사용자에게 보고
 - 반영한 뒤 어떤 페이지를 왜 고치거나 만들었는지 짧게 알립니다.
@@ -270,7 +277,7 @@ export function createWikiMcpServer(token: string, baseUrl: string, publicUrl = 
   const wikiPagesPath = (space: string) => `/api/spaces/${encodeURIComponent(space)}/wiki-pages`;
 
   const server = new McpServer(
-    { name: "simple-wiki", version: "2.0.0" },
+    { name: "simple-wiki", version: "2.1.0" },
     { instructions: SERVER_INSTRUCTIONS },
   );
 
@@ -325,7 +332,7 @@ export function createWikiMcpServer(token: string, baseUrl: string, publicUrl = 
     {
       title: "위키 검색",
       description:
-        "제목·본문 검색. space를 생략하면 읽을 수 있는 전체 스페이스를 검색합니다. 페이지당 50건이며 page, totalPages, total과 결과를 반환합니다.",
+        "제목·본문 검색. 검색어의 낱말이 모두 그 모양 그대로 있는 페이지만 나오므로 낱말 한두 개로 짧게 검색하세요(문장으로 검색하면 결과가 없습니다). space를 생략하면 읽을 수 있는 전체 스페이스를 검색합니다. 페이지당 50건이며 page, totalPages, total과 결과를 반환합니다. kind가 \"wiki\"인 결과는 LLM Wiki 페이지이며 get_wiki_page(slug: wikiSlug)로 읽습니다. 응답에 notice가 있으면 먼저 읽고 따르세요.",
       inputSchema: {
         query: z.string().describe("검색어"),
         space: z.string().optional().describe("검색할 스페이스 키"),
@@ -346,7 +353,7 @@ export function createWikiMcpServer(token: string, baseUrl: string, publicUrl = 
     {
       title: "페이지 읽기",
       description:
-        "페이지의 마크다운 원문과 현재 version을 반환합니다. version 인자를 주면 그 리비전의 원문을 반환합니다. slug는 list_pages/search_pages 결과의 slug를 사용하세요.",
+        "페이지의 마크다운 원문과 현재 version, kind(document 또는 wiki)를 반환합니다. 답의 근거는 이 도구로 읽은 원문입니다. version 인자를 주면 그 리비전의 원문을 반환합니다. slug는 list_pages/search_pages 결과의 slug를 사용하세요. 응답에 notice가 있으면 먼저 읽고 따르세요.",
       inputSchema: {
         space: z.string().describe("스페이스 키"),
         slug: z.string().describe("페이지 slug"),
@@ -386,7 +393,7 @@ export function createWikiMcpServer(token: string, baseUrl: string, publicUrl = 
     "get_wiki_page",
     {
       title: "LLM Wiki 페이지 읽기",
-      description: "위키 페이지의 본문(content), version, role, link, 근거 sources(원문 slug, title, citedVersion=인용한 버전, currentVersion, changed=인용한 뒤 바뀜, trashed=휴지통), 이 페이지로 링크한 페이지 linkedFrom을 반환합니다. slug와 role 중 하나만 지정합니다. role로 찾은 페이지가 아직 없으면 오류 대신 그렇다고 알려 줍니다.",
+      description: "위키 페이지의 본문(content), version, role, link, 근거 sources(원문 slug, title, citedVersion=인용한 버전, currentVersion, changed=인용한 뒤 바뀜, trashed=휴지통), 이 페이지로 링크한 페이지 linkedFrom을 반환합니다. slug와 role 중 하나만 지정합니다. role로 찾은 페이지가 아직 없으면 오류 대신 그렇다고 알려 줍니다. 위키 페이지는 원문을 정리한 글입니다. 답에 쓰는 수치·날짜·기준은 sources의 원문을 get_page로 읽어 확인하세요. 응답에 notice가 있으면 먼저 읽고 따르세요.",
       inputSchema: {
         space: z.string().min(1).describe("스페이스 키"),
         slug: wikiPath.optional().describe("위키 페이지의 slug(list_wiki_pages의 slug). search_pages 결과(kind: \"wiki\")의 slug라면 앞의 \"wiki-\"를 뗀 값"),
