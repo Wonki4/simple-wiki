@@ -37,6 +37,8 @@ test("넓은 화면에서 문서는 읽기 영역 가운데에 있고 목차는 
         expect(rail.x - (body.x + body.width)).toBeCloseTo(32, 0);
         expect(rail.x + rail.width).toBeLessThanOrEqual(area.x + area.width);
         if (width >= 1728) expect(rail.width).toBeGreaterThanOrEqual(280);
+        // 옆 목차는 본문(17px)보다 작은 13px로, 긴 목차가 한 화면에 더 많이 보이게 한다.
+        await expect(toc.getByRole("link", { name: section, exact: true })).toHaveCSS("font-size", "13px");
       }
 
       // 여백이 목차보다 좁은 화면: 목차 폭을 지키고 문서가 왼쪽으로 옮겨 간다. 문서 폭은 그대로다.
@@ -50,6 +52,8 @@ test("넓은 화면에서 문서는 읽기 영역 가운데에 있고 목차는 
         await page.setViewportSize({ width, height: 844 });
         await toc.locator("summary").click();
         const panel = toc.locator(".disclosure__panel");
+        // 접힌 목차는 손가락으로 누르는 화면에서도 쓰므로 14px를 유지한다.
+        await expect(toc.getByRole("link", { name: nested, exact: true })).toHaveCSS("font-size", "14px");
         const panelBox = (await panel.boundingBox())!;
         const row = (await page.locator(".document-meta-row").boundingBox())!;
         expect(panelBox.x).toBeCloseTo(row.x, 0);
