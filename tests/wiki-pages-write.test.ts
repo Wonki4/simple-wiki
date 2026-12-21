@@ -1,7 +1,7 @@
 import { beforeEach, expect, it, vi } from "vitest";
 
 const db = vi.hoisted(() => ({
-  queryRaw: vi.fn(), pageFindFirst: vi.fn(), pageFindMany: vi.fn(), revisionFindMany: vi.fn(), createPage: vi.fn(),
+  queryRaw: vi.fn(), pageFindFirst: vi.fn(), pageFindMany: vi.fn(), revisionFindMany: vi.fn(), createPage: vi.fn(), updatePage: vi.fn(),
 }));
 vi.mock("@/lib/db", () => ({
   prisma: {
@@ -10,9 +10,9 @@ vi.mock("@/lib/db", () => ({
     pageRevision: { findMany: db.revisionFindMany },
   },
 }));
-vi.mock("@/lib/pages", () => ({ createPageInSpace: db.createPage, updatePageInSpace: vi.fn() }));
+vi.mock("@/lib/pages", () => ({ createPageInSpace: db.createPage, updatePageInSpace: db.updatePage }));
 
-import { createWikiPage } from "@/lib/wiki-pages-write";
+import { createWikiPage, updateWikiPage } from "@/lib/wiki-pages-write";
 import { humanWikiSources } from "@/lib/wiki-page-sources";
 import { getWikiDestinations } from "@/lib/wiki-link-destinations";
 
@@ -50,4 +50,53 @@ it("사람이 고친 위키 페이지의 근거에 화면용 이름 목록에 �
   };
   const rows = await humanWikiSources(tx as never, { id: "w1", spaceId: "space-human" }, "요약 [[근거 문서]]");
   expect(rows).toEqual([{ sourcePageId: "d1", sourceVersion: 3 }]);
+});
+
+// 원문을 인용하지 않은 페이지가 저장되면 그 내용은 LLM Wiki에만 있고 문서 탭에는 없다.
+// 개요와 작성 규칙만 인용 없이 저장할 수 있다.
+const noSources = { status: 400, message: expect.stringContaining("원문 문서를 하나도 인용하지 않은") };
+const write = { spaceKey: "eng", authorId: "u1", source: "api" as const, viaLabel: null };
+
+function emptySpace() {
+  db.queryRaw.mockResolvedValue([]);
+  db.pageFindMany.mockResolvedValue([]);
+  db.revisionFindMany.mockResolvedValue([]);
+}
+
+it("원문을 인용하지 않은 위키 페이지는 만들지 않는다", async () => {
+  emptySpace();
+  db.pageFindFirst.mockResolvedValue(null);
+  db.createPage.mockResolvedValue({ slug: "wiki-들은-내용", created: true, pageId: "w1" });
+
+  await expect(createWikiPage({ ...write, spaceId: "space-nosrc", title: "들은 내용", content: "대화에서 들은 내용", sources: [] }))
+    .rejects.toMatchObject(noSources);
+  expect(db.createPage).not.toHaveBeenCalled();
+});
+
+it.each(["overview", "rules"] as const)("%s 페이지는 인용 없이 만든다", async role => {
+  emptySpace();
+  db.pageFindFirst.mockResolvedValue(null);
+  db.createPage.mockResolvedValue({ slug: "wiki-머리", created: true, pageId: "w1" });
+
+  await expect(createWikiPage({ ...write, spaceId: `space-${role}`, title: "머리", content: "안내", sources: [], role }))
+    .resolves.toEqual({ slug: "머리", version: 1 });
+});
+
+it("위키 페이지를 고치면서 인용을 모두 빼면 받지 않는다", async () => {
+  emptySpace();
+  db.pageFindFirst.mockResolvedValue({ version: 2, wikiRole: null });
+  db.updatePage.mockResolvedValue({ found: true, version: 3 });
+
+  await expect(updateWikiPage({ ...write, spaceId: "space-strip", slug: "요약", title: "요약", content: "인용 없는 본문", sources: [], expectedVersion: 2 }))
+    .rejects.toMatchObject(noSources);
+  expect(db.updatePage).not.toHaveBeenCalled();
+});
+
+it("개요 페이지는 인용 없이 고친다", async () => {
+  emptySpace();
+  db.pageFindFirst.mockResolvedValue({ version: 2, wikiRole: "overview" });
+  db.updatePage.mockResolvedValue({ found: true, version: 3 });
+
+  await expect(updateWikiPage({ ...write, spaceId: "space-overview-edit", slug: "개요", title: "개요", content: "안내", sources: [], expectedVersion: 2 }))
+    .resolves.toEqual({ slug: "개요", version: 3 });
 });

@@ -115,8 +115,14 @@ test("위키 페이지를 만들고 고치고 지우며 오류 표의 각 경우
     expect(invalidSources.every((s: { reason: string }) => s.reason)).toBe(true);
     expect(invalidSources.find((s: { slug: string }) => s.slug === "other-space-doc").reason).toContain("없는 문서");
     // 다른 스페이스 링크만 추가한 본문은 저장된다
-    const cross = await request.post(wikiUrl, { headers: write, data: page({ title: "교차", content: "[[other-space:문서]]", sources: [] }) });
+    const cross = await request.post(wikiUrl, { headers: write, data: page({ title: "교차", content: `${body} [[other-space:문서]]` }) });
     expect(cross.status()).toBe(201);
+    // 원문을 인용하지 않은 페이지는 받지 않는다. 다른 스페이스나 위키 페이지로 가는 링크는 인용이 아니다
+    for (const content of ["대화에서 들은 내용", "[[other-space:문서]]", "[[wiki/배포 롤백]]"]) {
+      const bare = await request.post(wikiUrl, { headers: write, data: { title: "인용 없음", content, expectedVersion: 0, sources: [] } });
+      expect(bare.status(), content).toBe(400);
+      expect((await bare.json()).error, content).toContain("원문 문서를 하나도 인용하지 않은");
+    }
 
     // 형식 오류
     for (const bad of [{ sources: "x" }, { expectedVersion: -1 }, { role: "none" }, { title: 3 }, { sources: [{ slug: "롤백-기록", version: 1 }, { slug: "롤백-기록", version: 1 }] }]) {
@@ -140,15 +146,21 @@ test("위키 페이지를 만들고 고치고 지우며 오류 표의 각 경우
     expect(stale.status()).toBe(409);
     expect(await stale.json()).toMatchObject({ currentVersion: 2 });
     expect((await request.put(url, { headers: write, data: page({ expectedVersion: 2, role: "rules" }) })).status()).toBe(400);
+    // 개요는 인용 없이 고칠 수 있고, 다른 페이지는 인용을 모두 빼면 받지 않는다
+    const overviewEdit = await request.put(`${wikiUrl}/${encodeURIComponent(loser.slug)}`, { headers: write, data: { title: loser.slug.replace("-", " "), content: "안내", expectedVersion: 1, sources: [] } });
+    expect(overviewEdit.status()).toBe(200);
+    const stripped = await request.put(url, { headers: write, data: { title: "배포 롤백", content: "인용 없는 본문", expectedVersion: 2, sources: [] } });
+    expect(stripped.status()).toBe(400);
+    expect((await stripped.json()).error).toContain("원문 문서를 하나도 인용하지 않은");
     // 제목을 바꿔도 link는 같은 페이지(저장된 slug)로 이어지고, 그 링크를 본문에 쓴 다른 페이지가 저장된다
     const renamed = await request.put(url, { headers: write, data: page({ expectedVersion: 2, title: "배포 되돌리기" }) });
     expect(renamed.status()).toBe(200);
     const renamedBody = await renamed.json();
     expect(renamedBody).toMatchObject({ slug: "배포-롤백", version: 3, link: "[[wiki/배포-롤백|배포 되돌리기]]" });
-    const citing = await request.post(wikiUrl, { headers: write, data: { title: "참조 페이지", content: `자세한 내용은 ${renamedBody.link}를 보라.`, expectedVersion: 0, sources: [] } });
+    const citing = await request.post(wikiUrl, { headers: write, data: { title: "참조 페이지", content: `자세한 내용은 ${renamedBody.link}를 보라. 근거는 [[롤백 기록]].`, expectedVersion: 0, sources: [{ slug: "롤백-기록", version: 1 }] } });
     expect(citing.status()).toBe(201);
     const linkRows = await db.pageLink.findMany({ where: { fromPage: { spaceId: space.id, slug: "wiki-참조-페이지" } }, select: { toSlug: true } });
-    expect(linkRows.map(r => r.toSlug)).toEqual(["wiki-배포-롤백"]);
+    expect(linkRows.map(r => r.toSlug).sort()).toEqual(["wiki-배포-롤백", "롤백-기록"].sort());
     expect((await request.put(`${wikiUrl}/없음`, { headers: write, data: page({ expectedVersion: 1 }) })).status()).toBe(404);
     expect((await request.put(`${wikiUrl}/${encodeURIComponent("배포-회의록")}`, { headers: write, data: page({ expectedVersion: 2 }) })).status()).toBe(404);
 

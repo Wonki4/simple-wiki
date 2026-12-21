@@ -37,7 +37,7 @@ export async function readWikiPageInput(request: Request): Promise<WikiPageInput
     throw new JsonInputError("expectedVersion은 0 이상의 정수여야 합니다. 새 페이지는 0입니다.");
   }
   if (!Array.isArray(sources) || sources.length > MAX_SOURCES) {
-    throw new JsonInputError(`sources는 ${MAX_SOURCES}개 이하의 배열이어야 합니다. 근거가 없으면 빈 배열을 보내세요.`);
+    throw new JsonInputError(`sources는 ${MAX_SOURCES}개 이하의 배열이어야 합니다. 개요와 작성 규칙처럼 근거가 없는 페이지는 빈 배열을 보내세요.`);
   }
   const parsed = sources.map(parseSource);
   if (new Set(parsed.map(source => source.slug)).size !== parsed.length) throw new JsonInputError("같은 문서가 sources에 두 번 들어 있습니다.");

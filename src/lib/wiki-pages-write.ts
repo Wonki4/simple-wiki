@@ -34,8 +34,11 @@ function checkedTitle(raw: string) {
   return title;
 }
 
+// 원문을 인용하지 않은 페이지는 LLM Wiki에만 있고 문서 탭에는 없는 내용이 된다. 개요와 작성 규칙만 인용 없이 받는다.
+const NO_SOURCES = "원문 문서를 하나도 인용하지 않은 위키 페이지는 저장할 수 없습니다. 원문에 없는 내용이면 먼저 문서로 저장한 뒤(create_page), 본문에서 그 문서를 [[문서 제목]]으로 인용하고 sources에 넣으세요. 개요와 작성 규칙만 인용 없이 저장할 수 있습니다.";
+
 // 본문이 인용한 문서와 sources가 정확히 같은지, sources가 실제 원문 문서의 실제 버전인지 확인하고 근거 행을 만든다.
-async function verifiedSources(input: WikiPageWrite): Promise<SourceRow[]> {
+async function verifiedSources(input: WikiPageWrite, role: WikiRole | null): Promise<SourceRow[]> {
   const [names, wikiPages] = await Promise.all([
     readWikiDestinations(input.spaceId),
     prisma.page.findMany({ where: { spaceId: input.spaceId, kind: "wiki", deletedAt: null }, select: { slug: true } }),
@@ -73,6 +76,7 @@ async function verifiedSources(input: WikiPageWrite): Promise<SourceRow[]> {
   if (diff.notInSources.length || diff.notInBody.length) {
     throw new WikiPageError("본문이 인용한 문서와 sources가 같아야 합니다.", 400, diff);
   }
+  if (!rows.length && !role) throw new WikiPageError(NO_SOURCES, 400);
   return rows;
 }
 
@@ -107,7 +111,7 @@ export async function createWikiPage(input: WikiPageWrite & { role?: WikiRole })
     const holder = await roleHolder(input.spaceId, input.role);
     if (holder) throw roleTaken(holder, input.role);
   }
-  const rows = await verifiedSources({ ...input, title });
+  const rows = await verifiedSources({ ...input, title }, input.role ?? null);
 
   try {
     const result = await createPageInSpace({
@@ -134,11 +138,11 @@ export async function createWikiPage(input: WikiPageWrite & { role?: WikiRole })
 
 export async function updateWikiPage(input: WikiPageWrite & { slug: string; expectedVersion: number }): Promise<{ slug: string; version: number } | null> {
   const slug = wikiSlugOfPath(input.slug);
-  const page = await prisma.page.findFirst({ where: { spaceId: input.spaceId, slug, kind: "wiki", deletedAt: null }, select: { version: true } });
+  const page = await prisma.page.findFirst({ where: { spaceId: input.spaceId, slug, kind: "wiki", deletedAt: null }, select: { version: true, wikiRole: true } });
   if (!page) return null;
   if (page.version !== input.expectedVersion) throw new PageConflictError(page.version);
   const title = checkedTitle(input.title);
-  const rows = await verifiedSources({ ...input, title });
+  const rows = await verifiedSources({ ...input, title }, page.wikiRole);
 
   const result = await updatePageInSpace({
     spaceId: input.spaceId, slug, title, content: input.content, authorId: input.authorId,
