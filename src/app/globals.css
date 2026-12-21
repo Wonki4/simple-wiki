@@ -1454,11 +1454,14 @@ mark {
   overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; padding: .2rem; }
 .article-toc--rail ul { padding-left: .9rem; border-left: 1px solid var(--border); }
 .article-toc--rail a { padding-block: .4rem; }
-/* Use the remaining reading space, including a user-resized sidebar. */
+/* 문서는 읽기 영역(왼쪽 메뉴를 뺀 곳)의 가운데에 두고, 목차는 문서 오른쪽 여백에 둔다.
+   양쪽 여백이 같은 크기(1fr)라 문서가 가운데에 온다. 여백이 목차의 최소 폭보다 좁으면
+   오른쪽은 목차 폭을 지키고 왼쪽 여백부터 줄어든다. 사이드바 폭을 바꿔도 같은 규칙을 따른다. */
 @container reading (min-width: 62.5rem) {
   .shell__inner:has(.document--with-toc) { max-width: none; }
-  .document--with-toc { display: grid; grid-template-columns: minmax(0, 44rem) minmax(16rem, 1fr); column-gap: 2rem; max-width: 68rem; }
-  .document-toc { display: block; padding-top: 5.5rem; }
+  .document--with-toc { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 44rem) minmax(16rem, 1fr); max-width: none; }
+  .document--with-toc > .document-body { grid-column: 2; }
+  .document-toc { display: block; grid-column: 3; max-width: 24rem; padding: 5.5rem 0 0 2rem; }
   .article-toc--compact, .document-meta-row--toc { display: none; }
 }
 @media (pointer: coarse) {
