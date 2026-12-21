@@ -446,3 +446,13 @@ test("모양이 예상과 다른 검색 결과는 모델에게 넘기지 않는�
   assert.equal(tool.content, "검색 결과를 읽을 수 없습니다.");
   assert.equal(rec.calls[0].chars, tool.content.length);
 });
+
+test("안내(notice)가 맨 앞에 붙은 위키 페이지 응답도 읽은 것으로 기록한다", async () => {
+  const wikiPage = { notice: ["원문 1개가 바뀌었습니다."], slug: "p", title: "P", content: "본문", version: 2, sources: [{ slug: "d1", title: "T", citedVersion: 1, currentVersion: 2, changed: true, trashed: false }] };
+  const { run } = setup({
+    script: [assistant(toolCall("get_wiki_page", { slug: "p" })), assistant(okSubmit())],
+    handler: () => json(wikiPage),
+  });
+  const rec = await run();
+  assert.deepEqual(rec.calls[0].read, { kind: "wiki", slug: "p", version: 2, sources: [{ slug: "d1", changed: true }] });
+});
