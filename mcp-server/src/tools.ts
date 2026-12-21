@@ -20,19 +20,19 @@ export const SERVER_INSTRUCTIONS = `이 서버는 사내 마크다운 위키(sim
 4. 새 문서는 create_page, 같은 제목이 있으면 409 → update_page로 전환합니다.
 
 질문에 답할 때
-1. 찾기: search_pages는 낱말 한두 개로 짧게 검색합니다. 검색어의 낱말이 모두 그 모양 그대로 있는 페이지만 나오므로, 문장으로 검색하면 결과가 없습니다. 스페이스에 LLM Wiki가 있으면 개요(get_wiki_page의 role: "overview")와 list_wiki_pages(query)로 관련 페이지를 찾습니다.
+1. 찾기: search_pages는 낱말 한두 개로 짧게 검색합니다. 검색어의 낱말이 모두 그 모양 그대로 있는 페이지만 나오므로, 문장으로 검색하면 대개 결과가 없습니다. 스페이스에 LLM Wiki가 있으면 개요(get_wiki_page의 role: "overview")와 list_wiki_pages(query)로 관련 페이지를 찾습니다.
 2. 읽기: 위키 페이지로 전체 그림을 잡습니다. 위키 페이지는 원문을 정리한 글이라, 원문이 바뀐 뒤 고쳐지지 않았을 수 있습니다.
-3. 확인: 답에 쓰는 수치, 날짜, 기준, 절차는 그 문장의 각주가 가리키는 원문을 get_page로 읽어 확인합니다. sources에서 changed가 true인 원문은 반드시 읽습니다. 위키 페이지와 원문이 다르면 원문을 따르고, 달랐다는 것을 답에 적습니다.
+3. 확인: 답에 쓰는 수치, 날짜, 기준, 절차는 그 문장이 인용한 원문(각주나 [[문서 제목]] 링크가 가리키는 문서)을 get_page로 읽어 확인합니다. sources에서 changed가 true인 원문은 반드시 읽습니다. 위키 페이지와 원문이 다르면 원문을 따르고, 달랐다는 것을 답에 적습니다.
 4. 원문으로 다 확인하지 못했으면, 어느 문서를 원문으로 확인했고 어느 부분이 위키 페이지 기준인지 답에 밝힙니다.
 5. 문서끼리 내용이 다르거나 위키 페이지에 "충돌:" 표시가 있으면 한쪽을 고르지 않습니다. 양쪽 내용을 각각 문서 제목, 날짜와 함께 보여 줍니다. 어느 쪽이 나중인지 원문에서 분명하면 그것도 알립니다.
-6. 못 찾았을 때: "없다"고 답하기 전에 낱말을 하나로 줄이거나 다른 말(같은 뜻의 말, 영문·한글 표기, 줄임말, 조사를 뗀 말)로 다시 검색하고, 개요와 list_wiki_pages에서 관련 주제를 찾고, list_pages로 문서 제목을 훑습니다. 그래도 없으면 추측하지 않고, "없습니다"가 아니라 "찾지 못했습니다"라고 답합니다. 어떤 말로 찾아봤는지 밝히고, 어떤 문서가 있으면 답할 수 있는지 말합니다.
+6. 못 찾았을 때: "없다"고 답하기 전에 낱말을 하나로 줄이거나 다른 말(같은 뜻의 말, 영문·한글 표기, 줄임말, 조사를 뗀 말)로 다시 검색하고, list_pages로 문서 제목을 훑습니다. 스페이스에 LLM Wiki가 있으면 개요와 list_wiki_pages에서도 관련 주제를 찾습니다. 그래도 없으면 추측하지 않고, "없습니다"가 아니라 "찾지 못했습니다"라고 답합니다. 어떤 말로 찾아봤는지 밝히고, 어떤 문서가 있으면 답할 수 있는지 말합니다.
 7. 답 끝에 근거로 읽은 문서의 제목을 적습니다. 위키에 없는 내용을 자신의 지식으로 채웠으면 위키에 있는 내용과 구분해 적습니다.
 - 도구 응답에 notice가 있으면 먼저 읽고 따릅니다.
 - 여러 페이지를 종합한 답이 다시 쓸 만하면 페이지로 남길지 사용자에게 제안합니다.
 
 "위키"라는 말
 - 이 서비스 전체를 위키라고 부릅니다. 사용자가 "위키에 올려 줘", "위키에 정리해 줘", "위키에 써 줘"라고 하면 문서를 만들라는 뜻입니다(create_page). LLM Wiki 페이지를 만들라는 뜻이 아닙니다.
-- LLM Wiki 도구(save_wiki_page 등)는 사용자가 "LLM Wiki"를 만들거나 갱신하라고 했을 때, 그리고 문서를 저장한 응답에 llmWiki 안내가 있을 때만 씁니다.
+- LLM Wiki를 쓰는 도구(save_wiki_page, delete_wiki_page, mark_wiki_sources_reviewed)는 사용자가 "LLM Wiki"를 만들거나 갱신하라고 했을 때, 그리고 문서를 저장한 응답에 llmWiki 안내가 있을 때만 씁니다. 읽는 도구(list_wiki_pages, get_wiki_page, get_wiki_status)는 질문에 답할 때도 씁니다.
 
 LLM Wiki
 LLM Wiki는 스페이스의 원문 문서들을 LLM이 읽고 종합해 쓰는 위키 페이지 모음입니다. 사람은 원문을 하나하나 찾아 읽는 대신 위키 페이지에서 지금 무엇이 어떻게 정해져 있는지 파악합니다.
@@ -157,7 +157,7 @@ const wikiRole = z.enum(["overview", "rules"]);
 const PENDING_MESSAGE = "원문을 저장했습니다. 이 스페이스에는 LLM Wiki가 있습니다. 같은 작업에서 citedBy의 페이지와 관련 페이지를 읽어 고치고, 끝나면 mark_wiki_sources_reviewed로 이 원문을 표시하세요. 사용자가 원문만 저장하라고 했으면 건너뜁니다.";
 
 const ROLE_MISSING: Record<z.infer<typeof wikiRole>, string> = {
-  overview: "이 스페이스에는 아직 개요 페이지가 없습니다. 위키 페이지들을 쓴 뒤 마지막에 save_wiki_page(role: \"overview\", expectedVersion: 0)로 만들고 모든 페이지를 링크하세요.",
+  overview: "이 스페이스에는 아직 개요 페이지가 없습니다. 질문에 답하는 중이면 search_pages와 list_pages로 원문 문서를 찾으세요. 위키를 만드는 중이면 위키 페이지들을 쓴 뒤 마지막에 save_wiki_page(role: \"overview\", expectedVersion: 0)로 만들고 모든 페이지를 링크하세요.",
   rules: `이 스페이스에는 아직 작성 규칙 페이지가 없습니다. 아래 기본 규칙을 따르세요. 위키를 처음 만드는 중이면 이 문안으로 작성 규칙 페이지를 먼저 저장합니다: save_wiki_page(title: "작성 규칙", role: "rules", expectedVersion: 0, sources: []).\n\n${DEFAULT_WIKI_RULES}`,
 };
 
@@ -332,7 +332,7 @@ export function createWikiMcpServer(token: string, baseUrl: string, publicUrl = 
     {
       title: "위키 검색",
       description:
-        "제목·본문 검색. 검색어의 낱말이 모두 그 모양 그대로 있는 페이지만 나오므로 낱말 한두 개로 짧게 검색하세요(문장으로 검색하면 결과가 없습니다). space를 생략하면 읽을 수 있는 전체 스페이스를 검색합니다. 페이지당 50건이며 page, totalPages, total과 결과를 반환합니다. kind가 \"wiki\"인 결과는 LLM Wiki 페이지이며 get_wiki_page(slug: wikiSlug)로 읽습니다. 응답에 notice가 있으면 먼저 읽고 따르세요.",
+        "제목·본문 검색. 검색어의 낱말이 모두 그 모양 그대로 있는 페이지만 나오므로 낱말 한두 개로 짧게 검색하세요(문장으로 검색하면 대개 결과가 없습니다). space를 생략하면 읽을 수 있는 전체 스페이스를 검색합니다. 페이지당 50건이며 page, totalPages, total과 결과를 반환합니다. kind가 \"wiki\"인 결과는 LLM Wiki 페이지이며 get_wiki_page(slug: wikiSlug)로 읽습니다. 응답에 notice가 있으면 먼저 읽고 따르세요.",
       inputSchema: {
         query: z.string().describe("검색어"),
         space: z.string().optional().describe("검색할 스페이스 키"),
