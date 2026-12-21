@@ -144,3 +144,23 @@ test("오류 응답은 안내 없이 그대로 전달한다", async t => {
     assert.ok(!textOf(result).includes("notice"), name);
   }
 });
+
+test("안내문이 질문에 답하는 법을 LLM Wiki 쓰는 법보다 먼저 알려 준다", async t => {
+  const { instructions } = await connect(t);
+  const at = phrase => { const i = instructions.indexOf(phrase); assert.ok(i >= 0, phrase); return i; };
+  assert.ok(at("권장 흐름") < at("질문에 답할 때"));
+  assert.ok(at("질문에 답할 때") < at("\"위키\"라는 말"));
+  assert.equal(instructions.split("질문에 답할 때").length, 2);
+  for (const phrase of ["낱말 한두 개로 짧게", "문장으로 검색하면 결과가 없습니다", "각주가 가리키는 원문을 get_page로", "changed가 true인 원문은 반드시",
+    "원문을 따르고", "어느 문서를 원문으로 확인했고", "한쪽을 고르지 않습니다", "조사를 뗀 말", "\"찾지 못했습니다\"", "어떤 말로 찾아봤는지",
+    "근거로 읽은 문서의 제목", "자신의 지식으로", "notice가 있으면", "페이지로 남길지"])
+    assert.ok(instructions.includes(phrase), phrase);
+  for (const old of ["필요하면 근거 원문을 확인합니다", "추측하지 않고 없다고 답하며", "전문검색"]) assert.ok(!instructions.includes(old), old);
+});
+
+test("읽기 도구 설명이 답변 규칙을 알려 준다", async t => {
+  const { descriptionOf } = await connect(t);
+  for (const phrase of ["낱말 한두 개로", "wikiSlug", "notice"]) assert.ok(descriptionOf("search_pages").includes(phrase), phrase);
+  for (const phrase of ["원문을 정리한 글", "get_page로 읽어 확인", "notice"]) assert.ok(descriptionOf("get_wiki_page").includes(phrase), phrase);
+  for (const phrase of ["kind", "근거", "notice"]) assert.ok(descriptionOf("get_page").includes(phrase), phrase);
+});
