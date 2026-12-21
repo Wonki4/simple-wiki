@@ -4,6 +4,7 @@ import { promises as fs } from "node:fs";
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
 import { basename, extname } from "node:path";
+import { documentReadNotices, searchNotices, withNotice, withWikiSlugs, wikiPageNotices } from "./notices.js";
 
 // 작성 규칙 페이지가 없는 스페이스에서 위키를 처음 만들 때 LLM이 저장할 기본 규칙
 const DEFAULT_WIKI_RULES = "페이지는 업무 단위 하나를 다룬다. 원문 하나만 인용하는 페이지는 만들지 않고 가까운 페이지에 넣는다. 확정된 기준과 제안·미결 사항을 구분해 쓴다. 긴 페이지는 첫 문단 다음에 지금 기준을 짧게 정리한다. 바뀐 기준은 지우지 않고 언제까지 무엇이었는지 남기며, 어느 쪽이 맞는지 알 수 없으면 '충돌:'로 양쪽을 적는다. 원문에 없는 것은 추측하지 않고 '원문에 없음'으로 적는다.";
@@ -335,7 +336,8 @@ export function createWikiMcpServer(token: string, baseUrl: string, publicUrl = 
       const params = new URLSearchParams({ q: query });
       if (space) params.set("space", space);
       if (page) params.set("page", String(page));
-      return toResult(await api(`/api/search?${params}`));
+      const r = await api(`/api/search?${params}`);
+      return toResult(r.ok ? { ...r, data: withNotice(withWikiSlugs(r.data), searchNotices(query, r.data)) } : r);
     },
   );
 
@@ -353,9 +355,8 @@ export function createWikiMcpServer(token: string, baseUrl: string, publicUrl = 
     },
     async ({ space, slug, version }) => {
       const qs = version ? `?version=${version}` : "";
-      return toResult(
-        await api(`/api/spaces/${encodeURIComponent(space)}/pages/${encodeURIComponent(slug)}${qs}`),
-      );
+      const r = await api(`/api/spaces/${encodeURIComponent(space)}/pages/${encodeURIComponent(slug)}${qs}`);
+      return toResult(r.ok ? { ...r, data: withNotice(r.data, documentReadNotices(r.data)) } : r);
     },
   );
 
@@ -404,7 +405,8 @@ export function createWikiMcpServer(token: string, baseUrl: string, publicUrl = 
         if (typeof found !== "string") return { content: [{ type: "text" as const, text: ROLE_MISSING[role] }] };
         path = found;
       }
-      return toResult(await api(`${wikiPagesPath(space)}/${encodeURIComponent(path!)}`));
+      const r = await api(`${wikiPagesPath(space)}/${encodeURIComponent(path!)}`);
+      return toResult(r.ok ? { ...r, data: withNotice(r.data, wikiPageNotices(r.data)) } : r);
     },
   );
 
