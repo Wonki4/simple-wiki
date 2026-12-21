@@ -57,7 +57,7 @@ export function prepareCall(arm, name, args, ctx) {
 }
 
 // 원문만 방식에서 get_page가 돌려준 것이 위키 페이지면 모델에게 줄 거절 글, 아니면 null.
-// get_page 응답에는 kind가 없으므로 slug를 ctx.wikiPageSlugs와 맞춰 본다.
+// get_page 응답의 kind는 옛 위키 서버에는 없으므로 slug를 ctx.wikiPageSlugs와 맞춰 본다.
 export function rejectResult(arm, name, text, ctx) {
   if (arm !== "source" || name !== "get_page") return null;
   let body;

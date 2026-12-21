@@ -4,6 +4,7 @@
 
 const MAX_LISTED = 10;
 const MAX_WORDS = 5;
+const MAX_TITLE = 80;
 const WIKI_PREFIX = "wiki-";
 
 const isObject = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
@@ -13,6 +14,12 @@ type Source = { slug: string; title: string; citedVersion: number; currentVersio
 function isSource(v: unknown): v is Source {
   return isObject(v) && typeof v.slug === "string" && typeof v.title === "string"
     && typeof v.citedVersion === "number" && typeof v.currentVersion === "number";
+}
+
+// 안내는 LLM이 "먼저 읽고 따르는" 글이다. 문서 제목이 그 안에서 지시문처럼 읽히지 않게 한 줄로 줄이고 따옴표로 감싼다.
+function quoted(title: string): string {
+  const chars = [...title.replace(/\s+/g, " ").trim().replace(/"/g, "'")];
+  return `"${chars.length > MAX_TITLE ? chars.slice(0, MAX_TITLE).join("") + "…" : chars.join("")}"`;
 }
 
 function listed(items: string[]): string {
@@ -36,11 +43,11 @@ export function wikiPageNotices(page: unknown): string[] {
   const changed = sources.filter(s => s.changed === true && s.trashed !== true);
   const trashed = sources.filter(s => s.trashed === true);
   if (changed.length) {
-    const items = changed.map(s => `${s.title}(slug: ${s.slug}, v${s.citedVersion}→v${s.currentVersion})`);
+    const items = changed.map(s => `${quoted(s.title)}(slug: ${s.slug}, v${s.citedVersion}→v${s.currentVersion})`);
     notices.push(`이 페이지가 인용한 원문 ${changed.length}개가 인용한 뒤 바뀌었습니다: ${listed(items)}. 이 원문에 기댄 내용은 답에 쓰기 전에 get_page로 지금 원문을 확인하세요.`);
   }
   if (trashed.length) {
-    const items = trashed.map(s => `${s.title}(slug: ${s.slug})`);
+    const items = trashed.map(s => `${quoted(s.title)}(slug: ${s.slug})`);
     notices.push(`근거 원문 ${trashed.length}개가 휴지통에 있습니다: ${listed(items)}. 이 원문에만 기댄 내용은 지금도 맞는지 알 수 없다고 답에 밝히세요.`);
   }
   const conflicts = typeof page.content === "string" ? conflictLineCount(page.content) : 0;
@@ -60,7 +67,8 @@ export function searchNotices(query: string, body: unknown): string[] {
   return [[
     "결과가 없습니다. 검색은 검색어의 낱말이 모두 그 모양 그대로 있는 페이지만 찾습니다.",
     retry,
-    "그래도 없으면 다른 말(같은 뜻의 말, 영문·한글 표기, 줄임말)로 찾고, 개요와 list_pages를 확인하세요. 끝내 못 찾으면 \"찾지 못했습니다\"라고 답하고 찾아본 말을 밝히세요.",
+    // 개요는 LLM Wiki가 있는 스페이스에만 있다. 없는 스페이스에서 개요를 찾게 하면 "개요를 만들라"는 응답을 받는다.
+    "그래도 없으면 다른 말(같은 뜻의 말, 영문·한글 표기, 줄임말)로 찾고, list_pages로 문서 제목을 훑으세요. LLM Wiki가 있는 스페이스면 개요(get_wiki_page의 role: \"overview\")도 확인하세요. 끝내 못 찾으면 \"찾지 못했습니다\"라고 답하고 찾아본 말을 밝히세요.",
   ].join(" ")];
 }
 
