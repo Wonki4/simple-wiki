@@ -18,6 +18,10 @@ export const SERVER_INSTRUCTIONS = `이 서버는 사내 마크다운 위키(sim
 3. 문서 원문이 필요하면 get_page(space, slug) — 응답의 version을 기억합니다.
 4. 새 문서는 create_page, 같은 제목이 있으면 409 → update_page로 전환합니다.
 
+"위키"라는 말
+- 이 서비스 전체를 위키라고 부릅니다. 사용자가 "위키에 올려 줘", "위키에 정리해 줘", "위키에 써 줘"라고 하면 문서를 만들라는 뜻입니다(create_page). LLM Wiki 페이지를 만들라는 뜻이 아닙니다.
+- LLM Wiki 도구(save_wiki_page 등)는 사용자가 "LLM Wiki"를 만들거나 갱신하라고 했을 때, 그리고 문서를 저장한 응답에 llmWiki 안내가 있을 때만 씁니다.
+
 LLM Wiki
 LLM Wiki는 스페이스의 원문 문서들을 LLM이 읽고 종합해 쓰는 위키 페이지 모음입니다. 사람은 원문을 하나하나 찾아 읽는 대신 위키 페이지에서 지금 무엇이 어떻게 정해져 있는지 파악합니다.
 
@@ -32,6 +36,7 @@ LLM Wiki는 스페이스의 원문 문서들을 LLM이 읽고 종합해 쓰는 �
 - 어느 쪽이 맞는지 원문만으로 알 수 없으면 하나를 고르지 않습니다. "충돌:"로 시작하는 줄에 양쪽 내용을 각각 근거와 날짜와 함께 적습니다. 점검할 때 이 표시로 찾습니다.
 - 기간, 대상, 계산 방법이 다른 수치는 합치거나 평균 내지 않고 각각 기준과 함께 씁니다.
 - 원문의 수치나 기준이 이유 없이 바뀌었으면 지금 원문을 따르고, 경과에 언제 무엇이 바뀌었는지 쓰고 확인이 필요하다고 적습니다.
+- 위키 페이지에는 이 스페이스의 원문 문서에 있는 내용만 씁니다. 대화에서 받은 내용이나 다른 곳에서 읽은 내용은 위키 페이지에 바로 쓰지 않고, 먼저 문서로 저장한 뒤(create_page) 그 문서를 인용합니다. 개요와 작성 규칙을 뺀 페이지는 원문을 하나 이상 인용해야 저장됩니다.
 - 원문에 없는 내용은 추측해 채우지 않습니다. 독자가 물을 만한데 읽은 원문에 답이 없는 것은 "원문에 없음"이라고 적고, 어떤 문서가 있으면 답할 수 있는지 덧붙입니다. 없다고 단정하지 않고 읽은 원문에는 없다고 씁니다.
 
 인용과 링크
@@ -48,7 +53,7 @@ LLM Wiki는 스페이스의 원문 문서들을 LLM이 읽고 종합해 쓰는 �
 위키 처음 만들기 — 위키가 없는 스페이스는 사용자가 요청했을 때만 시작합니다.
 1. 작성 규칙 페이지가 없으면 먼저 만듭니다: title "작성 규칙", role "rules", sources []. 사용자가 준 규칙이 없으면 본문은 다음 기본 규칙입니다.
    "${DEFAULT_WIKI_RULES}"
-2. list_pages로 원문 문서 전체를 보고 get_page로 차례로 읽으며, 원문마다 무엇에 관한 것인지(어떤 시스템, 업무, 절차, 결정) 짧게 메모합니다. 위키가 생기기 전에는 get_wiki_status가 비어 있으므로 원문은 list_pages로 셉니다.
+2. list_pages로 원문 문서 전체를 보고 get_page로 차례로 읽으며, 원문마다 무엇에 관한 것인지(어떤 시스템, 업무, 절차, 결정) 짧게 메모합니다. 위키가 생기기 전에는 get_wiki_status가 비어 있으므로 원문은 list_pages로 셉니다. 원문 문서가 하나도 없으면 위키를 만들지 않고, 문서를 먼저 올려야 한다고 사용자에게 알립니다.
 3. 쓰기 전에 페이지 목록을 정합니다. 여러 원문이 되풀이해 다루는 업무 단위가 페이지가 됩니다. 페이지마다 원문 여러 개를 근거로 삼고, 원문 하나에만 나오는 내용은 가장 가까운 페이지에 넣습니다. 그래서 페이지 수는 원문 수보다 훨씬 적습니다(예: 원문 100개면 보통 10~25개). 원문 하나가 여러 페이지의 근거가 되는 것은 정상입니다.
 4. 페이지를 하나씩 씁니다. 그 업무 단위를 다루는 원문들을 (필요하면 다시) 읽고 종합하며, 관련 페이지끼리 link로 잇습니다.
 5. 개요는 마지막에 씁니다(role "overview"). 이 스페이스가 다루는 일을 설명하고, 앞부분에 무엇을 알고 싶을 때 어느 페이지부터 읽으면 되는지 적고, 모든 페이지를 링크합니다.
@@ -407,13 +412,13 @@ export function createWikiMcpServer(token: string, baseUrl: string, publicUrl = 
     "save_wiki_page",
     {
       title: "LLM Wiki 페이지 저장",
-      description: "위키 페이지를 새로 만들거나(slug 생략) 고칩니다(slug 지정). editor 권한이 필요합니다. 고칠 때도 본문 전체를 보냅니다. sources는 본문이 [[문서 제목]]으로 인용한 원문 문서와 정확히 같아야 합니다. 본문에 인용했는데 sources에 없거나 sources에 있는데 본문에 없으면 저장되지 않습니다. 400이면 응답의 notInSources(sources에 더할 문서), notInBody(sources에서 뺄 문서 또는 본문에 인용할 문서), missing(없는 문서를 가리키는 링크), invalidSources(근거로 쓸 수 없는 항목과 이유)를 보고 고쳐 다시 보내세요. 409에 currentVersion이 있으면 get_wiki_page로 다시 읽어 합칩니다. 성공하면 slug, version, link를 반환합니다.",
+      description: "위키 페이지를 새로 만들거나(slug 생략) 고칩니다(slug 지정). editor 권한이 필요합니다. 고칠 때도 본문 전체를 보냅니다. 개요와 작성 규칙을 뺀 페이지는 원문을 하나 이상 인용해야 저장됩니다. 원문 문서에 없는 내용이면 먼저 create_page로 문서를 만들고 그 문서를 인용하세요. sources는 본문이 [[문서 제목]]으로 인용한 원문 문서와 정확히 같아야 합니다. 본문에 인용했는데 sources에 없거나 sources에 있는데 본문에 없으면 저장되지 않습니다. 400이면 응답의 notInSources(sources에 더할 문서), notInBody(sources에서 뺄 문서 또는 본문에 인용할 문서), missing(없는 문서를 가리키는 링크), invalidSources(근거로 쓸 수 없는 항목과 이유)를 보고 고쳐 다시 보내세요. 409에 currentVersion이 있으면 get_wiki_page로 다시 읽어 합칩니다. 성공하면 slug, version, link를 반환합니다.",
       inputSchema: {
         space: z.string().min(1).describe("스페이스 키"),
         title: z.string().min(1).describe("페이지 제목. 다루는 업무 단위의 이름이며 원문 문서 제목을 그대로 쓰지 않습니다. 새 페이지의 주소가 제목에서 정해지고, 고칠 때 제목을 바꿔도 주소는 그대로입니다"),
         content: z.string().describe("마크다운 본문 전체. 첫 문단에 이 페이지가 무엇을 다루는지 한두 문장. 원문은 [[문서 제목]]으로 인용하고, 다른 위키 페이지는 그 페이지의 link를 그대로 씁니다"),
         expectedVersion: z.number().int().min(0).describe("새 페이지는 0, 고칠 때는 get_wiki_page로 읽은 version"),
-        sources: z.array(sourceRef).max(100).describe("본문이 인용한 원문 문서 전부와 읽은 버전. 다시 읽지 않은 기존 인용은 get_wiki_page sources의 citedVersion. 인용이 없으면 []"),
+        sources: z.array(sourceRef).max(100).describe("본문이 인용한 원문 문서 전부와 읽은 버전. 다시 읽지 않은 기존 인용은 get_wiki_page sources의 citedVersion. 개요와 작성 규칙만 인용 없이 []"),
         slug: wikiPath.optional().describe("고칠 페이지의 slug(list_wiki_pages의 slug). 생략하면 새 페이지"),
         role: wikiRole.optional().describe("새 페이지를 개요(overview)나 작성 규칙(rules)으로 만들 때만. 스페이스마다 하나"),
       },
@@ -562,7 +567,7 @@ export function createWikiMcpServer(token: string, baseUrl: string, publicUrl = 
     {
       title: "페이지 생성",
       description:
-        "새 마크다운 페이지를 만듭니다(editor 권한 필요). 같은 제목이 있으면 409입니다. 응답에 llmWiki가 있으면 그 안내를 따르세요. 성공하면 응답의 slug·version으로 save_page_timeline을 호출해 논의와 결정을 기록하세요.",
+        "새 마크다운 페이지(문서)를 만듭니다(editor 권한 필요). 사용자가 \"위키에 올려 줘\"라고 하면 LLM Wiki 페이지가 아니라 이 도구로 문서를 만듭니다. 같은 제목이 있으면 409입니다. 응답에 llmWiki가 있으면 그 안내를 따르세요. 성공하면 응답의 slug·version으로 save_page_timeline을 호출해 논의와 결정을 기록하세요.",
       inputSchema: {
         space: z.string().describe("스페이스 키"),
         title: z.string().describe("페이지 제목"),

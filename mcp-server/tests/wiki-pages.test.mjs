@@ -196,3 +196,12 @@ test("안내문과 도구 설명이 위키 페이지를 쓰는 법을 알려 준
     assert.ok(!instructions.includes(old), old);
   for (const phrase of ["sources", "notInSources", "notInBody", "missing"]) assert.ok(descriptionOf("save_wiki_page").includes(phrase), phrase);
 });
+
+// 서비스 이름이 위키라서 "위키에 올려 줘"를 LLM Wiki에 쓰라는 말로 알아듣고 원문 없이 위키 페이지만 만드는 일이 있었다.
+test("안내문과 도구 설명이 새 내용은 문서로 먼저 저장하라고 알려 준다", async t => {
+  const { instructions, descriptionOf } = await connect(t);
+  for (const phrase of ["\"위키에 올려 줘\"", "문서를 만들라는 뜻", "먼저 문서로 저장", "원문을 하나 이상 인용", "원문 문서가 하나도 없으면"])
+    assert.ok(instructions.includes(phrase), phrase);
+  for (const phrase of ["원문을 하나 이상 인용", "먼저 create_page"]) assert.ok(descriptionOf("save_wiki_page").includes(phrase), phrase);
+  for (const phrase of ["\"위키에 올려 줘\"", "LLM Wiki 페이지가 아니라"]) assert.ok(descriptionOf("create_page").includes(phrase), phrase);
+});

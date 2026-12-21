@@ -20,8 +20,10 @@ test("편집기 미리보기는 있는 LLM Wiki 페이지 링크를 링크로, �
     await db.user.create({ data: { id: editorId, name: "토큰 편집자" } });
     await db.spacePermission.create({ data: { spaceId: space.id, subjectType: "user", subjectRef: editorId, role: "editor" } });
     const write = await issue(db, editorId, space.id);
+    const doc = await request.post(`/api/spaces/${space.key}/pages`, { headers: write, data: { title: "롤백 기록", content: "롤백했다" } });
+    expect(doc.status(), await doc.text()).toBe(201);
     const res = await request.post(`/api/spaces/${space.key}/wiki-pages`, {
-      headers: write, data: { title: "배포 롤백", content: "롤백 기준", expectedVersion: 0, sources: [] },
+      headers: write, data: { title: "배포 롤백", content: "롤백 기준은 [[롤백 기록]]에 있다.", expectedVersion: 0, sources: [{ slug: "롤백-기록", version: 1 }] },
     });
     expect(res.status(), await res.text()).toBe(201);
 
