@@ -82,3 +82,12 @@ test("모양이 예상과 다른 검색 결과는 원문만·위키만 방식에
   }
   assert.equal(filterResult("wiki-first", "search_pages", '{"a":1}'), '{"a":1}');
 });
+
+test("안내(notice)가 붙은 검색 응답도 걸러 내고 안내는 남긴다", () => {
+  const text = JSON.stringify({ notice: ["결과가 없습니다."], query: "x", total: 0, results: [] });
+  for (const arm of ["source", "wiki"]) {
+    const body = JSON.parse(filterResult(arm, "search_pages", text));
+    assert.deepEqual(body.notice, ["결과가 없습니다."]);
+    assert.deepEqual(body.results, []);
+  }
+});
