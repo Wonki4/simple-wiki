@@ -1449,11 +1449,12 @@ mark {
 .article-toc--compact .disclosure { position: static; }
 .article-toc--compact .disclosure__panel { width: min(100%, 28rem); min-width: 0; max-height: min(24rem, 60dvh);
   overflow-y: auto; overscroll-behavior: contain; border-radius: 8px; }
-.article-toc__title { margin-bottom: .7rem; color: var(--ink-2); font-size: .875rem; font-weight: 650; }
+.article-toc__title { margin-bottom: .7rem; color: var(--ink-2); font-size: .8125rem; font-weight: 650; }
 .article-toc--rail { position: sticky; top: calc(var(--masthead-h) + 2rem); max-height: calc(100dvh - var(--masthead-h) - 4rem);
   overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; padding: .2rem; }
 .article-toc--rail ul { padding-left: .9rem; border-left: 1px solid var(--border); }
-.article-toc--rail a { padding-block: .4rem; }
+/* 옆 목차는 본문보다 작고 촘촘하게 둬서 긴 목차가 한 화면에 더 많이 보이게 한다. 접힌 목차는 14px 그대로다. */
+.article-toc--rail a { padding-block: .28rem; font-size: .8125rem; }
 /* 문서는 읽기 영역(왼쪽 메뉴를 뺀 곳)의 가운데에 두고, 목차는 문서 오른쪽 여백에 둔다.
    양쪽 여백이 같은 크기(1fr)라 문서가 가운데에 온다. 여백이 목차의 최소 폭보다 좁으면
    오른쪽은 목차 폭을 지키고 왼쪽 여백부터 줄어든다. 사이드바 폭을 바꿔도 같은 규칙을 따른다. */
