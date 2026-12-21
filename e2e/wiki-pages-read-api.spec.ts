@@ -68,6 +68,13 @@ test("위키 페이지 조회·상태·반영 표시", async ({ request }) => {
     await save("페이지 Q", "[[원문 A]]만 근거다.", [{ slug: "원문-a", version: 1 }]);
     await save("개요", "[[wiki/페이지 P]]를 보라.", [], "overview");
 
+    // 문서 읽기 응답의 kind
+    const kindOf = async (slug: string, qs = "") =>
+      (await (await request.get(`${api}/pages/${encodeURIComponent(slug)}${qs}`, { headers: viewer })).json()).kind;
+    expect(await kindOf("원문-a")).toBe("document");
+    expect(await kindOf(wikiSlugOfPath(P.slug))).toBe("wiki");
+    expect(await kindOf(wikiSlugOfPath(P.slug), "?version=1")).toBe("wiki");
+
     // 3. 목록
     const list = await (await request.get(wiki, { headers: viewer })).json();
     expect(list.pages).toHaveLength(3);
