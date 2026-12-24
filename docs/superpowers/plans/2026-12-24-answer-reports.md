@@ -2,9 +2,9 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Claude가 틀린 답과 못 찾은 질문을 질문한 사람과 함께 위키에 남기고, 스페이스 사람이 한 화면에서 보고 처리한다.
+**Goal:** Claude가 틀린 답과 못 찾은 질문을 질문한 사람과 함께 위키에 남기고, 스페이스 사람이 한 화면에서 보고 처리한다. 작게 만들어 한 달쯤 써 본다.
 
-**Architecture:** MCP 도구 `report_answer`가 `POST /api/answer-reports`를 부르고, 서버가 권한과 문서를 확인해 `AnswerReport`로 저장한다. 볼 수 있는 기록을 가리는 조건은 `visibleReportWhere` 한 곳에서 만들고 목록, 개수, 처리가 모두 그것을 쓴다. 스페이스 화면과 운영자 화면은 같은 목록 컴포넌트를 쓰며, 처리는 서버 액션으로 한다.
+**Architecture:** MCP 도구 `report_answer`가 `POST /api/answer-reports`를 부르고, 서버가 권한과 문서를 확인해 `AnswerReport`로 저장한다. 볼 수 있는 기록을 가리는 조건은 `visibleReportWhere` 한 곳에서 만들고 목록, 개수, 처리가 모두 그것을 쓴다. 처리는 서버 액션으로 한다.
 
 **Tech Stack:** Next.js 15 route handler·server action, Prisma 6, PostgreSQL 16, vitest, Playwright(DB 테스트), MCP SDK(`mcp-server/`), node:test.
 
@@ -14,7 +14,8 @@
 
 - 새 npm 의존성을 넣지 않는다. 빌드와 실행에서 외부 네트워크를 쓰지 않는다.
 - 비공개 보호: 기록은 그 스페이스와 `readSpaceIds`의 스페이스를 모두 읽을 수 있는 사람에게만 나간다. 질문한 사람의 이름은 스페이스 관리자와 운영자에게만 나간다. 볼 수 없는 값은 DB에서 읽는 단계나 서버에서 빼고, 화면에서 가리지 않는다.
-- 질문, 답, 맞다고 한 내용, 메모는 서버 로그에 남기지 않는다. 화면에는 글자 그대로 그린다(마크다운, `dangerouslySetInnerHTML` 금지).
+- 질문, 답, 맞다고 한 내용은 서버 로그에 남기지 않는다. 화면에는 글자 그대로 그린다(마크다운, `dangerouslySetInnerHTML` 금지).
+- 설계의 "나중으로 미룬 것"(운영자 화면, 처리 결과와 메모, 다시 열기)은 만들지 않는다. 그것을 위한 칸이나 인자도 미리 두지 않는다.
 - 화면 글, 도구 설명, 안내문은 존댓말과 쉬운 말로 쓴다. 이 계획과 설계에 적힌 문구는 그대로 쓴다.
 - 모든 명령은 `cd /Users/wongibaek/Documents/simple-wiki/.claude/worktrees/wiki-answer-eval || exit 1`로 시작한다.
 - 가지는 `answer-reports`다. 작업마다 커밋한다. 커밋 메시지는 한국어이고 `Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>`으로 끝난다. 푸시하지 않는다.
@@ -37,11 +38,12 @@
 | `src/lib/answer-report-input.ts` | 요청 본문 검증(순수 함수) |
 | `src/lib/answer-report-write.ts` | 저장 |
 | `src/lib/answer-report-read.ts` | 볼 수 있는 조건, 목록, 개수 |
-| `src/lib/answer-report-handle.ts` | 처리, 다시 열기, 내용 지우기, 스페이스로 보내기 |
+| `src/lib/answer-report-handle.ts` | 처리, 내용 지우기 |
 | `src/app/api/answer-reports/route.ts` | 저장 API |
 | `src/actions/answer-reports.ts` | 화면의 서버 액션 |
-| `src/components/AnswerReportList.tsx`, `.module.css` | 두 화면이 함께 쓰는 목록 |
-| `src/app/s/[spaceKey]/-/answer-reports/page.tsx`, `src/app/eval/reports/page.tsx` | 스페이스 화면, 운영자 화면 |
+| `src/components/AnswerReportList.tsx`, `.module.css` | 목록 |
+| `src/app/s/[spaceKey]/-/answer-reports/page.tsx` | 스페이스 화면 |
+| `scripts/answer-reports-summary.sql` | 한 달 뒤에 볼 집계 |
 | `mcp-server/src/tools.ts`, `mcp-server/src/notices.ts` | 도구, 안내 |
 
 ---
@@ -83,17 +85,11 @@ enum AnswerReportStatus {
   done
 }
 
-enum AnswerReportResult {
-  document
-  llm
-  dismissed
-}
-
 // 사용자가 틀렸다고 한 답과 답할 문서를 못 찾은 질문. LLM이 MCP로 남기고 사람이 처리한다.
 model AnswerReport {
   id           String                 @id @default(cuid())
   kind         AnswerReportKind
-  // 어느 스페이스의 질문인지 모르면 null. 운영자만 본다.
+  // 어느 스페이스의 질문인지 모르면 null. 지금은 화면에 나오지 않고 집계에서만 센다.
   spaceId      String?
   space        Space?                 @relation(fields: [spaceId], references: [id], onDelete: Cascade)
   askerId      String?
@@ -107,8 +103,6 @@ model AnswerReport {
   // 종류·질문·답의 해시. 같은 것을 다시 보냈는지 가린다. 내용을 지우면 빈 글이 된다.
   fingerprint  String
   status       AnswerReportStatus     @default(open)
-  result       AnswerReportResult?
-  note         String?
   handledById  String?
   handledBy    User?                  @relation("AnswerReportHandler", fields: [handledById], references: [id], onDelete: SetNull)
   handledAt    DateTime?
@@ -117,7 +111,6 @@ model AnswerReport {
   documents    AnswerReportDocument[]
 
   @@index([spaceId, status, createdAt])
-  @@index([status, createdAt])
   @@index([askerId, createdAt])
 }
 
@@ -147,7 +140,7 @@ npx prisma migrate diff --from-schema-datamodel scripts/wiki-eval/.run/schema-be
 source scripts/wiki-eval/.run/copy-db.sh && npx prisma migrate deploy && npx prisma generate
 ```
 
-Expected: SQL에는 새 enum 3개, 새 표 2개, 그 인덱스와 외래 키만 있다. 있는 표를 고치거나 인덱스를 지우는 줄(`ALTER TABLE "Page"`, `DROP`)이 있으면 지운다. `migrate deploy`는 마이그레이션 1개를 적용한다.
+Expected: SQL에는 새 enum 2개, 새 표 2개, 그 인덱스와 외래 키만 있다. 있는 표를 고치거나 인덱스를 지우는 줄(`ALTER TABLE "Page"`, `DROP`)이 있으면 지운다. `migrate deploy`는 마이그레이션 1개를 적용한다.
 
 - [ ] **Step 3: 실패하는 테스트를 쓴다** — `tests/answer-report-input.test.ts`
 
@@ -281,9 +274,8 @@ export type ReportStatus = "open" | "done";
 export type ReportDocument = { title: string; version: number; currentVersion: number; href: string | null }; // 휴지통이면 href null
 export type ReportRow = {
   id: string; kind: "wrong" | "not_found"; question: string; answer: string; correction: string | null; createdAt: Date;
-  space: { key: string; name: string } | null; documents: ReportDocument[];
-  status: ReportStatus; result: "document" | "llm" | "dismissed" | null; note: string | null;
-  handledByName: string | null; handledAt: Date | null; cleared: boolean;
+  documents: ReportDocument[];
+  status: ReportStatus; handledByName: string | null; handledAt: Date | null; cleared: boolean;
   askerName?: string; // showAsker일 때만 키가 있다
 };
 export type ReportPage = { rows: ReportRow[]; page: number; totalPages: number; counts: Record<ReportStatus, number> };
@@ -304,6 +296,7 @@ export async function listReports(p: { where: Prisma.AnswerReportWhereInput; sta
 | showAsker가 아니면 결과에 질문한 사람이 없다 | `"askerName" in row`가 `false`이고 `JSON.stringify(결과)`에 질문한 사람의 이름, 아이디, id가 없다. `showAsker`면 이름이 있다 |
 | 답에 쓴 문서는 그때 버전으로 가는 링크와 지금 버전을 준다 | `{ title, version: 1, currentVersion: 2, href: "/s/<a>/doc-a/history/1" }`. 휴지통에 넣으면 `href: null` |
 | 없는 쪽은 마지막 쪽으로 맞춘다 | 51개일 때 `page: 999` → `page === 2`, 줄 1개. 0개면 `page === 1`, `totalPages === 1` |
+| 스페이스를 모르는 기록은 목록에 없다 | 운영자가 봐도 a와 b의 목록과 개수에 R3이 없다 |
 | 최신이 먼저 온다 | `createdAt` 내림차순, 같으면 `id` 내림차순 |
 
 - [ ] **Step 2: 실패를 확인한다** — 작업 2의 DB 테스트 명령 → 새 테스트만 FAIL
@@ -317,10 +310,10 @@ export async function listReports(p: { where: Prisma.AnswerReportWhereInput; sta
 
 ---
 
-### Task 4: 처리, 다시 열기, 내용 지우기, 스페이스로 보내기
+### Task 4: 처리, 내용 지우기, 집계
 
 **Files:**
-- Create: `src/lib/answer-report-handle.ts`, `src/actions/answer-reports.ts`
+- Create: `src/lib/answer-report-handle.ts`, `src/actions/answer-reports.ts`, `scripts/answer-reports-summary.sql`
 - Test: `e2e/answer-reports-db.spec.ts`(더함), `tests/answer-report-actions.test.ts`
 
 **Interfaces:**
@@ -328,43 +321,37 @@ export async function listReports(p: { where: Prisma.AnswerReportWhereInput; sta
 - Produces:
 
 ```ts
-// answer-report-handle.ts — where는 볼 수 있는 기록의 조건이다. 운영자 화면은 {}.
+// answer-report-handle.ts — where는 볼 수 있는 기록의 조건이다.
 export type ReportOutcome = "ok" | "already" | "gone";
-export async function handleReport(where: Prisma.AnswerReportWhereInput, id: string, p: { result: AnswerReportResult; note: string | null }, byUserId: string, now: Date): Promise<ReportOutcome>;
-export async function reopenReport(where: Prisma.AnswerReportWhereInput, id: string): Promise<ReportOutcome>;
+export async function handleReport(where: Prisma.AnswerReportWhereInput, id: string, byUserId: string, now: Date): Promise<ReportOutcome>;
 export async function clearReport(where: Prisma.AnswerReportWhereInput, id: string, byUserId: string, now: Date): Promise<ReportOutcome>;
-export async function assignReport(id: string, spaceKey: string): Promise<ReportOutcome | "no-space">;
-export function parseHandleForm(form: FormData): { result: AnswerReportResult; note: string | null } | null;
 
-// actions/answer-reports.ts — spaceKey가 null이면 운영자 화면이다.
-export async function handleReportAction(spaceKey: string | null, id: string, form: FormData): Promise<void>;
-export async function reopenReportAction(spaceKey: string | null, id: string): Promise<void>;
-export async function clearReportAction(spaceKey: string | null, id: string): Promise<void>;
-export async function assignReportAction(id: string, form: FormData): Promise<void>;
+// actions/answer-reports.ts
+export async function handleReportAction(spaceKey: string, id: string): Promise<void>;
+export async function clearReportAction(spaceKey: string, id: string): Promise<void>;
 ```
+
+`scripts/answer-reports-summary.sql`의 열: `space_key`(모르면 `(스페이스 모름)`), `total`, `wrong`, `not_found`, `askers`, `done`, `done_after_edit`. 내용을 지운 기록은 세지 않는다. `done_after_edit`은 처리한 사람이 기록의 `createdAt`부터 `handledAt`까지 그 스페이스에 `PageRevision`을 남긴 기록의 수다. `total`이 큰 순서로 낸다.
 
 - [ ] **Step 1: 실패하는 DB 테스트를 더한다**
 
 | 테스트 이름 | 단언 |
 |---|---|
-| 먼저 처리한 것이 남는다 | 첫째 `ok`, 둘째 `already`이고 결과·메모·처리한 사람이 첫째 것 |
-| 볼 수 없는 기록과 다른 스페이스의 기록은 바뀌지 않는다 | `visibleReportWhere(aAdmin, a.id)`로 R2를, `visibleReportWhere(…, b.id)`로 R1을 처리 → `gone`, 줄 그대로. 다시 열기와 지우기도 같다 |
-| 다시 열면 결과와 메모가 지워진다 | `status: open`, `result`·`note`·`handledById`·`handledAt`이 `null` |
-| 내용을 지우면 글과 문서 목록이 비고 줄은 남는다 | `question`·`answer`·`fingerprint`가 `""`, `correction`·`note`가 `null`, 문서 줄 0개, `clearedAt` 있음, `askerId`와 `readSpaceIds`는 그대로. 처리 전이었으면 `done`·`dismissed`, 처리한 뒤였으면 결과가 그대로 |
-| 내용을 지운 기록은 다시 열 수 없고, 같은 것을 다시 보내도 채워지지 않는다 | 다시 열기 `already`. `saveAnswerReport`로 같은 것을 보내면 `recorded`이고 id가 다르며, 지운 줄의 `question`은 `""` |
-| 스페이스를 모르는 기록만 보낼 수 있다 | R3 → a: `ok`, `spaceId === a.id`. 다시 b로: `already`. 없는 키: `no-space` |
+| 먼저 처리한 것이 남는다 | 첫째 `ok`, 둘째 `already`이고 `handledById`와 `handledAt`이 첫째 것 |
+| 볼 수 없는 기록과 다른 스페이스의 기록은 바뀌지 않는다 | `visibleReportWhere(aAdmin, a.id)`로 R2를, `visibleReportWhere(…, b.id)`로 R1을 처리 → `gone`, 줄 그대로. 지우기도 같다 |
+| 내용을 지우면 글과 문서 목록이 비고 줄은 남는다 | `question`·`answer`·`fingerprint`가 `""`, `correction`이 `null`, 문서 줄 0개, `clearedAt` 있음, `askerId`와 `readSpaceIds`는 그대로. 처리 전이었으면 `done`이고 처리한 사람은 지운 사람, 처리한 뒤였으면 처리한 사람과 날짜가 그대로 |
+| 내용을 지운 기록은 같은 것을 다시 보내도 채워지지 않는다 | `saveAnswerReport`로 같은 것을 보내면 `recorded`이고 id가 다르며, 지운 줄의 `question`은 `""`. 다시 지우면 `already` |
+| 집계의 수가 맞고 글과 이름이 없다 | SQL 파일을 읽어 `prisma.$queryRawUnsafe`로 돌린다. 스페이스 a에 처리한 기록 둘(하나는 처리 전에 처리한 사람이 문서를 저장)과 처리 안 된 기록 하나: `total 3`, `done 2`, `done_after_edit 1`. 결과의 열은 위의 일곱 개뿐이다 |
 
-- [ ] **Step 2: 실패를 확인하고, `answer-report-handle.ts`를 쓰고, 통과를 확인한다.** 바꾸는 것은 `updateMany`의 조건에 `status`와 `clearedAt: null`을 함께 넣어 한 번에 한다. 0줄이면 `where`와 `id`로 줄이 있는지 보고 `already`나 `gone`을 고른다.
+- [ ] **Step 2: 실패를 확인하고, `answer-report-handle.ts`와 SQL을 쓰고, 통과를 확인한다.** 바꾸는 것은 `updateMany`의 조건에 `clearedAt: null`(처리는 `status: "open"`도)을 함께 넣어 한 번에 한다. 0줄이면 `where`와 `id`로 줄이 있는지 보고 `already`나 `gone`을 고른다.
 - [ ] **Step 3: 실패하는 액션 테스트를 쓴다** — `tests/answer-report-actions.test.ts` (`tests/eval-actions.test.ts` 방식으로 `redirect`가 던지게 모의)
 
-- 스페이스 화면의 처리와 다시 열기는 `requireSpaceRole(key, "editor")`, 내용 지우기는 `requireSpaceRole(key, "admin")`을 부르고, `visibleReportWhere`가 준 조건을 그대로 넘긴다.
-- `spaceKey`가 `null`이면 운영자가 아닌 사람은 `/denied`로 가고 아무것도 바뀌지 않는다. `assignReportAction`도 같다.
-- 돌아가는 주소: 처리 `/s/hr/-/answer-reports?notice=handled`, 다시 열기 `?status=done&notice=reopened`, 지우기 `?notice=cleared`, 보내기 `/eval/reports?notice=assigned`. 결과가 `already`, `gone`, `no-space`면 그 코드가 `notice`다. 운영자 화면이면 앞이 `/eval/reports`다.
-- 결과를 고르지 않았거나 모르는 값, 메모 501자는 `?notice=invalid`이고 바뀌지 않는다. 메모는 앞뒤 공백을 떼고, 비면 `null`이다.
+- 처리는 `requireSpaceRole(key, "editor")`, 내용 지우기는 `requireSpaceRole(key, "admin")`을 부르고, `visibleReportWhere`가 준 조건을 그대로 넘긴다. 권한 확인이 막으면 아무것도 바뀌지 않는다.
+- 돌아가는 주소: 처리 `/s/hr/-/answer-reports?notice=handled`, 지우기 `?notice=cleared`. 결과가 `already`나 `gone`이면 그 코드가 `notice`다.
 - `revalidatePath`를 그 화면의 주소로 부른다.
 
 - [ ] **Step 4: 실패를 확인하고, 액션을 쓰고, 통과를 확인한다** — `npx vitest run tests/answer-report-actions.test.ts`
-- [ ] **Step 5: 커밋** — `기록을 처리하고 다시 열고 내용을 지우는 기능 추가`
+- [ ] **Step 5: 커밋** — `기록을 처리하고 내용을 지우는 기능과 집계 추가`
 
 ---
 
@@ -381,68 +368,45 @@ export async function assignReportAction(id: string, form: FormData): Promise<vo
 
 ```ts
 export function AnswerReportList(p: {
-  data: ReportPage; status: ReportStatus; basePath: string; query?: Record<string, string>; // query는 탭과 쪽 링크에 유지할 값
-  spaceKey: string | null; canHandle: boolean; canManage: boolean; notice: string | null; timeZone: string;
+  data: ReportPage; status: ReportStatus; spaceKey: string;
+  canHandle: boolean; canManage: boolean; notice: string | null; timeZone: string;
 }): JSX.Element;
 export function reportStatus(raw: string | string[] | undefined): ReportStatus; // "done"만 done, 나머지는 open
 ```
 
-화면 글(설계의 5절과 목업 `scripts/wiki-eval/.run/answer-reports/1-mockup-wide.png`, `2-mockup-narrow.png`):
+화면 글(설계의 5절). 모양은 목업 `scripts/wiki-eval/.run/answer-reports/1-mockup-wide.png`, `2-mockup-narrow.png`를 따르되, 목업의 처리 결과 고르기와 메모는 만들지 않고 단추 하나만 둔다:
 
 - 제목 `틀린 답·못 찾은 질문`, 설명 `Claude가 틀리게 답했거나 답할 문서를 찾지 못한 질문입니다. 아는 내용이면 문서를 고치거나 새로 써 주세요.`
 - 탭 `처리 안 됨 N`, `처리함 N`. 종류 `틀림`, `못 찾음`. 없을 때 `아직 기록이 없습니다.`
 - 항목 이름 `답`, `맞다고 한 내용`, `답에 쓴 문서`(목업에는 `읽은 문서`로 돼 있다. 이 이름을 쓴다), `질문한 사람`, `처리`. 비어 있는 항목은 줄을 그리지 않는다. 문서는 `<제목> v3`, 바뀌었으면 옆에 `지금은 v5`, 휴지통이면 링크 없이 `휴지통에 있음`. 이름 옆에 `관리자에게만 보입니다`.
-- 처리한 기록: `문서를 고쳤거나 새로 썼음 · 김○○ · 2026-12-24`와 메모, 단추 `다시 열기`. 내용을 지운 기록: 질문 자리에 `내용을 지운 기록`, 다시 열기와 지우기 없음.
-- 처리 폼: `처리 결과` 아래 라디오 셋(`document`, `llm`, `dismissed`, 처음에는 고르지 않은 상태, `required`), 메모 `메모 (선택)`(`maxLength` 500), 단추 `처리함으로 바꾸기`.
+- 처리한 기록: `처리` 줄에 `김○○ · 2026-12-24`. 내용을 지운 기록: 질문 자리에 `내용을 지운 기록`, 단추 없음.
+- 처리 안 된 기록의 맨 아래 줄: 왼쪽에 단추 `처리함으로 바꾸기`, 오른쪽 끝에 `내용 지우기`.
 - `내용 지우기`는 `canManage`일 때만. 확인 글 `질문과 답을 지웁니다. 되돌릴 수 없습니다. 지울까요?`
-- 알림(`notice`): `handled` 처리했습니다. `reopened` 다시 열었습니다. `cleared` 내용을 지웠습니다. `assigned` 스페이스로 보냈습니다. `already` 다른 사람이 이미 처리했습니다. `gone` 기록이 없거나 볼 수 없습니다. `no-space` 그 키의 스페이스가 없습니다. `invalid` 처리 결과를 고르고 메모는 500자까지 적으세요. 앞의 넷은 `role="status"`, 뒤의 넷은 `notice-warn`과 `role="alert"`. 모르는 코드는 아무것도 그리지 않는다.
+- 알림(`notice`): `handled` 처리했습니다. `cleared` 내용을 지웠습니다. `already` 다른 사람이 이미 처리했습니다. `gone` 기록이 없거나 볼 수 없습니다. 앞의 둘은 `role="status"`, 뒤의 둘은 `notice-warn`과 `role="alert"`. 모르는 코드는 아무것도 그리지 않는다.
 
 - [ ] **Step 1: 실패하는 테스트를 쓴다** — `renderToStaticMarkup`으로 `AnswerReportList`와 페이지를 그린다(`tests/eval-page.test.tsx` 방식)
 
-- 읽기 권한자(`canHandle: false`): 라디오, `처리함으로 바꾸기`, `다시 열기`, `내용 지우기`가 없다. 편집자: 처리 폼은 있고 `내용 지우기`는 없다. 관리자: 둘 다 있다.
+- 읽기 권한자(`canHandle: false`): `처리함으로 바꾸기`와 `내용 지우기`가 없다. 편집자: `처리함으로 바꾸기`는 있고 `내용 지우기`는 없다. 관리자: 둘 다 있다.
 - 답 `<img src=x onerror=alert(1)> **굵게**`는 `&lt;img`와 `**굵게**`로 나온다.
-- 라디오에 `checked`가 없다. 처리한 기록에는 결과, 처리한 사람, 날짜, 메모가 나온다. 내용을 지운 기록에는 `내용을 지운 기록`만 있고 단추가 없다.
+- 처리한 기록에는 처리한 사람과 날짜가 나오고 `처리함으로 바꾸기`가 없다. 관리자에게는 `내용 지우기`가 있다. 내용을 지운 기록에는 `내용을 지운 기록`만 있고 단추가 없다.
 - 페이지는 `listReports`에 `visibleReportWhere`의 조건을 넘기고, `showAsker`는 관리자일 때만 `true`다.
 - `?status=x&page=0`이면 `status: "open"`, `page: 1`로 부른다.
-- 쪽이 둘 이상이면 `이전`, `다음` 링크가 `status`와 `query`를 유지한다.
+- 쪽이 둘 이상이면 `이전`, `다음` 링크가 `status`를 유지한다.
 - 스페이스 메뉴에 `틀린 답·못 찾은 질문`이 있고 이 화면에서 `aria-current="page"`다.
 
 - [ ] **Step 2: 실패를 확인한다** — `npx vitest run tests/answer-report-page.test.tsx`
-- [ ] **Step 3: 화면을 만든다.** 틀은 `orphan-pages/page.tsx`를 따르고, 줄은 `<details>`, 항목은 `<dl>`로 그린다. 날짜는 `formatEvalTime(date, timeZone).slice(0, 10)`, 쪽 나누기는 `.search-pagination`, 단추와 입력 칸은 `.btn`, `.btn-primary`, `.input`을 쓴다. 정렬 값:
+- [ ] **Step 3: 화면을 만든다.** 틀은 `orphan-pages/page.tsx`를 따르고, 줄은 `<details>`, 항목은 `<dl>`로 그린다. 날짜는 `formatEvalTime(date, timeZone).slice(0, 10)`, 쪽 나누기는 `.search-pagination`, 단추는 `.btn`, `.btn-primary`를 쓴다. 정렬 값:
   - 줄 머리: 4칸 `3.6rem minmax(0,1fr) auto 1rem`, 간격 `.9rem`, 좌우 안쪽 여백 0, 최소 높이 `3.6rem`
   - 펼친 내용: 왼쪽 여백 `4.5rem`(질문 글의 왼쪽 끝과 같다), `<dl>`은 `7rem minmax(0,1fr)`, 간격 `.7rem 1rem`
   - 값은 `white-space: pre-wrap; overflow-wrap: anywhere`
-  - 640px 이하: 펼친 내용의 왼쪽 여백 0, `<dl>` 한 칸, 날짜는 질문 아래 줄, 메모와 단추는 세로로
+  - 640px 이하: 펼친 내용의 왼쪽 여백 0, `<dl>` 한 칸, 날짜는 질문 아래 줄
   - 옆에 붙는 작은 글은 `var(--muted)`, `.82rem`, 본문 글꼴(`.meta`는 고정폭 글꼴이라 쓰지 않는다)
 - [ ] **Step 4: 통과를 확인한다** — 같은 명령 PASS, `npx tsc --noEmit` exit 0
 - [ ] **Step 5: 커밋** — `스페이스 메뉴에 틀린 답·못 찾은 질문 화면 추가`
 
 ---
 
-### Task 6: 운영자 화면
-
-**Files:**
-- Create: `src/app/eval/reports/page.tsx`
-- Modify: `src/components/EvalTabs.tsx` (탭 `{ id: "reports", href: "/eval/reports", label: "사용자 기록" }`), `src/components/AnswerReportList.tsx`(스페이스 이름과 보내기 폼)
-- Test: `tests/answer-report-page.test.tsx`(더함)
-
-**Interfaces:**
-- Consumes: 작업 4의 `assignReportAction`, 작업 5의 `AnswerReportList`
-
-`spaceKey: null`로 그리면 줄마다 질문 아래에 스페이스 이름(모르면 `스페이스 모름`)을 작은 글로 적는다. 스페이스 모름인 기록의 펼친 내용에는 `스페이스 키` 칸과 단추 `이 스페이스로 보내기`가 있다.
-목록 위의 링크 `모든 기록`, `스페이스 모름만`(`?unknown=1`)으로 거른다. 거른 상태는 탭과 쪽 링크에 유지된다.
-
-- [ ] **Step 1: 실패하는 테스트를 더한다**
-- 운영자가 아니면 `redirect:/denied`이고 `listReports`를 부르지 않는다.
-- `listReports`에 `where: {}`와 `showAsker: true`를 넘긴다. `?unknown=1`이면 `where: { spaceId: null }`이다.
-- 스페이스 모름인 줄에만 보내기 폼이 있다. 스페이스 화면(`spaceKey: "hr"`)에는 스페이스 이름도 보내기 폼도 없다.
-- 세 탭이 있고 `사용자 기록`이 `aria-current="page"`다. 있는 `/eval`, `/eval/settings` 테스트는 그대로 통과한다.
-- [ ] **Step 2: 실패를 확인하고, 만들고, 통과를 확인한다** — `npx vitest run tests/answer-report-page.test.tsx tests/eval-page.test.tsx tests/eval-settings-page.test.tsx`
-- [ ] **Step 3: 커밋** — `답변 측정에 사용자 기록 탭 추가`
-
----
-
-### Task 7: MCP 도구와 안내
+### Task 6: MCP 도구와 안내
 
 **Files:**
 - Modify: `mcp-server/src/tools.ts`(도구, "질문에 답할 때" 8번, 서버 버전), `mcp-server/src/notices.ts`(`searchNotices`), `mcp-server/package.json`과 `package-lock.json`(2.2.0), `mcp-server/README.md`(도구 표, "질문에 답할 때", 2.2.0 안내), `README.md`(API 목록 한 줄, 스페이스 화면 설명이 있으면 한 줄)
@@ -467,18 +431,18 @@ export function reportStatus(raw: string | string[] | undefined): ReportStatus; 
 
 - [ ] **Step 2: 실패를 확인한다** — `cd mcp-server && npm test` → 새 단언만 FAIL
 - [ ] **Step 3: 도구와 안내를 쓰고 통과를 확인한다** — `cd mcp-server && npm test` 전부 PASS, `npm run test:wiki-eval` 전부 PASS(측정의 도구 목록은 그대로다)
-- [ ] **Step 4: README를 고친다.** 도구 표의 `report_answer` 권한은 `viewer`, 읽기 전용 토큰으로도 쓸 수 있다고 적는다. 2.2.0은 위키를 먼저(또는 함께) 올려야 하고, 옛 위키에서는 이 도구만 404라고 적는다.
+- [ ] **Step 4: README를 고친다.** 도구 표의 `report_answer` 권한은 `viewer`, 읽기 전용 토큰으로도 쓸 수 있다고 적는다. 2.2.0은 위키를 먼저(또는 함께) 올려야 하고, 옛 위키에서는 이 도구만 404라고 적는다. 루트 `README.md`에는 집계 SQL을 돌리는 명령과 열의 뜻을 적는다.
 - [ ] **Step 5: 커밋** — `MCP에 report_answer 도구와 기록 안내 추가`
 
 ---
 
-### Task 8: 실제로 이어서 확인 (조정자)
+### Task 7: 실제로 이어서 확인 (조정자)
 
 **Files:** 고칠 것이 나오면 그 파일. 캡처는 `scripts/wiki-eval/.run/answer-reports/`(저장소에 올리지 않음).
 
 - [ ] **Step 1: 전체 테스트** — `npx tsc --noEmit`, `npx vitest run --testTimeout=30000`, `cd mcp-server && npm test`, `npm run test:wiki-eval`, DB 테스트. 모두 통과.
 - [ ] **Step 2: 복사본 DB로 3192번 서버를 띄우고 MCP로 남긴다.** 빌드한 `mcp-server`를 읽기 전용 토큰으로 띄워 `report_answer`를 부른다. 틀림(비공개 스페이스 문서 포함), 못 찾음, 스페이스 모름, 없는 문서, 같은 것 다시 보내기의 응답과 DB 줄을 본다. 토큰 값은 찍지 않는다.
 - [ ] **Step 3: 화면을 본다.** 운영자, 스페이스 관리자, 편집자, 읽기 권한자로 연다. 1728·1440·390px에서 질문 글, 항목 이름, 단추의 좌우 끝이 맞는지 좌표로 재고, 띄어쓰기 없는 1,000자 답에서 가로 넘침이 0인지 본다. 읽기 권한자가 받은 HTML 원문에 질문한 사람의 이름과 볼 수 없는 기록의 질문이 없는지 찾는다.
-- [ ] **Step 4: 처리를 끝까지 해 본다.** 처리, 이미 처리된 것 처리, 다시 열기, 내용 지우기(확인 창 취소와 확인), 스페이스로 보내기.
+- [ ] **Step 4: 처리를 끝까지 해 본다.** 처리, 이미 처리된 것 처리, 내용 지우기(확인 창 취소와 확인). 집계 SQL을 `psql`로 돌려 화면의 수와 맞는지 본다.
 - [ ] **Step 5: 시험용 스페이스, 사용자, 토큰, 기록을 지우고 내가 띄운 서버를 끈다.** 남은 줄 0개와 빈 포트를 확인한다.
 - [ ] **Step 6: 화면 캡처를 사용자에게 보낸다.**
