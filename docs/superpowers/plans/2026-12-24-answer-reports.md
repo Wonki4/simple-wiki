@@ -101,7 +101,7 @@ model AnswerReport {
   question     String
   answer       String
   correction   String?
-  // 읽은 문서가 있는 스페이스 id. 모두 읽을 수 있는 사람에게만 기록을 보인다.
+  // 답에 쓴 문서가 있는 스페이스 id. 모두 읽을 수 있는 사람에게만 기록을 보인다.
   // 스페이스가 지워져도 남아야 하므로 외래 키로 두지 않는다.
   readSpaceIds String[]
   // 종류·질문·답의 해시. 같은 것을 다시 보냈는지 가린다. 내용을 지우면 빈 글이 된다.
@@ -121,7 +121,7 @@ model AnswerReport {
   @@index([askerId, createdAt])
 }
 
-// 답할 때 읽은 문서와 그 버전
+// 답에 쓴 문서와 그때 읽은 버전. 열어 보기만 한 문서는 없다.
 model AnswerReportDocument {
   reportId String
   report   AnswerReport @relation(fields: [reportId], references: [id], onDelete: Cascade)
@@ -220,7 +220,7 @@ export async function saveAnswerReport(actor: ApiActor, input: AnswerReportInput
 ```
 
 `POST /api/answer-reports` → 201 `{ id, status: "recorded", message }`, 200 `{ id, status: "updated", message }`. `message`는 `기록했습니다. 사용자에게 한 줄로 알리세요.`
-오류 글: 404 `스페이스가 없습니다.`, 429 `하루에 남길 수 있는 기록(100개)을 넘었습니다.`, 400 `읽은 문서 목록에 고칠 것이 있습니다.`
+오류 글: 404 `스페이스가 없습니다.`, 429 `하루에 남길 수 있는 기록(100개)을 넘었습니다.`, 400 `답에 쓴 문서 목록에 고칠 것이 있습니다.`
 `reason`: `문서를 찾을 수 없습니다.` 또는 `그 버전이 없습니다.`
 
 - [ ] **Step 1: 실패하는 DB 테스트를 쓴다** — `e2e/answer-reports-db.spec.ts`
@@ -236,6 +236,7 @@ export async function saveAnswerReport(actor: ApiActor, input: AnswerReportInput
 | version이 없으면 지금 버전으로 적는다 | `(doc-a, 2)` |
 | 스페이스로 한정된 토큰은 스페이스가 채워지고, 아니면 모름으로 남는다 | `tokenScope.spaceId = a.id`, `space: null` → `spaceId === a.id`. 한정 없음 → `null` |
 | LLM Wiki 페이지는 뗀 slug와 붙은 slug를 모두 받고 문서와 헷갈리지 않는다 | a에 LLM Wiki 페이지 `wiki-운영`, 일반 문서 `wiki-안내`를 둔다. `{kind:"wiki", slug:"운영"}`과 `{kind:"wiki", slug:"wiki-운영"}`, `{kind:"document", slug:"wiki-운영"}`은 그 위키 페이지. `{kind:"document", slug:"wiki-안내"}`는 그 문서. `{kind:"wiki", slug:"안내"}`는 `문서를 찾을 수 없습니다.` |
+| 답에 쓴 문서가 없어도 남는다 | `not_found`, `documents: []` → `recorded`, `readSpaceIds`가 `[]`, 문서 줄 0개 |
 | 같은 문서와 버전을 두 번 보내면 하나로 남는다 | 문서 줄 1개 |
 | 24시간 안의 같은 질문과 답은 한 줄로 남고 맞다고 한 내용이 더해진다 | 둘째가 `updated`, 같은 id, `correction`이 채워짐. 셋째를 `correction` 없이 보내도 남아 있음 |
 | 다시 보낼 때 빠진 비공개 스페이스도 남는다 | 첫째 문서 b, 둘째 문서 a만 → `readSpaceIds`에 a와 b, 문서 줄 2개 |
@@ -296,11 +297,12 @@ export async function listReports(p: { where: Prisma.AnswerReportWhereInput; sta
 
 | 테스트 이름 | 단언 |
 |---|---|
-| 읽은 문서의 스페이스를 하나라도 못 읽으면 목록과 개수에서 빠진다 | `aViewer`: 줄 [R1], `counts.open === 1`. `asker`(a, b viewer): [R2, R1], 2. `aAdmin`: [R1], 1 |
+| 답에 쓴 문서의 스페이스를 하나라도 못 읽으면 목록과 개수에서 빠진다 | `aViewer`: 줄 [R1], `counts.open === 1`. `asker`(a, b viewer): [R2, R1], 2. `aAdmin`: [R1], 1 |
+| 답에 쓴 문서가 없는 기록은 그 스페이스를 읽을 수 있으면 보인다 | 스페이스 a, `documents: []`인 기록을 더하면 `aViewer`의 목록과 개수에 있다 |
 | 권한이 바뀌면 바로 바뀐다 | `aViewer`에게 b viewer를 주면 [R2, R1] |
-| 지워진 스페이스의 문서를 읽은 기록은 운영자만 본다 | b를 지움 → `asker` [R1], 운영자(`isWikiAdmin: true`) [R2, R1] |
+| 지워진 스페이스의 문서를 답에 쓴 기록은 운영자만 본다 | b를 지움 → `asker` [R1], 운영자(`isWikiAdmin: true`) [R2, R1] |
 | showAsker가 아니면 결과에 질문한 사람이 없다 | `"askerName" in row`가 `false`이고 `JSON.stringify(결과)`에 질문한 사람의 이름, 아이디, id가 없다. `showAsker`면 이름이 있다 |
-| 읽은 문서는 그때 버전으로 가는 링크와 지금 버전을 준다 | `{ title, version: 1, currentVersion: 2, href: "/s/<a>/doc-a/history/1" }`. 휴지통에 넣으면 `href: null` |
+| 답에 쓴 문서는 그때 버전으로 가는 링크와 지금 버전을 준다 | `{ title, version: 1, currentVersion: 2, href: "/s/<a>/doc-a/history/1" }`. 휴지통에 넣으면 `href: null` |
 | 없는 쪽은 마지막 쪽으로 맞춘다 | 51개일 때 `page: 999` → `page === 2`, 줄 1개. 0개면 `page === 1`, `totalPages === 1` |
 | 최신이 먼저 온다 | `createdAt` 내림차순, 같으면 `id` 내림차순 |
 
@@ -389,7 +391,7 @@ export function reportStatus(raw: string | string[] | undefined): ReportStatus; 
 
 - 제목 `틀린 답·못 찾은 질문`, 설명 `Claude가 틀리게 답했거나 답할 문서를 찾지 못한 질문입니다. 아는 내용이면 문서를 고치거나 새로 써 주세요.`
 - 탭 `처리 안 됨 N`, `처리함 N`. 종류 `틀림`, `못 찾음`. 없을 때 `아직 기록이 없습니다.`
-- 항목 이름 `답`, `맞다고 한 내용`, `읽은 문서`, `질문한 사람`, `처리`. 비어 있는 항목은 줄을 그리지 않는다. 문서는 `<제목> v3`, 바뀌었으면 옆에 `지금은 v5`, 휴지통이면 링크 없이 `휴지통에 있음`. 이름 옆에 `관리자에게만 보입니다`.
+- 항목 이름 `답`, `맞다고 한 내용`, `답에 쓴 문서`(목업에는 `읽은 문서`로 돼 있다. 이 이름을 쓴다), `질문한 사람`, `처리`. 비어 있는 항목은 줄을 그리지 않는다. 문서는 `<제목> v3`, 바뀌었으면 옆에 `지금은 v5`, 휴지통이면 링크 없이 `휴지통에 있음`. 이름 옆에 `관리자에게만 보입니다`.
 - 처리한 기록: `문서를 고쳤거나 새로 썼음 · 김○○ · 2026-12-24`와 메모, 단추 `다시 열기`. 내용을 지운 기록: 질문 자리에 `내용을 지운 기록`, 다시 열기와 지우기 없음.
 - 처리 폼: `처리 결과` 아래 라디오 셋(`document`, `llm`, `dismissed`, 처음에는 고르지 않은 상태, `required`), 메모 `메모 (선택)`(`maxLength` 500), 단추 `처리함으로 바꾸기`.
 - `내용 지우기`는 `canManage`일 때만. 확인 글 `질문과 답을 지웁니다. 되돌릴 수 없습니다. 지울까요?`
@@ -456,7 +458,7 @@ export function reportStatus(raw: string | string[] | undefined): ReportStatus; 
 `report-answer.test.mjs`(`timeline.test.mjs` 방식으로 `fetch`를 모의):
 - 인자를 모두 보내면 `POST /api/answer-reports`의 본문이 인자와 같다. `space`와 `correction`을 빼면 본문에도 키가 없다.
 - 400과 `invalidDocuments`가 오면 `isError`이고 글에 `HTTP 400`과 `문서를 찾을 수 없습니다.`가 있다.
-- 도구 설명에 `묻지 않고 기록한 뒤`, `읽은 문서와 검색 결과에서 보고 쓴 문서를 빠짐없이`, `질문한 사람의 이름`, `읽기 전용 토큰으로도`가 있다.
+- 도구 설명에 `묻지 않고 기록한 뒤`, `제목이나 내용이 들어간 문서를 빠짐없이`, `열어 봤지만 쓰지 않은 문서는 넣지 않습니다`, `상관없는 문서의 제목과 내용은 적지 않습니다`, `질문한 사람의 이름`, `읽기 전용 토큰으로도`가 있다.
 - `documents`가 없으면 `fetch`를 부르지 않고 오류다.
 
 `answer-rules.test.mjs`:
