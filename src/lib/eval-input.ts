@@ -69,13 +69,13 @@ const CELL_MAX = 500;
 // 점수표의 한 줄(제목, 질문 수, 뺀 질문, 메모, 경고). 뺀 질문은 종류마다 한 줄에 모두 적혀 길어질 수 있다.
 const LINE_MAX = 20_000;
 
-function len(text: string): number {
+export function len(text: string): number {
   return [...text].length;
 }
 
 // PostgreSQL의 text와 jsonb는 NUL(\u0000)과 짝 없는 서로게이트를 담지 못한다.
 // 담지 못하는 글이 들어오면 저장이 매번 실패하므로, 다듬기와 길이 검사 전에 걸러 낸다.
-function clean(text: string): string {
+export function clean(text: string): string {
   return text.replaceAll("\u0000", "").toWellFormed();
 }
 
