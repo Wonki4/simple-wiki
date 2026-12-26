@@ -4,7 +4,9 @@
   display: grid;
   grid-template-columns: 3.6rem minmax(0, 1fr) auto 1rem;
   gap: .9rem;
-  align-items: center;
+  /* 질문이 여러 줄이어도 종류와 날짜는 첫 줄에 맞춘다. */
+  align-items: first baseline;
+  align-content: center;
   min-height: 3.6rem;
   padding: .65rem 0;
   cursor: pointer;
@@ -17,7 +19,9 @@
   height: .45rem;
   border: solid var(--muted);
   border-width: 0 1.5px 1.5px 0;
+  align-self: start;
   justify-self: center;
+  margin-top: calc((1lh - .45rem) / 2);
   transform: translateY(-.12rem) rotate(45deg);
 }
 .row[open] > summary::after { transform: translateY(.12rem) rotate(225deg); }
@@ -61,7 +65,7 @@
 .clear button:hover { color: var(--danger); }
 
 @media (max-width: 640px) {
-  .row > summary { grid-template-columns: 3.6rem minmax(0, 1fr) 1rem; }
+  .row > summary { grid-template-columns: 3.6rem minmax(0, 1fr) 1rem; row-gap: .15rem; }
   .row time { grid-column: 2; grid-row: 2; }
   .body { padding-left: 0; }
   .body dl { grid-template-columns: minmax(0, 1fr); gap: .15rem; }

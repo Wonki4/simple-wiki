@@ -313,6 +313,15 @@ test.describe("보기", () => {
     expect(await documents()).toEqual([{ title: "제목 doc-a", version: 1, currentVersion: 2, href: null }]);
   });
 
+  withEnv("답에 쓴 문서는 제목 가나다순, 같은 문서는 버전순으로 준다", async (env) => {
+    for (const slug of ["출장", "국내-출장비-규정", "복리후생"]) await env.page(env.a.id, slug);
+    const documents = [doc(env.a, "출장"), doc(env.a, "doc-a", 2), doc(env.a, "국내-출장비-규정"), doc(env.a, "복리후생"), doc(env.a, "doc-a", 1)];
+    await saved(saveAnswerReport(actor(env.asker), input(env, { documents }), NOW));
+    const [row] = (await list(session(env.aViewer), env.a.id)).rows;
+    expect(row.documents.map((d) => `${d.title.replace("제목 ", "")} v${d.version}`))
+      .toEqual(["국내-출장비-규정 v1", "복리후생 v1", "출장 v1", "doc-a v1", "doc-a v2"]);
+  });
+
   withEnv("없는 쪽은 마지막 쪽으로 맞춘다", async (env) => {
     expect(await list(session(env.aViewer), env.a.id, { page: 999 }))
       .toEqual({ rows: [], page: 1, totalPages: 1, counts: { open: 0, done: 0 } });
