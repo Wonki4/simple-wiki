@@ -50,6 +50,13 @@ describe.each([
     expect(m.clearReport).not.toHaveBeenCalled();
   });
 
+  // 액션의 인자는 브라우저가 보낸다. 글자가 아닌 것(예: Prisma 조건)이 조건문에 들어가면 다른 기록까지 바뀐다.
+  it.each([[{ not: "" }], [["r1", "r2"]], [undefined]])("id가 글자가 아니면 아무것도 바꾸지 않는다: %j", async (id) => {
+    await expect(action("hr", id as never)).rejects.toThrow(`redirect:${URL}?notice=gone`);
+    expect(m.handleReport).not.toHaveBeenCalled();
+    expect(m.clearReport).not.toHaveBeenCalled();
+  });
+
   it.each(["already", "gone"])("결과가 %s이면 그대로 알린다", async (outcome) => {
     m[change].mockResolvedValue(outcome);
     await expect(action("hr", "r1")).rejects.toThrow(`redirect:${URL}?notice=${outcome}`);

@@ -353,6 +353,8 @@ test.describe("처리", () => {
     const where = await visibleReportWhere(session(env.aEditor), env.a.id);
     expect(await handleReport(where, r1, env.aEditor, later(3))).toBe("ok");
     expect(await handleReport(where, r1, env.aAdmin, later(4))).toBe("already");
+    // 단추를 두 번 누른 같은 사람에게는 "다른 사람이 처리했다"고 알리지 않는다.
+    expect(await handleReport(where, r1, env.aEditor, later(4))).toBe("ok");
     expect(await row(r1)).toMatchObject({ status: "done", handledById: env.aEditor, handledAt: later(3), clearedAt: null });
     const page = await list(session(env.aViewer), env.a.id, { status: "done" });
     expect(page.counts).toEqual({ open: 0, done: 1 });
@@ -387,6 +389,16 @@ test.describe("처리", () => {
     // 비공개 스페이스를 본 기록은 내용을 지운 뒤에도 같은 사람에게만 보인다.
     const seen = await list(session(env.aViewer), env.a.id, { status: "done" });
     expect(seen.rows.map((r) => [r.id, r.cleared])).toEqual([[r1, true]]);
+  });
+
+  withEnv("id 자리에 조건을 넣어도 다른 기록이 바뀌지 않는다", async (env) => {
+    await threeReports(env);
+    const before = await env.rows();
+    const where = await visibleReportWhere(session(env.aAdmin), env.a.id);
+    for (const change of [handleReport, clearReport]) {
+      await expect(change(where, { not: "" } as never, env.aAdmin, later(3))).rejects.toThrow();
+    }
+    expect(await env.rows()).toEqual(before);
   });
 
   withEnv("내용을 지운 기록은 같은 것을 다시 보내도 채워지지 않는다", async (env) => {
