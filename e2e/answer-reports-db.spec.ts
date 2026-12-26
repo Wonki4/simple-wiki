@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import type { ApiActor } from "../src/lib/api-actor";
 import type { AnswerReportInput, ReportDocumentInput } from "../src/lib/answer-report-input";
+import { clearReport, handleReport } from "../src/lib/answer-report-handle";
 import { listReports, visibleReportWhere, type ReportPage, type ReportStatus } from "../src/lib/answer-report-read";
 import { saveAnswerReport } from "../src/lib/answer-report-write";
 import { prisma } from "../src/lib/db";
@@ -340,5 +342,87 @@ test.describe("보기", () => {
       { ...same, id: `${mark}-0`, question: "나중", createdAt: later(1) },
     ] });
     expect(questions(await list(session(env.aViewer), env.a.id))).toEqual(["나중", "같은 때 2", "같은 때 1"]);
+  });
+});
+
+const row = (id: string) => prisma.answerReport.findUniqueOrThrow({ where: { id }, include: { documents: true } });
+
+test.describe("처리", () => {
+  withEnv("먼저 처리한 것이 남는다", async (env) => {
+    const { r1 } = await threeReports(env);
+    const where = await visibleReportWhere(session(env.aEditor), env.a.id);
+    expect(await handleReport(where, r1, env.aEditor, later(3))).toBe("ok");
+    expect(await handleReport(where, r1, env.aAdmin, later(4))).toBe("already");
+    expect(await row(r1)).toMatchObject({ status: "done", handledById: env.aEditor, handledAt: later(3), clearedAt: null });
+    const page = await list(session(env.aViewer), env.a.id, { status: "done" });
+    expect(page.counts).toEqual({ open: 0, done: 1 });
+    expect(page.rows[0]).toMatchObject({ status: "done", handledByName: expect.stringContaining("이름-a-editor"), handledAt: later(3) });
+  });
+
+  withEnv("볼 수 없는 기록과 다른 스페이스의 기록은 바뀌지 않는다", async (env) => {
+    const { r1, r2, r3 } = await threeReports(env);
+    const before = await env.rows();
+    const inA = await visibleReportWhere(session(env.aAdmin), env.a.id);
+    const inB = await visibleReportWhere(session(env.aAdmin, true), env.b.id);
+    for (const change of [handleReport, clearReport]) {
+      expect(await change(inA, r2, env.aAdmin, later(3))).toBe("gone");
+      expect(await change(inA, r3, env.aAdmin, later(3))).toBe("gone");
+      expect(await change(inA, randomUUID(), env.aAdmin, later(3))).toBe("gone");
+      expect(await change(inB, r1, env.aAdmin, later(3))).toBe("gone");
+    }
+    expect(await env.rows()).toEqual(before);
+  });
+
+  withEnv("내용을 지우면 글과 문서 목록이 비고 줄은 남는다", async (env) => {
+    const { r1, r2 } = await threeReports(env);
+    await prisma.answerReport.updateMany({ where: { id: { in: [r1, r2] } }, data: { correction: "12만 원" } });
+    const where = await visibleReportWhere(session(env.aAdmin, true), env.a.id);
+    await handleReport(where, r2, env.aEditor, later(3));
+    expect(await clearReport(where, r1, env.aAdmin, later(4))).toBe("ok");
+    expect(await clearReport(where, r2, env.aAdmin, later(4))).toBe("ok");
+    const empty = { question: "", answer: "", correction: null, fingerprint: "", documents: [], status: "done", askerId: env.asker, clearedAt: later(4) };
+    expect(await row(r1)).toMatchObject({ ...empty, readSpaceIds: [env.a.id], handledById: env.aAdmin, handledAt: later(4) });
+    expect(await row(r2)).toMatchObject({ ...empty, handledById: env.aEditor, handledAt: later(3) });
+    expect((await row(r2)).readSpaceIds.sort()).toEqual([env.a.id, env.b.id].sort());
+    // 비공개 스페이스를 본 기록은 내용을 지운 뒤에도 같은 사람에게만 보인다.
+    const seen = await list(session(env.aViewer), env.a.id, { status: "done" });
+    expect(seen.rows.map((r) => [r.id, r.cleared])).toEqual([[r1, true]]);
+  });
+
+  withEnv("내용을 지운 기록은 같은 것을 다시 보내도 채워지지 않는다", async (env) => {
+    const { r1 } = await threeReports(env);
+    const where = await visibleReportWhere(session(env.aAdmin), env.a.id);
+    expect(await clearReport(where, r1, env.aAdmin, later(3))).toBe("ok");
+    const again = await saved(saveAnswerReport(actor(env.asker), input(env, { question: "R1" }), later(4)));
+    expect(again.status).toBe("recorded");
+    expect(again.id).not.toBe(r1);
+    expect((await row(r1)).question).toBe("");
+    expect(await clearReport(where, r1, env.aAdmin, later(5))).toBe("already");
+    expect(await handleReport(where, r1, env.aAdmin, later(5))).toBe("already");
+    expect((await row(r1)).clearedAt).toEqual(later(3));
+  });
+
+  withEnv("집계의 수가 맞고 글과 이름이 없다", async (env) => {
+    const { r1, r2 } = await threeReports(env);
+    await saved(saveAnswerReport(actor(env.aViewer), input(env, { kind: "not_found", question: "R4", documents: [] }), later(2)));
+    const cleared = await saved(saveAnswerReport(actor(env.asker), input(env, { question: "R5" }), later(2)));
+    const where = await visibleReportWhere(session(env.aAdmin, true), env.a.id);
+    // R1: 처리하기 전에 처리한 사람이 그 스페이스의 문서를 저장했다. R2: 처리한 뒤에 저장했다.
+    const edit = (authorId: string, version: number, createdAt: Date) => prisma.pageRevision.create({
+      data: { pageId: env.docA.id, version, title: "t", content: "", authorId, createdAt },
+    });
+    await edit(env.aEditor, 3, later(3));
+    await handleReport(where, r1, env.aEditor, later(4));
+    await handleReport(where, r2, env.aAdmin, later(4));
+    await edit(env.aAdmin, 4, later(5));
+    await clearReport(where, cleared.id, env.aAdmin, later(6));
+
+    const sql = readFileSync("scripts/answer-reports-summary.sql", "utf8");
+    const summary = await prisma.$queryRawUnsafe<Record<string, unknown>[]>(sql);
+    const mine = summary.find((r) => r.space_key === env.a.key);
+    expect(mine).toEqual({ space_key: env.a.key, total: 3, wrong: 2, not_found: 1, askers: 2, done: 2, done_after_edit: 1 });
+    expect(summary.find((r) => r.space_key === "(스페이스 모름)")!.total).toBeGreaterThanOrEqual(1);
+    const totals = summary.map((r) => r.total as number);
+    expect(totals).toEqual([...totals].sort((x, y) => y - x));
   });
 });
