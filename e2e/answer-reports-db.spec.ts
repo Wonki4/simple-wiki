@@ -2,8 +2,10 @@ import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import type { ApiActor } from "../src/lib/api-actor";
 import type { AnswerReportInput, ReportDocumentInput } from "../src/lib/answer-report-input";
+import { listReports, visibleReportWhere, type ReportPage, type ReportStatus } from "../src/lib/answer-report-read";
 import { saveAnswerReport } from "../src/lib/answer-report-write";
 import { prisma } from "../src/lib/db";
+import type { SessionInfo } from "../src/lib/permissions";
 
 // DB만 쓰는 테스트다. 서버와 로그인이 필요 없다.
 test.afterAll(() => prisma.$disconnect());
@@ -231,5 +233,112 @@ test.describe("저장", () => {
       .toEqual({ ok: false, status: 429, error: "하루에 남길 수 있는 기록(100개)을 넘었습니다." });
     expect(await saveAnswerReport(actor(env.asker), input(env), later(1))).toEqual({ ok: true, id: first.id, status: "updated" });
     expect(await saveAnswerReport(actor(env.asker), input(env, { question: "새 질문" }), later(25))).toMatchObject({ status: "recorded" });
+  });
+});
+
+function session(userId: string, isWikiAdmin = false): SessionInfo {
+  return { userId, groups: [], isWikiAdmin };
+}
+async function list(
+  who: SessionInfo, spaceId: string, over: { status?: ReportStatus; page?: number; showAsker?: boolean } = {},
+): Promise<ReportPage> {
+  return listReports({ where: await visibleReportWhere(who, spaceId), status: "open", page: 1, showAsker: false, ...over });
+}
+const questions = (page: ReportPage) => page.rows.map((r) => r.question);
+
+// R1(스페이스 a, 문서 a), R2(스페이스 a, 문서 a와 b), R3(스페이스 모름)
+async function threeReports(env: Env) {
+  const r1 = await saved(saveAnswerReport(actor(env.asker), input(env, { question: "R1" }), NOW));
+  const r2 = await saved(saveAnswerReport(actor(env.asker), input(env, {
+    question: "R2", documents: [doc(env.a, "doc-a"), doc(env.b, "doc-b")],
+  }), later(1)));
+  const r3 = await saved(saveAnswerReport(actor(env.asker), input(env, { question: "R3", space: null }), later(2)));
+  return { r1: r1.id, r2: r2.id, r3: r3.id };
+}
+
+test.describe("보기", () => {
+  withEnv("답에 쓴 문서의 스페이스를 하나라도 못 읽으면 목록과 개수에서 빠진다", async (env) => {
+    await threeReports(env);
+    for (const [who, expected] of [
+      [env.aViewer, ["R1"]], [env.asker, ["R2", "R1"]], [env.aAdmin, ["R1"]],
+    ] as const) {
+      const page = await list(session(who), env.a.id);
+      expect(questions(page)).toEqual(expected);
+      expect(page.counts).toEqual({ open: expected.length, done: 0 });
+    }
+  });
+
+  withEnv("답에 쓴 문서가 없는 기록은 그 스페이스를 읽을 수 있으면 보인다", async (env) => {
+    await threeReports(env);
+    await saved(saveAnswerReport(actor(env.asker), input(env, { kind: "not_found", question: "R4", documents: [] }), later(3)));
+    const page = await list(session(env.aViewer), env.a.id);
+    expect(questions(page)).toEqual(["R4", "R1"]);
+    expect(page.counts.open).toBe(2);
+    expect(page.rows[0]).toMatchObject({ kind: "not_found", documents: [] });
+  });
+
+  withEnv("권한이 바뀌면 바로 바뀐다", async (env) => {
+    await threeReports(env);
+    await env.grant(env.aViewer, env.b.id, "viewer");
+    expect(questions(await list(session(env.aViewer), env.a.id))).toEqual(["R2", "R1"]);
+  });
+
+  withEnv("지워진 스페이스의 문서를 답에 쓴 기록은 운영자만 본다", async (env) => {
+    await threeReports(env);
+    await prisma.space.delete({ where: { id: env.b.id } });
+    expect(questions(await list(session(env.asker), env.a.id))).toEqual(["R1"]);
+    expect(questions(await list(session(env.aAdmin, true), env.a.id))).toEqual(["R2", "R1"]);
+  });
+
+  withEnv("showAsker가 아니면 결과에 질문한 사람이 없다", async (env) => {
+    await threeReports(env);
+    const hidden = await list(session(env.asker), env.a.id);
+    expect(hidden.rows).toHaveLength(2);
+    expect(hidden.rows.some((r) => "askerName" in r)).toBe(false);
+    const asker = await prisma.user.findUniqueOrThrow({ where: { id: env.asker } });
+    for (const secret of [asker.id, asker.name, asker.username!]) expect(JSON.stringify(hidden)).not.toContain(secret);
+    const shown = await list(session(env.aAdmin), env.a.id, { showAsker: true });
+    expect(shown.rows.map((r) => r.askerName)).toEqual([asker.name]);
+  });
+
+  withEnv("답에 쓴 문서는 그때 버전으로 가는 링크와 지금 버전을 준다", async (env) => {
+    await threeReports(env);
+    const documents = async () => (await list(session(env.aViewer), env.a.id)).rows[0].documents;
+    expect(await documents()).toEqual([
+      { title: "제목 doc-a", version: 1, currentVersion: 2, href: `/s/${env.a.key}/doc-a/history/1` },
+    ]);
+    await prisma.page.update({ where: { id: env.docA.id }, data: { deletedAt: NOW } });
+    expect(await documents()).toEqual([{ title: "제목 doc-a", version: 1, currentVersion: 2, href: null }]);
+  });
+
+  withEnv("없는 쪽은 마지막 쪽으로 맞춘다", async (env) => {
+    expect(await list(session(env.aViewer), env.a.id, { page: 999 }))
+      .toEqual({ rows: [], page: 1, totalPages: 1, counts: { open: 0, done: 0 } });
+    await prisma.answerReport.createMany({ data: Array.from({ length: 51 }, (_, i) => ({
+      kind: "wrong" as const, spaceId: env.a.id, askerId: env.asker, question: `q${i}`, answer: "a", readSpaceIds: [],
+      fingerprint: `f${i}`, createdAt: new Date(NOW.getTime() + i * 1000),
+    })) });
+    const last = await list(session(env.aViewer), env.a.id, { page: 999 });
+    expect([last.page, last.totalPages, last.counts.open, questions(last)]).toEqual([2, 2, 51, ["q0"]]);
+    expect((await list(session(env.aViewer), env.a.id)).rows).toHaveLength(50);
+  });
+
+  withEnv("스페이스를 모르는 기록은 목록에 없다", async (env) => {
+    await threeReports(env);
+    const operator = session(env.aAdmin, true);
+    const inA = await list(operator, env.a.id);
+    const inB = await list(operator, env.b.id);
+    expect([questions(inA), inA.counts.open, questions(inB), inB.counts.open]).toEqual([["R2", "R1"], 2, [], 0]);
+  });
+
+  withEnv("최신이 먼저 온다", async (env) => {
+    const same = { kind: "wrong" as const, spaceId: env.a.id, answer: "a", readSpaceIds: [], fingerprint: "f" };
+    const mark = randomUUID();
+    await prisma.answerReport.createMany({ data: [
+      { ...same, id: `${mark}-1`, question: "같은 때 1", createdAt: NOW },
+      { ...same, id: `${mark}-2`, question: "같은 때 2", createdAt: NOW },
+      { ...same, id: `${mark}-0`, question: "나중", createdAt: later(1) },
+    ] });
+    expect(questions(await list(session(env.aViewer), env.a.id))).toEqual(["나중", "같은 때 2", "같은 때 1"]);
   });
 });
