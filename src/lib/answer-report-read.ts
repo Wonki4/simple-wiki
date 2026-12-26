@@ -66,7 +66,6 @@ export async function listReports(p: {
       id: true, kind: true, question: true, answer: true, correction: true, createdAt: true,
       status: true, handledAt: true, clearedAt: true, handledBy: PERSON,
       documents: {
-        orderBy: [{ page: { title: "asc" } }, { pageId: "asc" }, { version: "asc" }],
         select: {
           version: true,
           page: { select: { title: true, slug: true, version: true, deletedAt: true, space: { select: { key: true } } } },
@@ -95,7 +94,7 @@ export async function listReports(p: {
         version,
         currentVersion: doc.version,
         href: doc.deletedAt ? null : `/s/${doc.space.key}/${encodeURIComponent(doc.slug)}/history/${version}`,
-      })),
+      })).sort((a, b) => a.title.localeCompare(b.title, "ko") || a.version - b.version),
       status: row.status,
       handledByName: row.status === "done" ? personName(row.handledBy) : null,
       handledAt: row.handledAt,
