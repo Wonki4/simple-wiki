@@ -66,6 +66,11 @@ async function findDocuments(
   return { used: [...used.values()], invalid };
 }
 
+// LLM이 읽는다. 틀린 줄을 빼고 다시 보내면 그 문서를 볼 수 없는 사람에게 기록이 보이므로, 고치는 법을 알려 준다.
+const INVALID_DOCUMENTS = "답에 쓴 문서 목록에 고칠 것이 있습니다. 목록에서 빼지 말고 space, slug, version, kind를 고쳐 다시 보내세요. "
+  + "LLM Wiki 도구로 읽은 페이지는 kind를 wiki로 보냅니다. "
+  + "그래도 찾을 수 없으면 question, answer, correction에서 그 문서의 제목과 내용을 지운 뒤 목록에서도 빼세요.";
+
 export async function saveAnswerReport(actor: ApiActor, input: AnswerReportInput, now: Date): Promise<SaveReportResult> {
   return prisma.$transaction(async (tx): Promise<SaveReportResult> => {
     let spaceId: string | null = null;
@@ -80,7 +85,7 @@ export async function saveAnswerReport(actor: ApiActor, input: AnswerReportInput
 
     const { used, invalid } = await findDocuments(tx, actor, input.documents);
     if (invalid.length > 0) {
-      return { ok: false, status: 400, error: "답에 쓴 문서 목록에 고칠 것이 있습니다.", invalidDocuments: invalid };
+      return { ok: false, status: 400, error: INVALID_DOCUMENTS, invalidDocuments: invalid };
     }
     const readSpaceIds = [...new Set(used.map((d) => d.spaceId))];
     const documents = used.map(({ pageId, version }) => ({ pageId, version }));

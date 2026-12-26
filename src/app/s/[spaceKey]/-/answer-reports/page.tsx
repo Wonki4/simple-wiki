@@ -2,7 +2,7 @@ import Link from "next/link";
 import { AnswerReportList, reportStatus } from "@/components/AnswerReportList";
 import { SpaceCollectionNav } from "@/components/SpaceCollectionNav";
 import { requireSpaceRole } from "@/lib/access";
-import { listReports, visibleReportWhere } from "@/lib/answer-report-read";
+import { listReports } from "@/lib/answer-report-read";
 import { evalTimeZone } from "@/lib/eval-time";
 import { hasRole } from "@/lib/permissions";
 import { parseSearchPage } from "@/lib/search";
@@ -19,7 +19,8 @@ export default async function AnswerReportsPage({ params, searchParams }: {
   const canManage = hasRole(role, "admin");
   const status = reportStatus(query.status);
   const data = await listReports({
-    where: await visibleReportWhere(session, space.id),
+    session,
+    spaceId: space.id,
     status,
     page: (typeof query.page === "string" ? parseSearchPage(query.page) : null) ?? 1,
     showAsker: canManage,
