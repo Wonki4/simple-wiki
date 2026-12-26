@@ -69,6 +69,7 @@ export function searchNotices(query: string, body: unknown): string[] {
     retry,
     // 개요는 LLM Wiki가 있는 스페이스에만 있다. 없는 스페이스에서 개요를 찾게 하면 "개요를 만들라"는 응답을 받는다.
     "그래도 없으면 다른 말(같은 뜻의 말, 영문·한글 표기, 줄임말)로 찾고, list_pages로 문서 제목을 훑으세요. LLM Wiki가 있는 스페이스면 개요(get_wiki_page의 role: \"overview\")도 확인하세요. 끝내 못 찾으면 \"찾지 못했습니다\"라고 답하고 찾아본 말을 밝히세요.",
+    "report_answer 도구가 있으면 그 질문을 기록하세요.",
   ].join(" ")];
 }
 
