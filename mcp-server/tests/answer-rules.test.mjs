@@ -119,6 +119,7 @@ test("검색 결과가 0건이면 다시 찾는 법을 안내한다", async t =>
     assert.ok(multi.notice[0].includes(phrase), phrase);
   assert.equal(multi.total, 0);
   const single = parse(await call("search_pages", { query: "없는말" }));
+  for (const { notice } of [multi, single]) assert.ok(notice[0].endsWith("report_answer 도구가 있으면 그 질문을 기록하세요."), notice[0]);
   assert.ok(single.notice[0].includes("\"찾지 못했습니다\"") && !single.notice[0].includes("\"없는말\""), single.notice[0]);
 });
 
@@ -154,6 +155,9 @@ test("안내문이 질문에 답하는 법을 LLM Wiki 쓰는 법보다 먼저 �
   const at = phrase => { const i = instructions.indexOf(phrase); assert.ok(i >= 0, phrase); return i; };
   assert.ok(at("권장 흐름") < at("질문에 답할 때"));
   assert.ok(at("질문에 답할 때") < at("\"위키\"라는 말"));
+  // 측정의 LLM은 이 안내문을 받지만 report_answer는 받지 못하므로 "있으면"이라고 쓴다.
+  const report = at("8. 기록: report_answer 도구가 있으면 씁니다.");
+  assert.ok(at("7. 답 끝에") < report && report < at("\"위키\"라는 말"));
   // 절 제목은 한 번만 나온다(옛 절이 남아 있지 않다). 다른 문장 안에 든 같은 말은 세지 않는다.
   assert.equal(instructions.split("\n").filter(line => line === "질문에 답할 때").length, 1);
   for (const phrase of ["낱말 한두 개로 짧게", "문장으로 검색하면 대개 결과가 없습니다", "그 문장이 인용한 원문(각주나 [[문서 제목]] 링크가 가리키는 문서)을 get_page로", "changed가 true인 원문은 반드시",

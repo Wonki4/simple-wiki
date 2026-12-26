@@ -24,6 +24,7 @@
 - **LLM Wiki 갱신** — 위키 페이지는 위키 MCP 서버로만 만들며, 사람은 웹 편집기에서 고치고 이전 버전을 복원할 수 있습니다. 에이전트는 먼저 "작성 규칙" 페이지를 읽고 그 규칙대로 씁니다. 규칙은 웹에서 고칠 수 있습니다. 편집 권한이 있고 확인할 것이 있으면(둘 중 하나라도 0이 아니면) 탭 위에 `반영 안 된 원문 N개 · 원문이 바뀐 페이지 M개` 줄이 나오고, 요청 복사 버튼으로 에이전트에게 보낼 요청문을 복사합니다. 사용법은 [`mcp-server/README.md`](mcp-server/README.md#llm-wiki)를 봅니다.
 - **옛 LLM Wiki 주제 데이터** — 이전 버전의 "주제"(항목·본문)는 위키 페이지로 변환하지 않고, 업그레이드할 때 마이그레이션이 지웁니다. 원문 문서는 그대로 남고 위키 페이지는 에이전트에게 "위키 만들어줘"로 새로 요청합니다. 웹과 원격(HTTP) MCP 서버는 2.0.0 이상으로 함께 올리고(롤링 배포 금지), stdio로 설치한 서버는 각자 PC에서 올립니다. 옛 주제 API는 410과 업그레이드 안내를 돌려줍니다.
 - **변경 이력** — **스페이스 메뉴 → 변경 이력**에서 기간별 논의·결정과 문서·댓글 이력을 살펴봅니다. 에이전트가 `save_page_timeline`으로 기록한 항목과 기존 타임라인 링크를 계속 사용할 수 있습니다.
+- **틀린 답·못 찾은 질문** — MCP로 연결한 에이전트가 사용자가 틀렸다고 한 답과 답할 문서를 못 찾은 질문을 남깁니다. **스페이스 메뉴 → 틀린 답·못 찾은 질문**에서 보고, 문서를 고치거나 새로 쓴 뒤 편집자가 "처리함으로 바꾸기"를 누릅니다. 기록은 답에 쓴 문서를 모두 읽을 수 있는 사람에게만 보이고, 질문한 사람의 이름은 스페이스 관리자와 전체 관리자에게만 보입니다. 질문에 개인정보가 들어갔으면 관리자가 "내용 지우기"로 지웁니다. 어느 스페이스의 질문인지 모르는 기록은 화면에 나오지 않고 아래 집계에만 나옵니다.
 - **API · 개인 액세스 토큰(PAT) · MCP 서버** — LLM이 위키를 읽고(검색/조회) 쓸(생성/수정) 수 있음. → [`mcp-server/`](mcp-server/README.md)
 
 ## 기술 스택
@@ -89,8 +90,25 @@ Keycloak 관리 콘솔: http://localhost:8080 (admin/admin)
   - `POST /api/spaces/{key}/pages` · `PUT .../{slug}` · `DELETE .../{slug}` (editor)
   - `PUT /api/spaces/{key}/pages/{slug}/html` (editor) — `{ "baseVersion": 3, "html": "<h1>보고서</h1>" }`. HTML은 UTF-8 기준 최대 512 KiB입니다. 최신 원문 버전과 다르면 409를 반환합니다. 성공하면 HTML을 저장하고 `baseVersion`과 HTML Viewer 주소인 `previewUrl`을 반환합니다. 같은 문서에 다시 저장하면 이전 HTML을 교체합니다. 링크를 열려면 문서 열람 권한이 필요합니다.
   - `GET /api/search?q=배포&space=eng&page=2` — `space` 생략 시 읽을 수 있는 전체 스페이스. 페이지당 50건이며 `results`와 함께 `page`, `pageSize`, `total`, `totalPages`를 반환합니다. 범위를 넘긴 페이지는 마지막 페이지로 맞춥니다.
-- **MCP 서버**: `list_spaces`·`list_pages`·`search_pages`·`get_page`·`create_page`·`update_page`·`delete_page` 도구 제공.
+  - `POST /api/answer-reports` (viewer, 읽기 전용 토큰도 가능) — 틀린 답이나 못 찾은 질문을 남깁니다. `{ "kind": "wrong", "question": "…", "answer": "…", "documents": [{ "space": "hr", "slug": "출장비-규정", "version": 3 }], "space": "hr", "correction": "…" }`. `kind`는 `wrong` 또는 `not_found`, `space`와 `correction`은 생략할 수 있습니다. `documents`에 없는 문서나 읽을 수 없는 문서가 있으면 저장하지 않고 400과 `invalidDocuments`를 반환합니다.
+- **MCP 서버**: `list_spaces`·`list_pages`·`search_pages`·`get_page`·`create_page`·`update_page`·`delete_page`·`report_answer` 등 도구 제공.
   로컬(stdio) / 원격(streamable-http) 모두 지원. 설치·등록은 [`mcp-server/README.md`](mcp-server/README.md).
+
+### 기록 집계
+
+틀린 답·못 찾은 질문이 스페이스마다 얼마나 쌓이고 처리됐는지 봅니다. 질문, 답, 사람 이름은 나오지 않습니다.
+
+```bash
+docker compose exec -T postgres psql -U wiki -d wiki < scripts/answer-reports-summary.sql
+```
+
+| 열 | 뜻 |
+|---|---|
+| `space_key` | 스페이스 키. 어느 스페이스의 질문인지 모르는 기록은 `(스페이스 모름)` |
+| `total` · `wrong` · `not_found` | 기록 수, 그중 틀린 답과 못 찾은 질문. 내용을 지운 기록은 세지 않습니다 |
+| `askers` | 질문한 사람 수 |
+| `done` | 처리한 수 |
+| `done_after_edit` | 처리한 수 가운데, 기록이 남은 뒤부터 처리할 때까지 처리한 사람이 그 스페이스의 문서를 저장한 수. 그 기록 때문에 고쳤는지는 알 수 없는 어림값입니다 |
 
 ## 테스트
 

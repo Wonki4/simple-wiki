@@ -27,6 +27,7 @@ export const SERVER_INSTRUCTIONS = `이 서버는 사내 마크다운 위키(sim
 5. 문서끼리 내용이 다르거나 위키 페이지에 "충돌:" 표시가 있으면 한쪽을 고르지 않습니다. 양쪽 내용을 각각 문서 제목, 날짜와 함께 보여 줍니다. 어느 쪽이 나중인지 원문에서 분명하면 그것도 알립니다.
 6. 못 찾았을 때: "없다"고 답하기 전에 낱말을 하나로 줄이거나 다른 말(같은 뜻의 말, 영문·한글 표기, 줄임말, 조사를 뗀 말)로 다시 검색하고, list_pages로 문서 제목을 훑습니다. 스페이스에 LLM Wiki가 있으면 개요와 list_wiki_pages에서도 관련 주제를 찾습니다. 그래도 없으면 추측하지 않고, "없습니다"가 아니라 "찾지 못했습니다"라고 답합니다. 어떤 말로 찾아봤는지 밝히고, 어떤 문서가 있으면 답할 수 있는지 말합니다.
 7. 답 끝에 근거로 읽은 문서의 제목을 적습니다. 위키에 없는 내용을 자신의 지식으로 채웠으면 위키에 있는 내용과 구분해 적습니다.
+8. 기록: report_answer 도구가 있으면 씁니다. 사용자가 답이 틀렸다고 하면 원문을 다시 확인해 답하고, 틀렸다고 한 답을 report_answer(kind: "wrong")로 남깁니다. 다시 한 답도 틀렸다고 하면 그것도 남깁니다. 6번까지 해도 못 찾았으면 report_answer(kind: "not_found")로 남깁니다. 기록했다고 한 줄로 알립니다. 사용자가 맞다고 한 내용은 기록에만 넣고, 문서에는 사용자가 요청할 때만 씁니다.
 - 도구 응답에 notice가 있으면 먼저 읽고 따릅니다.
 - 여러 페이지를 종합한 답이 다시 쓸 만하면 페이지로 남길지 사용자에게 제안합니다.
 
@@ -277,7 +278,7 @@ export function createWikiMcpServer(token: string, baseUrl: string, publicUrl = 
   const wikiPagesPath = (space: string) => `/api/spaces/${encodeURIComponent(space)}/wiki-pages`;
 
   const server = new McpServer(
-    { name: "simple-wiki", version: "2.1.0" },
+    { name: "simple-wiki", version: "2.2.0" },
     { instructions: SERVER_INSTRUCTIONS },
   );
 
@@ -569,6 +570,30 @@ export function createWikiMcpServer(token: string, baseUrl: string, publicUrl = 
       const previewUrl = browserBase.href.replace(/\/$/, "") + previewPath;
       return toResult({ ...result, data: { baseVersion, previewUrl } });
     },
+  );
+
+  server.registerTool(
+    "report_answer",
+    {
+      title: "틀린 답·못 찾은 질문 기록",
+      description:
+        "이 위키로 답한 것을 사용자가 틀렸다고 했을 때(kind: \"wrong\"), 또는 찾는 법을 다 써 봤는데 답할 문서를 찾지 못했을 때(kind: \"not_found\") 그 질문을 기록합니다. 사람이 기록을 보고 문서를 고치거나 새로 씁니다. 기록해도 되는지 묻지 않고 기록한 뒤, 답에 \"위키에 기록했습니다\"라고 한 줄로 알립니다. 사용자가 기록하지 말라고 했으면 기록하지 않습니다. 틀렸다는 말이 맞는지 따지지 말고 그대로 남깁니다. documents에는 여기에 적는 질문이나 답에 제목이나 내용이 들어간 문서를 빠짐없이 넣습니다. 검색 결과만 보고 쓴 문서도 넣습니다. 열어 봤지만 쓰지 않은 문서는 넣지 않습니다. 이 목록의 문서를 모두 볼 수 있는 사람에게만 기록이 보입니다. not_found의 answer에는 무엇을 못 찾았는지와 찾아본 말을 적고, 질문과 상관없는 문서의 제목과 내용은 적지 않습니다. 위키 문서로 답할 일이 아닌 질문(일반 상식, 잡담)은 기록하지 않습니다. 질문한 사람의 이름, 비밀번호나 주민등록번호 같은 개인정보는 빼고 적습니다. 질문한 사람은 서버가 로그인 정보로 적습니다. 읽기 전용 토큰으로도 쓸 수 있습니다.",
+      // 글자 수 한도는 서버가 확인한다(zod의 max는 글자가 아니라 UTF-16 단위로 센다).
+      inputSchema: {
+        kind: z.enum(["wrong", "not_found"]).describe("wrong(틀림) 또는 not_found(못 찾음)"),
+        question: z.string().describe("사용자의 질문. 앞 대화를 몰라도 뜻이 통하게 씁니다. 질문한 사람의 이름은 넣지 않습니다. 2,000자까지"),
+        answer: z.string().describe("사용자에게 한 답. wrong이면 틀렸다고 한 그 답, not_found면 무엇을 못 찾았는지와 찾아본 말. 20,000자까지"),
+        documents: z.array(z.object({
+          space: z.string().describe("스페이스 키"),
+          slug: z.string().describe("문서 slug"),
+          version: z.number().int().optional().describe("읽은 버전. 검색 결과만 본 문서면 뺍니다"),
+          kind: z.enum(["document", "wiki"]).optional().describe("LLM Wiki 도구로 읽은 페이지면 wiki. 기본은 document"),
+        })).describe("답에 쓴 문서. question, answer, correction에 제목이나 내용이 들어간 문서를 빠짐없이 넣습니다. 열어 봤지만 쓰지 않은 문서는 넣지 않습니다. 50개까지. 없으면 []"),
+        space: z.string().optional().describe("질문과 가장 관련 있는 스페이스의 키. 못 찾았어도 그 일을 맡을 만한 스페이스가 있으면 넣습니다. 짐작할 수 없으면 뺍니다. 빼면 스페이스의 목록에 나오지 않습니다"),
+        correction: z.string().optional().describe("사용자가 맞다고 말한 내용. 5,000자까지"),
+      },
+    },
+    async (report) => toResult(await api("/api/answer-reports", { method: "POST", body: JSON.stringify(report) })),
   );
 
   server.registerTool(
