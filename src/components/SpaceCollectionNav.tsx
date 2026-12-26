@@ -8,6 +8,7 @@ const views = [
 ] as const;
 const tools = [
   ["timeline", "변경 이력"],
+  ["answer-reports", "틀린 답·못 찾은 질문"],
   ["broken-links", "깨진 위키링크"],
   ["orphan-pages", "고아 문서"],
   ["trash", "휴지통"],
