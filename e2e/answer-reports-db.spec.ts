@@ -127,7 +127,7 @@ test.describe("저장", () => {
     await prisma.page.update({ where: { id: trashed.id }, data: { deletedAt: NOW } });
     const documents = [doc(env.a, "none"), doc(env.b, "doc-b"), doc(env.a, "trashed", null), doc(env.a, "doc-a")];
     expect(await saveAnswerReport(actor(env.aViewer), input(env, { documents }), NOW)).toEqual({
-      ok: false, status: 400, error: "답에 쓴 문서 목록에 고칠 것이 있습니다.",
+      ok: false, status: 400, error: expect.stringContaining("목록에서 빼지 말고"),
       invalidDocuments: documents.slice(0, 3).map(({ space, slug, version }) => ({ space, slug, version, reason: NOT_FOUND })),
     });
     expect(await env.rows()).toEqual([]);
@@ -244,7 +244,7 @@ function session(userId: string, isWikiAdmin = false): SessionInfo {
 async function list(
   who: SessionInfo, spaceId: string, over: { status?: ReportStatus; page?: number; showAsker?: boolean } = {},
 ): Promise<ReportPage> {
-  return listReports({ where: await visibleReportWhere(who, spaceId), status: "open", page: 1, showAsker: false, ...over });
+  return listReports({ session: who, spaceId, status: "open", page: 1, showAsker: false, ...over });
 }
 const questions = (page: ReportPage) => page.rows.map((r) => r.question);
 
@@ -311,6 +311,29 @@ test.describe("보기", () => {
     ]);
     await prisma.page.update({ where: { id: env.docA.id }, data: { deletedAt: NOW } });
     expect(await documents()).toEqual([{ title: "제목 doc-a", version: 1, currentVersion: 2, href: null }]);
+  });
+
+  withEnv("목록을 여는 사이에 저장된 비공개 기록이 그 한 번에도 새지 않는다", async (env) => {
+    await saved(saveAnswerReport(actor(env.asker), input(env), NOW));
+    // 권한 표를 잠가, 목록이 "못 읽는 스페이스"를 고른 뒤 기록을 읽기 전에 멈추게 한다.
+    let opening: ReturnType<typeof list> | undefined;
+    await prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`LOCK TABLE "SpacePermission" IN ACCESS EXCLUSIVE MODE`;
+      opening = list(session(env.aViewer), env.a.id);
+      await expect.poll(async () => {
+        const [row] = await tx.$queryRaw<{ n: number }[]>`
+          SELECT count(*)::int AS n FROM pg_locks WHERE NOT granted AND relation = '"SpacePermission"'::regclass`;
+        return row.n;
+      }).toBeGreaterThan(0);
+      await prisma.answerReport.create({ data: {
+        kind: "wrong", spaceId: env.a.id, askerId: env.asker, question: "비공개 내용", answer: "비공개 답",
+        readSpaceIds: [env.b.id], fingerprint: randomUUID(), createdAt: later(1),
+      } });
+    }, { timeout: 20_000 });
+    const page = await opening!;
+    expect(questions(page)).toEqual(["숙박비 한도가 얼마야?"]);
+    expect(page.counts.open).toBe(1);
+    expect(questions(await list(session(env.aViewer), env.a.id))).toEqual(["숙박비 한도가 얼마야?"]);
   });
 
   withEnv("답에 쓴 문서는 제목 가나다순, 같은 문서는 버전순으로 준다", async (env) => {

@@ -7,9 +7,9 @@ vi.mock("next/link", () => ({
     createElement("a", { href, ...rest }, children as never),
   useLinkStatus: () => ({ pending: false }),
 }));
-const m = vi.hoisted(() => ({ requireSpaceRole: vi.fn(), visibleReportWhere: vi.fn(), listReports: vi.fn() }));
+const m = vi.hoisted(() => ({ requireSpaceRole: vi.fn(), listReports: vi.fn() }));
 vi.mock("@/lib/access", () => ({ requireSpaceRole: m.requireSpaceRole }));
-vi.mock("@/lib/answer-report-read", () => ({ visibleReportWhere: m.visibleReportWhere, listReports: m.listReports }));
+vi.mock("@/lib/answer-report-read", () => ({ listReports: m.listReports }));
 vi.mock("@/actions/answer-reports", () => ({ handleReportAction: vi.fn(), clearReportAction: vi.fn() }));
 
 import AnswerReportsPage from "@/app/s/[spaceKey]/-/answer-reports/page";
@@ -144,34 +144,31 @@ describe("AnswerReportList", () => {
 
 describe("스페이스 화면", () => {
   const session = { userId: "u1", groups: [], isWikiAdmin: false };
-  const where = { spaceId: "s1" };
   beforeEach(() => {
     vi.clearAllMocks();
     m.requireSpaceRole.mockResolvedValue({ session, space: { id: "s1", key: "hr", name: "인사" }, role: "viewer" });
-    m.visibleReportWhere.mockResolvedValue(where);
     m.listReports.mockResolvedValue(data([row()]));
   });
   const open = async (searchParams: Record<string, string | string[]> = {}) => renderToStaticMarkup(
     await AnswerReportsPage({ params: Promise.resolve({ spaceKey: "hr" }), searchParams: Promise.resolve(searchParams) }),
   );
 
-  it("볼 수 있는 기록의 조건을 넘기고, 이름은 관리자일 때만 부른다", async () => {
+  it("보는 사람과 스페이스를 넘기고, 이름은 관리자일 때만 부른다", async () => {
     for (const [role, showAsker] of [["viewer", false], ["editor", false], ["admin", true]] as const) {
       m.requireSpaceRole.mockResolvedValue({ session, space: { id: "s1", key: "hr", name: "인사" }, role });
       await open();
       expect(m.requireSpaceRole).toHaveBeenLastCalledWith("hr", "viewer");
-      expect(m.visibleReportWhere).toHaveBeenLastCalledWith(session, "s1");
-      expect(m.listReports).toHaveBeenLastCalledWith({ where, status: "open", page: 1, showAsker });
+      expect(m.listReports).toHaveBeenLastCalledWith({ session, spaceId: "s1", status: "open", page: 1, showAsker });
     }
   });
 
   it("이상한 상태와 쪽 번호로 열어도 첫 쪽을 보인다", async () => {
     for (const query of [{ status: "x", page: "0" }, { status: ["done", "open"], page: ["2", "3"] }, { page: "abc" }]) {
       await open(query as Record<string, string | string[]>);
-      expect(m.listReports).toHaveBeenLastCalledWith({ where, status: "open", page: 1, showAsker: false });
+      expect(m.listReports).toHaveBeenLastCalledWith({ session, spaceId: "s1", status: "open", page: 1, showAsker: false });
     }
     await open({ status: "done", page: "3" });
-    expect(m.listReports).toHaveBeenLastCalledWith({ where, status: "done", page: 3, showAsker: false });
+    expect(m.listReports).toHaveBeenLastCalledWith({ session, spaceId: "s1", status: "done", page: 3, showAsker: false });
   });
 
   it("제목과 설명이 있고, 스페이스 메뉴에서 지금 화면으로 표시된다", async () => {
