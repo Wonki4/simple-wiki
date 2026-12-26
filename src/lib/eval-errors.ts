@@ -1,7 +1,7 @@
-// 측정 API에서 알 수 없는 오류가 났을 때의 응답. 오류의 글, meta, 스택, 요청 본문에는 질문과 답의 글이
+// 측정 API와 기록 API에서 알 수 없는 오류가 났을 때의 응답. 오류의 글, meta, 스택, 요청 본문에는 질문과 답의 글이
 // 섞일 수 있으므로 로그에는 Prisma 오류 코드(P1234)나 오류의 생성자 이름만 남긴다.
-export function evalServerError(error: unknown): Response {
-  console.error("[eval] 저장 실패:", errorCode(error));
+export function evalServerError(error: unknown, label = "eval"): Response {
+  console.error(`[${label}] 저장 실패:`, errorCode(error));
   return Response.json({ error: "저장하지 못했습니다." }, { status: 500 });
 }
 
