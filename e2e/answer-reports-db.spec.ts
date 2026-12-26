@@ -1,0 +1,235 @@
+import { randomUUID } from "node:crypto";
+import { expect, test } from "@playwright/test";
+import type { ApiActor } from "../src/lib/api-actor";
+import type { AnswerReportInput, ReportDocumentInput } from "../src/lib/answer-report-input";
+import { saveAnswerReport } from "../src/lib/answer-report-write";
+import { prisma } from "../src/lib/db";
+
+// DB만 쓰는 테스트다. 서버와 로그인이 필요 없다.
+test.afterAll(() => prisma.$disconnect());
+
+const NOW = new Date("2026-12-24T03:00:00Z");
+const HOUR = 60 * 60 * 1000;
+const NOT_FOUND = "문서를 찾을 수 없습니다.";
+
+async function setup() {
+  const mark = randomUUID();
+  const spaces: string[] = [];
+  const users: string[] = [];
+  async function space(name: string) {
+    const row = await prisma.space.create({ data: { key: `reports-${name}-${mark}`, name: `기록 ${name}`, visibility: "restricted" } });
+    spaces.push(row.id);
+    return row;
+  }
+  async function grant(userId: string, spaceId: string, role: "viewer" | "editor" | "admin") {
+    await prisma.spacePermission.create({ data: { spaceId, subjectType: "user", subjectRef: userId, role } });
+  }
+  async function user(label: string, ...roles: [string, "viewer" | "editor" | "admin"][]) {
+    const id = `${label}-${mark}`;
+    await prisma.user.create({ data: { id, name: `이름-${label}-${mark}`, username: `아이디-${label}-${mark}` } });
+    users.push(id);
+    for (const [spaceId, role] of roles) await grant(id, spaceId, role);
+    return id;
+  }
+  async function page(spaceId: string, slug: string, versions = 1, kind: "document" | "wiki" = "document") {
+    return prisma.page.create({ data: {
+      spaceId, slug, title: `제목 ${slug}`, kind, version: versions,
+      createdById: mark, updatedById: mark,
+      revisions: { create: Array.from({ length: versions }, (_, i) => ({
+        version: i + 1, title: `제목 ${slug}`, content: "", authorId: mark, createdAt: new Date(NOW.getTime() - 48 * HOUR),
+      })) },
+    } });
+  }
+  const a = await space("a");
+  const b = await space("b");
+  const asker = await user("asker", [a.id, "viewer"], [b.id, "viewer"]);
+  const aViewer = await user("a-viewer", [a.id, "viewer"]);
+  const aEditor = await user("a-editor", [a.id, "editor"]);
+  const aAdmin = await user("a-admin", [a.id, "admin"]);
+  const docA = await page(a.id, "doc-a", 2);
+  const docB = await page(b.id, "doc-b", 1);
+  return {
+    a, b, asker, aViewer, aEditor, aAdmin, docA, docB, page, grant,
+    rows: () => prisma.answerReport.findMany({
+      where: { askerId: { in: users } }, include: { documents: true }, orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    }),
+    cleanup: async () => {
+      // 스페이스를 모르는 기록은 스페이스를 지워도 남으므로 먼저 지운다.
+      await prisma.answerReport.deleteMany({ where: { OR: [{ askerId: { in: users } }, { spaceId: { in: spaces } }] } });
+      await prisma.space.deleteMany({ where: { id: { in: spaces } } });
+      await prisma.user.deleteMany({ where: { id: { in: users } } });
+    },
+  };
+}
+type Env = Awaited<ReturnType<typeof setup>>;
+
+function withEnv(name: string, run: (env: Env) => Promise<void>) {
+  test(name, async () => {
+    const env = await setup();
+    try {
+      await run(env);
+    } finally {
+      await env.cleanup();
+    }
+  });
+}
+
+function actor(userId: string, over: Partial<ApiActor> = {}): ApiActor {
+  return {
+    userId, groups: [], isWikiAdmin: false, via: "token", tokenName: "t", tokenId: "t",
+    tokenScope: { readOnly: true, spaceId: null }, ...over,
+  };
+}
+function doc(space: { key: string }, slug: string, version: number | null = 1, kind: "document" | "wiki" = "document"): ReportDocumentInput {
+  return { space: space.key, slug, version, kind };
+}
+function input(env: Env, over: Partial<AnswerReportInput> = {}): AnswerReportInput {
+  return {
+    kind: "wrong", question: "숙박비 한도가 얼마야?", answer: "10만 원입니다.", space: env.a.key, correction: null,
+    documents: [doc(env.a, "doc-a")], ...over,
+  };
+}
+async function saved(result: ReturnType<typeof saveAnswerReport>) {
+  const r = await result;
+  if (!r.ok) throw new Error(`저장되지 않음: ${JSON.stringify(r)}`);
+  return r;
+}
+const later = (hours: number) => new Date(NOW.getTime() + hours * HOUR);
+
+test.describe("저장", () => {
+  withEnv("읽기 전용 토큰의 읽기 권한자도 남기고 질문한 사람은 토큰의 사용자다", async (env) => {
+    expect(await saveAnswerReport(actor(env.asker), input(env), NOW)).toMatchObject({ ok: true, status: "recorded" });
+    const [row, ...rest] = await env.rows();
+    expect(rest).toEqual([]);
+    expect(row).toMatchObject({
+      kind: "wrong", spaceId: env.a.id, askerId: env.asker, question: "숙박비 한도가 얼마야?", answer: "10만 원입니다.",
+      correction: null, readSpaceIds: [env.a.id], status: "open", handledById: null, clearedAt: null, createdAt: NOW,
+    });
+    expect(row.documents.map((d) => [d.pageId, d.version])).toEqual([[env.docA.id, 1]]);
+  });
+
+  withEnv("읽을 수 없거나 없는 스페이스는 404이고 저장되지 않는다", async (env) => {
+    const hidden = await saveAnswerReport(actor(env.aViewer), input(env, { space: env.b.key }), NOW);
+    const missing = await saveAnswerReport(actor(env.aViewer), input(env, { space: `none-${randomUUID()}` }), NOW);
+    expect(hidden).toEqual({ ok: false, status: 404, error: "스페이스가 없습니다." });
+    expect(missing).toEqual(hidden);
+    const outOfScope = actor(env.asker, { tokenScope: { readOnly: true, spaceId: env.b.id } });
+    expect(await saveAnswerReport(outOfScope, input(env), NOW)).toEqual(hidden);
+    expect(await env.rows()).toEqual([]);
+  });
+
+  withEnv("없는 문서, 읽을 수 없는 문서, 휴지통 문서는 이유가 같다", async (env) => {
+    const trashed = await env.page(env.a.id, "trashed");
+    await prisma.page.update({ where: { id: trashed.id }, data: { deletedAt: NOW } });
+    const documents = [doc(env.a, "none"), doc(env.b, "doc-b"), doc(env.a, "trashed", null), doc(env.a, "doc-a")];
+    expect(await saveAnswerReport(actor(env.aViewer), input(env, { documents }), NOW)).toEqual({
+      ok: false, status: 400, error: "답에 쓴 문서 목록에 고칠 것이 있습니다.",
+      invalidDocuments: documents.slice(0, 3).map(({ space, slug, version }) => ({ space, slug, version, reason: NOT_FOUND })),
+    });
+    expect(await env.rows()).toEqual([]);
+  });
+
+  withEnv("읽을 수 있는 문서의 없는 버전은 그렇다고 알린다", async (env) => {
+    expect(await saveAnswerReport(actor(env.asker), input(env, { documents: [doc(env.a, "doc-a", 9)] }), NOW)).toMatchObject({
+      ok: false, status: 400,
+      invalidDocuments: [{ space: env.a.key, slug: "doc-a", version: 9, reason: "그 버전이 없습니다." }],
+    });
+    expect(await env.rows()).toEqual([]);
+  });
+
+  withEnv("version이 없으면 지금 버전으로 적는다", async (env) => {
+    await saved(saveAnswerReport(actor(env.asker), input(env, { documents: [doc(env.a, "doc-a", null)] }), NOW));
+    expect((await env.rows())[0].documents.map((d) => [d.pageId, d.version])).toEqual([[env.docA.id, 2]]);
+  });
+
+  withEnv("스페이스로 한정된 토큰은 스페이스가 채워지고, 아니면 모름으로 남는다", async (env) => {
+    const scoped = actor(env.asker, { tokenScope: { readOnly: true, spaceId: env.a.id } });
+    await saved(saveAnswerReport(scoped, input(env, { space: null }), NOW));
+    await saved(saveAnswerReport(actor(env.asker), input(env, { space: null, question: "다른 질문" }), later(1)));
+    expect((await env.rows()).map((r) => r.spaceId)).toEqual([env.a.id, null]);
+  });
+
+  withEnv("LLM Wiki 페이지는 뗀 slug와 붙은 slug를 모두 받고 문서와 헷갈리지 않는다", async (env) => {
+    const wiki = await env.page(env.a.id, "wiki-운영", 1, "wiki");
+    const guide = await env.page(env.a.id, "wiki-안내");
+    // 제목이 "wiki 배포"인 LLM Wiki 페이지. 뗀 slug가 "wiki-배포"라서 붙은 slug처럼 보인다.
+    const nested = await env.page(env.a.id, "wiki-wiki-배포", 1, "wiki");
+    const plain = await env.page(env.a.id, "wiki-배포", 1, "wiki");
+    const pick = async (slug: string, kind: "document" | "wiki", question: string) => {
+      const r = await saved(saveAnswerReport(actor(env.asker), input(env, { question, documents: [doc(env.a, slug, 1, kind)] }), NOW));
+      return (await prisma.answerReportDocument.findMany({ where: { reportId: r.id } })).map((d) => d.pageId);
+    };
+    expect(await pick("운영", "wiki", "1")).toEqual([wiki.id]);
+    expect(await pick("wiki-운영", "wiki", "2")).toEqual([wiki.id]);
+    expect(await pick("wiki-운영", "document", "3")).toEqual([wiki.id]);
+    expect(await pick("wiki-안내", "document", "4")).toEqual([guide.id]);
+    expect(await pick("wiki-배포", "wiki", "5")).toEqual([nested.id]);
+    expect(await pick("배포", "wiki", "6")).toEqual([plain.id]);
+    expect(await saveAnswerReport(actor(env.asker), input(env, { question: "7", documents: [doc(env.a, "안내", 1, "wiki")] }), NOW))
+      .toMatchObject({ ok: false, status: 400, invalidDocuments: [{ slug: "안내", reason: NOT_FOUND }] });
+  });
+
+  withEnv("답에 쓴 문서가 없어도 남는다", async (env) => {
+    expect(await saveAnswerReport(actor(env.asker), input(env, { kind: "not_found", documents: [] }), NOW)).toMatchObject({ status: "recorded" });
+    const [row] = await env.rows();
+    expect([row.kind, row.readSpaceIds, row.documents]).toEqual(["not_found", [], []]);
+  });
+
+  withEnv("같은 문서와 버전을 두 번 보내면 하나로 남는다", async (env) => {
+    await saved(saveAnswerReport(actor(env.asker), input(env, { documents: [doc(env.a, "doc-a", 2), doc(env.a, "doc-a", null)] }), NOW));
+    expect((await env.rows())[0].documents).toHaveLength(1);
+  });
+
+  withEnv("24시간 안의 같은 질문과 답은 한 줄로 남고 맞다고 한 내용이 더해진다", async (env) => {
+    const first = await saved(saveAnswerReport(actor(env.asker), input(env), NOW));
+    const second = await saved(saveAnswerReport(actor(env.asker), input(env, { question: " 숙박비  한도가 얼마야?", correction: "12만 원" }), later(1)));
+    const third = await saved(saveAnswerReport(actor(env.asker), input(env), later(2)));
+    expect([second, third]).toEqual([{ ok: true, id: first.id, status: "updated" }, { ok: true, id: first.id, status: "updated" }]);
+    const rows = await env.rows();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ correction: "12만 원", createdAt: NOW });
+  });
+
+  withEnv("다시 보낼 때 빠진 비공개 스페이스도 남는다", async (env) => {
+    await saved(saveAnswerReport(actor(env.asker), input(env, { documents: [doc(env.b, "doc-b")] }), NOW));
+    await saved(saveAnswerReport(actor(env.asker), input(env), later(1)));
+    const [row, ...rest] = await env.rows();
+    expect(rest).toEqual([]);
+    expect([...row.readSpaceIds].sort()).toEqual([env.a.id, env.b.id].sort());
+    expect(row.documents.map((d) => d.pageId).sort()).toEqual([env.docA.id, env.docB.id].sort());
+  });
+
+  withEnv("답이 다르거나, 처리했거나, 24시간이 지났거나, 다른 사람이면 새로 남는다", async (env) => {
+    const statuses: string[] = [];
+    const send = async (who: string, over: Partial<AnswerReportInput>, now: Date) => {
+      const r = await saved(saveAnswerReport(actor(who), input(env, over), now));
+      statuses.push(r.status);
+      return r.id;
+    };
+    const first = await send(env.asker, {}, NOW);
+    await send(env.asker, { answer: "11만 원입니다." }, later(1));
+    await send(env.aViewer, {}, later(1));
+    await prisma.answerReport.update({ where: { id: first }, data: { status: "done" } });
+    await send(env.asker, {}, later(2));
+    await send(env.asker, {}, later(27));
+    expect(statuses).toEqual(["recorded", "recorded", "recorded", "recorded", "recorded"]);
+    expect(await env.rows()).toHaveLength(5);
+  });
+
+  withEnv("동시에 두 번 보내도 한 줄이다", async (env) => {
+    const results = await Promise.all([1, 2].map(() => saved(saveAnswerReport(actor(env.asker), input(env), NOW))));
+    expect(results.map((r) => r.status).sort()).toEqual(["recorded", "updated"]);
+    expect(await env.rows()).toHaveLength(1);
+  });
+
+  withEnv("하루 100개를 넘으면 429이고, 앞 기록에 더하는 것은 된다", async (env) => {
+    const first = await saved(saveAnswerReport(actor(env.asker), input(env), NOW));
+    await prisma.answerReport.createMany({ data: Array.from({ length: 99 }, (_, i) => ({
+      kind: "wrong" as const, spaceId: env.a.id, askerId: env.asker, question: `q${i}`, answer: "a", fingerprint: `f${i}`, createdAt: NOW,
+    })) });
+    expect(await saveAnswerReport(actor(env.asker), input(env, { question: "새 질문" }), later(1)))
+      .toEqual({ ok: false, status: 429, error: "하루에 남길 수 있는 기록(100개)을 넘었습니다." });
+    expect(await saveAnswerReport(actor(env.asker), input(env), later(1))).toEqual({ ok: true, id: first.id, status: "updated" });
+    expect(await saveAnswerReport(actor(env.asker), input(env, { question: "새 질문" }), later(25))).toMatchObject({ status: "recorded" });
+  });
+});
