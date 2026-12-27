@@ -11,6 +11,8 @@ const DEFAULT_WIKI_RULES = "페이지는 업무 단위 하나를 다룬다. 원�
 
 // ── 서버 사용 지침 (MCP initialize 응답의 instructions로 호스트에 전달된다) ──
 // 모델이 도구를 올바른 순서로 조합해 쓰도록 유도한다.
+// Claude Code는 앞 4,096자까지만 읽고 뒤를 말없이 자른다(https://code.claude.com/docs/en/mcp). 도구를 불러오기 전에
+// 알아야 할 것만 여기에 두고, 쓰는 법과 작업 순서는 아래 도구 설명에 둔다.
 export const SERVER_INSTRUCTIONS = `이 서버는 사내 마크다운 위키(simple-wiki)를 읽고 씁니다.
 
 권장 흐름:
@@ -37,6 +39,31 @@ export const SERVER_INSTRUCTIONS = `이 서버는 사내 마크다운 위키(sim
 
 LLM Wiki
 LLM Wiki는 스페이스의 원문 문서들을 LLM이 읽고 종합해 쓰는 위키 페이지 모음입니다. 사람은 원문을 하나하나 찾아 읽는 대신 위키 페이지에서 지금 무엇이 어떻게 정해져 있는지 파악합니다.
+- 쓰는 법과 작업 순서는 도구 설명에 있습니다. LLM Wiki를 만들거나 갱신하거나 점검하기 전에, 그리고 문서 쓰기 응답의 llmWiki를 처리하기 전에 세 도구의 설명을 모두 읽고 따릅니다: save_wiki_page(무엇을 쓰나, 인용과 링크), get_wiki_status(처음 만들기, 갱신, 점검), mark_wiki_sources_reviewed(원문 반영).
+- 작업 전에 get_wiki_page(space, role: "rules")로 작성 규칙을 읽고 따릅니다. list_wiki_pages로 어떤 페이지가 있는지 봅니다.
+- 위키가 없는 스페이스는 사용자가 요청했을 때만 시작합니다.
+- 위키 페이지는 원문 여러 개를 종합해 쓰는 글입니다. 원문 하나를 요약한 페이지를 만들지 않습니다.
+- 문서 쓰기 응답에 llmWiki.status: "pending"이 있으면 이 스페이스에 위키가 있다는 뜻입니다. 같은 작업에서 원문 반영(mark_wiki_sources_reviewed 설명의 순서)을 합니다. 사용자가 원문만 저장하라고 했으면 건너뜁니다. llmWiki가 없으면 위키 작업은 없습니다.
+- 반영한 뒤 어떤 페이지를 왜 고치거나 만들었는지 짧게 알립니다.
+
+문서를 쓰고 고칠 때 — 자세한 방법은 각 도구의 설명에 있습니다.
+- 안전한 편집(중요): 수정 전에 get_page로 현재 version을 확인하고 expectedVersion으로 넘깁니다. 409(conflict)면 다시 읽고 병합합니다. 절대 그냥 덮어쓰지 마세요. 한 줄~한 문단만 고칠 땐 update_page(전체 교체) 대신 append_to_page나 replace_in_page를 씁니다.
+- create_page, update_page, append_to_page, replace_in_page, revert_page가 성공하면 같은 작업에서 save_page_timeline으로 논의와 결정을 기록합니다. 과거 기록 정리를 요청받으면 list_timeline_sources부터 씁니다.
+- 이전 버전은 get_page_history로 찾아 get_page(version)로 읽고, revert_page로 복원합니다.
+- 새 문서를 만들 때 관련 상위 문서가 있으면 create_page의 parent로 지정합니다. 위치는 move_page로 바꿉니다.
+- 사용자가 위키 문서를 HTML로 만들어 달라고 하면 save_page_html로 저장합니다.
+- 파일 업로드는 "안 되는" 것이 아닙니다. upload_attachment 설명의 순서대로 가능한 경로를 고릅니다.
+
+규칙:
+- list_spaces는 이 토큰으로 접근 가능한 스페이스와 실제 역할을 반환합니다. 읽기 전용 토큰의 역할은 viewer이며 문서 변경·첨부 업로드는 403입니다. 범위 밖 스페이스는 목록과 검색에서 제외되며 직접 조회하면 404입니다.
+- 문서 사이 링크는 위키링크 문법 [[문서 제목]]을 씁니다.
+- delete_page는 문서를 휴지통으로 옮기므로 사용자가 명시적으로 요청할 때만 사용합니다.`;
+
+// ── 긴 도구 설명 ──
+// 그 일을 할 때 반드시 쓰는 도구에 쓰는 법과 작업 순서를 둔다. 저마다 4,096자까지(tests/guidance.test.mjs).
+
+const SAVE_WIKI_PAGE = `위키 페이지를 새로 만들거나(slug 생략) 고칩니다(slug 지정). editor 권한이 필요합니다. 고칠 때도 본문 전체를 보냅니다. 성공하면 slug, version, link를 반환합니다. 위키 페이지는 문서 쓰기 도구로 고칠 수 없고 이 도구로 고칩니다. search_pages 결과(kind: "wiki")의 slug에서 앞의 "wiki-"를 뗀 값이 위키 도구의 slug입니다.
+작업 순서는 다른 도구의 설명에 있습니다. 쓰기 전에 읽으세요: get_wiki_status(처음 만들기, 갱신, 점검), mark_wiki_sources_reviewed(원문 반영).
 
 무엇을 쓰나
 - 위키 페이지는 원문 여러 개를 종합해 쓰는 글입니다. 원문 하나를 요약한 페이지를 만들지 않습니다. 문서마다 요약 페이지가 하나씩 생기면 위키가 문서 목록의 복사본이 되어 읽을 이유가 없어집니다.
@@ -57,11 +84,14 @@ LLM Wiki는 스페이스의 원문 문서들을 LLM이 읽고 종합해 쓰는 �
 - save_wiki_page의 sources에는 본문이 인용한 원문 문서를 빠짐없이, 그것만, 읽은 버전과 함께 넣습니다. 서버는 본문의 원문 링크와 sources가 다르면 저장하지 않습니다. 그래서 모든 서술을 실제 문서의 실제 버전으로 따라갈 수 있습니다. 페이지를 고칠 때도 sources는 고친 본문 전체를 기준으로 다시 보냅니다. 다시 읽지 않은 기존 인용은 get_wiki_page의 sources에 있는 citedVersion을 그대로 씁니다. 같은 문서를 sources에 두 번 넣으면 400입니다.
 - 원문의 지금 버전에는 없고 이전 버전에만 있는 내용이 필요하면 get_page_history로 버전을 찾아 get_page(version)로 읽습니다. 이때도 sources에는 지금 버전으로 읽은 버전을 넣고, 본문에 그 내용이 이전 버전에서 온 것임을 밝힙니다.
 - 다른 위키 페이지로 가는 링크는 list_wiki_pages·get_wiki_page·save_wiki_page 응답의 link를 그대로 붙여 넣습니다. 보통 [[wiki/제목]]이지만 제목이 바뀐 페이지는 모양이 다르므로 직접 만들지 않습니다. 아직 없는 페이지는 만들 제목으로 [[wiki/제목]]을 써 두어도 저장되고, 나중에 그 제목으로 만들면 이어집니다.
-- 저장이 400이면 응답의 missing(없는 문서를 가리키는 링크), notInSources(본문이 인용했는데 sources에 없는 문서), notInBody(sources에 있는데 본문에 없는 문서), invalidSources(근거로 쓸 수 없는 항목과 이유)를 보고 본문이나 sources를 고쳐 다시 보냅니다. 409의 currentVersion은 그사이 다른 사람이 고쳤다는 뜻이니 다시 읽어 합칩니다. currentVersion이 0이면 slug 없이(새 페이지로) 보내면서 expectedVersion을 0이 아닌 값으로 보냈다는 뜻이니, 새 페이지면 expectedVersion 0으로, 기존 페이지를 고치려던 것이면 slug를 넣어 다시 보냅니다. 409의 slug는 그 주소나 그 역할의 페이지가 이미 있다는 뜻이니 그 페이지를 읽어 고치고, conflictsWith는 그 제목이 이미 원문 문서를 가리키거나 원문 문서가 이미 그 주소를 쓰고 있다는 뜻이니 다른 제목을 씁니다.
+- 저장이 400이면 응답의 missing(없는 문서를 가리키는 링크), notInSources(본문이 인용했는데 sources에 없는 문서. sources에 더합니다), notInBody(sources에 있는데 본문에 없는 문서. sources에서 빼거나 본문에 인용합니다), invalidSources(근거로 쓸 수 없는 항목과 이유)를 보고 본문이나 sources를 고쳐 다시 보냅니다. 409의 currentVersion은 그사이 다른 사람이 고쳤다는 뜻이니 get_wiki_page로 다시 읽어 합칩니다. currentVersion이 0이면 slug 없이(새 페이지로) 보내면서 expectedVersion을 0이 아닌 값으로 보냈다는 뜻이니, 새 페이지면 expectedVersion 0으로, 기존 페이지를 고치려던 것이면 slug를 넣어 다시 보냅니다. 409의 slug는 그 주소나 그 역할의 페이지가 이미 있다는 뜻이니 그 페이지를 읽어 고치고, conflictsWith는 그 제목이 이미 원문 문서를 가리키거나 원문 문서가 이미 그 주소를 쓰고 있다는 뜻이니 다른 제목을 씁니다.`;
+
+const GET_WIKI_STATUS = `위키에 반영할 것과 점검할 것을 반환합니다. backlog: 아직 반영 표시하지 않은 원문 문서(slug, title, version, reviewedVersion, 이 원문을 인용한 페이지 citedBy), backlogTotal, nextOffset. changedPages: 인용한 원문이 그 뒤 바뀐 페이지. trashedSourcePages: 근거가 휴지통에 있는 페이지. brokenLinks: 본문의 끊긴 링크(targets는 본문에 적힌 대상). orphanPages: 다른 위키 페이지에서 링크되지 않은 페이지. singleSourcePages: 원문 하나만 인용한 페이지. 위키가 없는 스페이스면 hasWiki가 false이고 나머지는 비어 있습니다. offset·limit은 backlog에만 적용됩니다.
+
+LLM Wiki 작업 순서. 무엇을 쓰고 어떻게 인용하는지는 save_wiki_page 설명에, 원문 반영 순서는 mark_wiki_sources_reviewed 설명에 있습니다. 함께 읽으세요.
 
 작업 전에
 - get_wiki_page(space, role: "rules")로 작성 규칙을 읽고 따릅니다. list_wiki_pages로 어떤 페이지가 있는지 봅니다.
-- 위키 페이지는 search_pages 결과에도 kind: "wiki"로 나옵니다. 그 slug에서 앞의 "wiki-"를 뗀 값이 위키 도구의 slug입니다. 위키 페이지는 문서 쓰기 도구로 고칠 수 없고 save_wiki_page로 고칩니다.
 
 위키 처음 만들기 — 위키가 없는 스페이스는 사용자가 요청했을 때만 시작합니다.
 1. 작성 규칙 페이지가 없으면 먼저 만듭니다: title "작성 규칙", role "rules", sources []. 사용자가 준 규칙이 없으면 본문은 다음 기본 규칙입니다.
@@ -73,16 +103,8 @@ LLM Wiki는 스페이스의 원문 문서들을 LLM이 읽고 종합해 쓰는 �
 6. 읽은 원문을 mark_wiki_sources_reviewed로 표시합니다(한 번에 100개까지). 페이지에 넣을 내용이 없던 원문도 표시합니다.
 7. get_wiki_status로 빠진 원문과 점검 항목(특히 singleSourcePages, orphanPages)을 확인하고 처리합니다.
 
-원문 반영 — 새 원문이나 바뀐 원문을 위키에 넣을 때
-- 원문을 읽고, 관련 페이지들을 읽고(그 원문을 인용한 페이지 citedBy와 list_wiki_pages의 query로 찾은 페이지), 고칠 페이지를 고치고 필요하면 새 페이지를 만듭니다. 원문 하나가 페이지 여러 개에 영향을 주는 것이 정상입니다. 새 페이지를 만들면 개요에 링크를 넣습니다. 맞는 페이지가 없는데 원문이 하나뿐이면 가장 가까운 페이지에 넣었다가, 같은 주제의 원문이 쌓이면 페이지로 나눕니다.
-- 페이지의 지금 기준, 충돌, 미결 사항을 바꿨으면 같은 내용이 개요와 다른 페이지에도 적혀 있는지 확인하고 함께 고칩니다. 바뀌기 전 값이나 그 원문 제목을 search_pages로 찾으면 됩니다. 개요가 충돌이나 미결 사항을 모아 두고 있으면 그 목록도 맞춥니다.
-- 끝나면 mark_wiki_sources_reviewed로 원문과 읽은 버전을 표시합니다. 반영할 내용이 없어도 표시합니다. 표시하지 않은 원문은 계속 밀린 원문으로 남습니다. 여러 원문을 한 번에 표시할 수 있습니다. 표시한 뒤에도 backlog에 남은 원문은 표시한 버전보다 새 버전이 있다는 뜻(대개 그사이 새 버전이 생김)이니 다시 읽어 반영합니다.
-
-문서를 저장했을 때
-- 문서 쓰기 응답에 llmWiki.status: "pending"이 있으면 이 스페이스에 위키가 있다는 뜻입니다. 같은 작업에서 위 "원문 반영"을 합니다. 사용자가 원문만 저장하라고 했으면 건너뜁니다. llmWiki가 없으면 위키 작업은 없습니다.
-
 위키 갱신("위키 갱신해줘")
-- get_wiki_status의 backlog(아직 반영 표시하지 않은 원문)를 차례로 반영합니다. 같은 페이지에 들어갈 원문끼리 묶어 처리하면 페이지를 여러 번 고치지 않아도 됩니다. 표시한 원문은 backlog에서 빠지므로 다음 묶음은 offset 없이 다시 조회합니다. nextOffset은 표시하지 않고 넘겨 볼 때만 씁니다.
+- get_wiki_status의 backlog(아직 반영 표시하지 않은 원문)를 차례로 반영합니다(원문 반영 순서대로). 같은 페이지에 들어갈 원문끼리 묶어 처리하면 페이지를 여러 번 고치지 않아도 됩니다. 표시한 원문은 backlog에서 빠지므로 다음 묶음은 offset 없이 다시 조회합니다. nextOffset은 표시하지 않고 넘겨 볼 때만 씁니다.
 
 점검("위키 점검해줘")
 - get_wiki_status의 항목을 처리합니다. changedPages는 바뀐 원문을 읽어 반영하고, trashedSourcePages는 휴지통 원문에 기댄 서술을 다른 근거로 바꾸거나 뺍니다(휴지통 원문은 sources에 넣을 수 없습니다). brokenLinks는 링크를 고치거나 그 페이지를 만들고, orphanPages는 개요나 관련 페이지에서 링크합니다. singleSourcePages는 가까운 페이지에 합친 뒤 delete_wiki_page로 지우거나, 같은 주제의 원문을 더 찾아 보강합니다.
@@ -90,33 +112,16 @@ LLM Wiki는 스페이스의 원문 문서들을 LLM이 읽고 종합해 쓰는 �
 - "충돌:"로 표시된 줄은 원문을 다시 확인합니다. 그사이 원문에서 정리됐으면 지금 기준으로 고쳐 쓰고 표시를 지우며, 그 충돌을 적어 둔 개요도 함께 고칩니다. 여전히 알 수 없으면 어떤 충돌이 남아 있는지 사용자에게 알립니다.
 
 사용자에게 보고
-- 반영한 뒤 어떤 페이지를 왜 고치거나 만들었는지 짧게 알립니다.
+- 반영한 뒤 어떤 페이지를 왜 고치거나 만들었는지 짧게 알립니다.`;
 
-스페이스 변경 이력
-- create_page, update_page, append_to_page, replace_in_page, revert_page가 성공하면 같은 작업에서 응답의 slug와 version으로 save_page_timeline을 호출합니다. 부분 수정이나 복원은 먼저 get_page(space, slug, version)로 그 버전의 원문을 확인하세요.
-- 실제 채택·번복이 명시된 사항은 decision, 회의에서 제안·검토 중인 사항은 discussion입니다. 원문의 근거 문장을 그대로 인용하고 한 줄로 요약합니다. 명시된 회의일만 YYYY-MM-DD로 보냅니다. 관련 내용이 없는 버전은 entries: []로 처리하세요.
-- 과거 기록 정리를 요청받으면 list_timeline_sources의 from/to에 한국 날짜를 지정합니다. 각 버전의 원문은 get_page(version)로 읽습니다. 다음 묶음은 같은 기간에 nextCursor를 cursor로 전달하고 nextCursor가 null이면 완료합니다.
+const MARK_REVIEWED = `원문 문서들을 그 버전까지 위키에 반영했다고 표시합니다(editor 권한). 반영할 내용이 없던 원문도 읽었으면 표시합니다. 표시한 원문은 get_wiki_status의 backlog에서 빠집니다. 전부 되거나 전부 안 됩니다. 400이면 invalidSources(없는 문서, 없는 버전, 이미 기록된 것보다 낮은 버전, 위키 페이지)를 고치거나 빼고 다시 보내세요.
 
-HTML Viewer
-- 사용자가 위키 문서를 HTML로 만들어 달라고 하면 get_page로 최신 원문과 version을 읽고, 내용에 맞는 HTML과 CSS를 작성합니다. 표·그래프·접기 등을 넣을 수 있습니다. HTML Viewer는 스크립트와 외부 리소스 요청을 차단합니다.
-- save_page_html(space, slug, baseVersion, html)에 읽은 version을 전달하고, 응답의 previewUrl을 사용자에게 HTML Viewer 링크로 안내합니다. 다시 저장하면 이전 HTML을 교체하고 마크다운 원문과 이력은 보존합니다.
-- 409면 get_page로 최신 원문을 확인하고 HTML을 다시 작성하세요. 이전 HTML에 버전 번호만 바꾸어 저장하지 마세요.
+원문 반영 — 새 원문이나 바뀐 원문을 위키에 넣을 때. 페이지를 쓰는 법은 save_wiki_page 설명에 있습니다.
+- 원문을 읽고, 관련 페이지들을 읽고(그 원문을 인용한 페이지 citedBy와 list_wiki_pages의 query로 찾은 페이지), 고칠 페이지를 고치고 필요하면 새 페이지를 만듭니다. 원문 하나가 페이지 여러 개에 영향을 주는 것이 정상입니다. 새 페이지를 만들면 개요에 링크를 넣습니다. 맞는 페이지가 없는데 원문이 하나뿐이면 가장 가까운 페이지에 넣었다가, 같은 주제의 원문이 쌓이면 페이지로 나눕니다.
+- 페이지의 지금 기준, 충돌, 미결 사항을 바꿨으면 같은 내용이 개요와 다른 페이지에도 적혀 있는지 확인하고 함께 고칩니다. 바뀌기 전 값이나 그 원문 제목을 search_pages로 찾으면 됩니다. 개요가 충돌이나 미결 사항을 모아 두고 있으면 그 목록도 맞춥니다.
+- 끝나면 mark_wiki_sources_reviewed로 원문과 읽은 버전을 표시합니다. 반영할 내용이 없어도 표시합니다. 표시하지 않은 원문은 계속 밀린 원문으로 남습니다. 여러 원문을 한 번에 표시할 수 있습니다. 표시한 뒤에도 backlog에 남은 원문은 표시한 버전보다 새 버전이 있다는 뜻(대개 그사이 새 버전이 생김)이니 다시 읽어 반영합니다.`;
 
-안전한 편집(중요):
-- 수정 전에 get_page로 현재 version을 확인하고, update_page/append_to_page/replace_in_page/revert_page 호출 시 expectedVersion으로 그 값을 넘깁니다.
-- 응답이 409(conflict)면 다른 사람이 그사이 수정한 것입니다. get_page로 다시 읽고 병합한 뒤 최신 version으로 재시도합니다. 절대 그냥 덮어쓰지 마세요.
-- 한 줄~한 문단만 고칠 땐 update_page(전체 교체) 대신 append_to_page(끝에 추가) 또는 replace_in_page(정확히 1곳 치환)를 씁니다. 토큰을 아끼고 실수로 다른 내용을 지우지 않습니다.
-- replace_in_page의 old_string은 문서에서 정확히 1곳에만 매치돼야 합니다. 여러 곳이면 더 긴 고유 문맥을 포함하세요.
-
-이력:
-- get_page_history(space, slug)로 리비전 목록(version/작성자/시각/출처)을 봅니다.
-- 특정 버전 원문은 get_page(space, slug, version)로 읽습니다.
-- revert_page(space, slug, version)는 과거 버전 내용을 새 리비전으로 복원합니다(이력은 보존).
-
-트리:
-- 문서는 스페이스 안에서 부모-자식 트리를 이룹니다. list_pages의 들여쓰기가 구조입니다.
-- 새 문서를 만들 때 관련 상위 문서가 있으면 create_page의 parent로 그 slug를 지정하세요.
-- move_page로 위치를 바꿀 수 있습니다. 이동해도 slug/링크는 변하지 않습니다.
+const UPLOAD_ATTACHMENT = `파일을 스페이스 첨부로 업로드합니다(editor 권한, 20MB 이하). 입력은 path·content_base64·url 중 정확히 하나: path는 이 MCP 서버가 실행 중인 머신의 파일 경로(로컬 stdio 실행일 때만 유효), content_base64는 파일 내용 자체(디코드 후 4MB 이하), url은 MCP 서버가 접근 가능한 http(s) 리소스를 서버가 내려받아 올립니다.
 
 첨부 — 파일 업로드는 "안 되는" 것이 아닙니다. 아래 순서로 가능한 경로를 고르세요:
 1. 이 MCP가 파일과 같은 머신에서 돈다면(로컬 stdio 실행) → upload_attachment의 path.
@@ -126,12 +131,12 @@ HTML Viewer
 3. 파일이 http(s) URL로 접근 가능하다면 → upload_attachment의 url (서버가 대신 내려받음, 20MB 이하).
 4. 호스트에 셸이 있고 파일이 4MB 이하라면 → base64로 인코딩해 upload_attachment의 content_base64.
 5. 위 전부 불가(예: 채팅에만 첨부된 바이너리 파일)일 때만 사용자에게 위키 웹 에디터 업로드를 안내하세요.
-- 업로드 후 반환된 url을 마크다운으로 본문에 삽입합니다: 이미지는 ![이름](url), 그 외는 [이름](url) (append_to_page/replace_in_page 사용).
+- 업로드 후 반환된 url을 마크다운으로 본문에 삽입합니다: 이미지는 ![이름](url), 그 외는 [이름](url) (append_to_page/replace_in_page 사용).`;
 
-규칙:
-- list_spaces는 이 토큰으로 접근 가능한 스페이스와 실제 역할을 반환합니다. 읽기 전용 토큰의 역할은 viewer이며 문서 변경·첨부 업로드는 403입니다. 범위 밖 스페이스는 목록과 검색에서 제외되며 직접 조회하면 404입니다.
-- 문서 사이 링크는 위키링크 문법 [[문서 제목]]을 씁니다.
-- delete_page는 문서를 휴지통으로 옮기므로 사용자가 명시적으로 요청할 때만 사용합니다.`;
+// 문서를 고치는 도구 네 개의 설명에 붙인다.
+const SAFE_EDIT = "수정 전에 get_page로 현재 version을 확인하고 expectedVersion으로 그 값을 넘기세요. 409(conflict)면 다른 사람이 그사이 수정한 것입니다. get_page로 다시 읽고 병합한 뒤 최신 version으로 재시도합니다. 절대 그냥 덮어쓰지 마세요.";
+// 본문 전체를 보내지 않는 쓰기 도구(append, replace, revert)의 설명에 붙인다. LLM은 저장된 본문을 아직 보지 못했다.
+const TIMELINE_AFTER_PARTIAL = "성공하면 같은 작업에서 get_page(space, slug, version)로 그 버전의 원문을 확인하고, 응답의 slug와 version으로 save_page_timeline을 호출하세요.";
 
 interface ApiResult {
   ok: boolean;
@@ -155,7 +160,7 @@ const sourceRef = z.object({
 const wikiPath = z.string().min(1).describe("위키 페이지의 slug(list_wiki_pages의 slug)");
 const wikiRole = z.enum(["overview", "rules"]);
 
-const PENDING_MESSAGE = "원문을 저장했습니다. 이 스페이스에는 LLM Wiki가 있습니다. 같은 작업에서 citedBy의 페이지와 관련 페이지를 읽어 고치고, 끝나면 mark_wiki_sources_reviewed로 이 원문을 표시하세요. 사용자가 원문만 저장하라고 했으면 건너뜁니다.";
+const PENDING_MESSAGE = "원문을 저장했습니다. 이 스페이스에는 LLM Wiki가 있습니다. 같은 작업에서 citedBy의 페이지와 관련 페이지를 읽어 고치고, 끝나면 mark_wiki_sources_reviewed로 이 원문을 표시하세요. 고치기 전에 mark_wiki_sources_reviewed(원문 반영 순서)와 save_wiki_page(쓰는 법)의 도구 설명을 읽고 따르세요. 사용자가 원문만 저장하라고 했으면 건너뜁니다.";
 
 const ROLE_MISSING: Record<z.infer<typeof wikiRole>, string> = {
   overview: "이 스페이스에는 아직 개요 페이지가 없습니다. 질문에 답하는 중이면 search_pages와 list_pages로 원문 문서를 찾으세요. 위키를 만드는 중이면 위키 페이지들을 쓴 뒤 마지막에 save_wiki_page(role: \"overview\", expectedVersion: 0)로 만들고 모든 페이지를 링크하세요.",
@@ -286,8 +291,7 @@ export function createWikiMcpServer(token: string, baseUrl: string, publicUrl = 
     "list_spaces",
     {
       title: "스페이스 목록",
-      description:
-        "이 토큰으로 읽을 수 있는 위키 스페이스 목록과 각 스페이스에서의 역할(viewer/editor/admin)을 반환합니다.",
+      description: "이 토큰으로 접근 가능한 위키 스페이스 목록과 각 스페이스에서의 실제 역할(viewer/editor/admin)을 반환합니다. 읽기 전용 토큰의 역할은 viewer이며 문서 변경·첨부 업로드는 403입니다. 범위 밖 스페이스는 목록과 검색에서 제외되며 직접 조회하면 404입니다.",
       inputSchema: {},
     },
     async () => toResult(await api("/api/spaces")),
@@ -422,7 +426,7 @@ export function createWikiMcpServer(token: string, baseUrl: string, publicUrl = 
     "save_wiki_page",
     {
       title: "LLM Wiki 페이지 저장",
-      description: "위키 페이지를 새로 만들거나(slug 생략) 고칩니다(slug 지정). editor 권한이 필요합니다. 고칠 때도 본문 전체를 보냅니다. 개요와 작성 규칙을 뺀 페이지는 원문을 하나 이상 인용해야 저장됩니다. 원문 문서에 없는 내용이면 먼저 create_page로 문서를 만들고 그 문서를 인용하세요. sources는 본문이 [[문서 제목]]으로 인용한 원문 문서와 정확히 같아야 합니다. 본문에 인용했는데 sources에 없거나 sources에 있는데 본문에 없으면 저장되지 않습니다. 400이면 응답의 notInSources(sources에 더할 문서), notInBody(sources에서 뺄 문서 또는 본문에 인용할 문서), missing(없는 문서를 가리키는 링크), invalidSources(근거로 쓸 수 없는 항목과 이유)를 보고 고쳐 다시 보내세요. 409에 currentVersion이 있으면 get_wiki_page로 다시 읽어 합칩니다. 성공하면 slug, version, link를 반환합니다.",
+      description: SAVE_WIKI_PAGE,
       inputSchema: {
         space: z.string().min(1).describe("스페이스 키"),
         title: z.string().min(1).describe("페이지 제목. 다루는 업무 단위의 이름이며 원문 문서 제목을 그대로 쓰지 않습니다. 새 페이지의 주소가 제목에서 정해지고, 고칠 때 제목을 바꿔도 주소는 그대로입니다"),
@@ -459,7 +463,7 @@ export function createWikiMcpServer(token: string, baseUrl: string, publicUrl = 
     "get_wiki_status",
     {
       title: "LLM Wiki 반영·점검 상태",
-      description: "위키에 반영할 것과 점검할 것을 반환합니다. backlog: 아직 반영 표시하지 않은 원문 문서(slug, title, version, reviewedVersion, 이 원문을 인용한 페이지 citedBy), backlogTotal, nextOffset. changedPages: 인용한 원문이 그 뒤 바뀐 페이지. trashedSourcePages: 근거가 휴지통에 있는 페이지. brokenLinks: 본문의 끊긴 링크(targets는 본문에 적힌 대상). orphanPages: 다른 위키 페이지에서 링크되지 않은 페이지. singleSourcePages: 원문 하나만 인용한 페이지. 위키가 없는 스페이스면 hasWiki가 false이고 나머지는 비어 있습니다. offset·limit은 backlog에만 적용됩니다.",
+      description: GET_WIKI_STATUS,
       inputSchema: {
         space: z.string().min(1).describe("스페이스 키"),
         offset: z.number().int().min(0).max(999999999).optional().describe("직전 응답의 nextOffset. 반영 표시를 한 뒤에는 생략하고 처음부터 다시 조회"),
@@ -479,7 +483,7 @@ export function createWikiMcpServer(token: string, baseUrl: string, publicUrl = 
     "mark_wiki_sources_reviewed",
     {
       title: "원문을 위키에 반영했다고 표시",
-      description: "원문 문서들을 그 버전까지 위키에 반영했다고 표시합니다(editor 권한). 반영할 내용이 없던 원문도 읽었으면 표시합니다. 표시한 원문은 get_wiki_status의 backlog에서 빠집니다. 전부 되거나 전부 안 됩니다. 400이면 invalidSources(없는 문서, 없는 버전, 이미 기록된 것보다 낮은 버전, 위키 페이지)를 고치거나 빼고 다시 보내세요.",
+      description: MARK_REVIEWED,
       inputSchema: {
         space: z.string().min(1).describe("스페이스 키"),
         sources: z.array(sourceRef).min(1).max(100).describe("반영한 원문 문서와 읽은 버전. 1~100개"),
@@ -494,7 +498,11 @@ export function createWikiMcpServer(token: string, baseUrl: string, publicUrl = 
     "save_page_timeline",
     {
       title: "문서 버전의 논의·결정 기록",
-      description: "문서를 저장한 에이전트가 해당 버전에서 확인한 논의와 결정을 스페이스 변경 이력에 기록합니다. 같은 버전을 다시 보내면 그 버전의 항목 전체를 교체합니다. 편집 권한이 필요합니다.",
+      description: [
+        "문서를 저장한 에이전트가 해당 버전에서 확인한 논의와 결정을 스페이스 변경 이력에 기록합니다. 같은 버전을 다시 보내면 그 버전의 항목 전체를 교체합니다. 편집 권한이 필요합니다.",
+        "- create_page, update_page, append_to_page, replace_in_page, revert_page가 성공하면 같은 작업에서 응답의 slug와 version으로 호출합니다. 부분 수정이나 복원은 먼저 get_page(space, slug, version)로 그 버전의 원문을 확인하세요.",
+        "- 실제 채택·번복이 명시된 사항은 decision, 회의에서 제안·검토 중인 사항은 discussion입니다. 원문의 근거 문장을 그대로 인용하고 한 줄로 요약합니다. 명시된 회의일만 YYYY-MM-DD로 보냅니다. 관련 내용이 없는 버전은 entries: []로 처리하세요.",
+      ].join("\n"),
       inputSchema: {
         space: z.string().min(1).describe("스페이스 키"),
         slug: z.string().min(1).describe("원문 문서 slug"),
@@ -517,7 +525,7 @@ export function createWikiMcpServer(token: string, baseUrl: string, publicUrl = 
     "list_timeline_sources",
     {
       title: "기간 내 미처리 문서 버전",
-      description: "선택한 기간에 저장된 문서 중 변경 이력의 논의·결정을 아직 정리하지 않은 버전을 오래된 순서로 조회합니다. 원문은 get_page(space, slug, version)로 읽습니다.",
+      description: "선택한 기간에 저장된 문서 중 변경 이력의 논의·결정을 아직 정리하지 않은 버전을 오래된 순서로 조회합니다. 과거 기록 정리를 요청받으면 from/to에 한국 날짜를 지정해 부릅니다. 각 버전의 원문은 get_page(space, slug, version)로 읽고 save_page_timeline으로 기록합니다. 다음 묶음은 같은 기간에 nextCursor를 cursor로 전달하고 nextCursor가 null이면 완료합니다.",
       inputSchema: {
         space: z.string().min(1).describe("스페이스 키"),
         from: z.string().date().describe("시작일 YYYY-MM-DD (한국 날짜, 포함)"),
@@ -538,8 +546,12 @@ export function createWikiMcpServer(token: string, baseUrl: string, publicUrl = 
     "save_page_html",
     {
       title: "HTML Viewer에 문서 저장",
-      description:
-        "현재 마크다운을 바탕으로 작성한 HTML과 CSS를 저장하고 HTML Viewer 링크(previewUrl)를 반환합니다. 해당 스페이스의 편집 권한이 필요합니다. 다시 저장하면 이전 HTML을 교체합니다.",
+      description: [
+        "현재 마크다운을 바탕으로 작성한 HTML과 CSS를 저장하고 HTML Viewer 링크(previewUrl)를 반환합니다. 해당 스페이스의 편집 권한이 필요합니다.",
+        "- 사용자가 위키 문서를 HTML로 만들어 달라고 하면 get_page로 최신 원문과 version을 읽고, 내용에 맞는 HTML과 CSS를 작성합니다. 표·그래프·접기 등을 넣을 수 있습니다. HTML Viewer는 스크립트와 외부 리소스 요청을 차단합니다.",
+        "- 읽은 version을 baseVersion으로 전달하고, 응답의 previewUrl을 사용자에게 HTML Viewer 링크로 안내합니다. 다시 저장하면 이전 HTML을 교체하고 마크다운 원문과 이력은 보존합니다.",
+        "- 409면 get_page로 최신 원문을 확인하고 HTML을 다시 작성하세요. 이전 HTML에 버전 번호만 바꾸어 저장하지 마세요.",
+      ].join("\n"),
       inputSchema: {
         space: z.string().min(1).describe("스페이스 키"),
         slug: z.string().min(1).describe("get_page에 사용한 문서 slug"),
@@ -600,8 +612,7 @@ export function createWikiMcpServer(token: string, baseUrl: string, publicUrl = 
     "create_page",
     {
       title: "페이지 생성",
-      description:
-        "새 마크다운 페이지(문서)를 만듭니다(editor 권한 필요). 사용자가 \"위키에 올려 줘\"라고 하면 LLM Wiki 페이지가 아니라 이 도구로 문서를 만듭니다. 같은 제목이 있으면 409입니다. 응답에 llmWiki가 있으면 그 안내를 따르세요. 성공하면 응답의 slug·version으로 save_page_timeline을 호출해 논의와 결정을 기록하세요.",
+      description: "새 마크다운 페이지(문서)를 만듭니다(editor 권한 필요). 사용자가 \"위키에 올려 줘\"라고 하면 LLM Wiki 페이지가 아니라 이 도구로 문서를 만듭니다. 같은 제목이 있으면 409입니다. 관련 상위 문서가 있으면 parent로 그 slug를 지정하세요. 문서 사이 링크는 위키링크 문법 [[문서 제목]]을 씁니다. 응답에 llmWiki가 있으면 그 안내를 따르세요. 성공하면 같은 작업에서 응답의 slug·version으로 save_page_timeline을 호출해 논의와 결정을 기록하세요.",
       inputSchema: {
         space: z.string().describe("스페이스 키"),
         title: z.string().describe("페이지 제목"),
@@ -617,8 +628,7 @@ export function createWikiMcpServer(token: string, baseUrl: string, publicUrl = 
     "update_page",
     {
       title: "페이지 수정",
-      description:
-        "기존 페이지 전체 본문을 교체합니다(editor 권한). expectedVersion을 주면 그사이 변경 시 409로 실패합니다. 저장한 version으로 save_page_timeline을 호출하세요.",
+      description: `기존 페이지 전체 본문을 교체합니다(editor 권한). 한 줄~한 문단만 고칠 땐 이 도구 대신 append_to_page(끝에 추가)나 replace_in_page(정확히 1곳 치환)를 쓰세요. 토큰을 아끼고 실수로 다른 내용을 지우지 않습니다. 문서 사이 링크는 위키링크 문법 [[문서 제목]]을 씁니다. ${SAFE_EDIT} 성공하면 같은 작업에서 응답의 slug와 version으로 save_page_timeline을 호출하세요.`,
       inputSchema: {
         space: z.string().describe("스페이스 키"),
         slug: z.string().describe("수정할 페이지 slug"),
@@ -651,7 +661,7 @@ export function createWikiMcpServer(token: string, baseUrl: string, publicUrl = 
     "append_to_page",
     {
       title: "본문 이어붙이기",
-      description: "페이지 본문 끝에 마크다운을 덧붙입니다(editor 권한). 전체 재작성 없이 안전하게 추가합니다. expectedVersion 권장.",
+      description: `페이지 본문 끝에 마크다운을 덧붙입니다(editor 권한). 전체 재작성 없이 안전하게 추가합니다. 한 줄~한 문단만 고칠 땐 update_page(전체 교체) 대신 씁니다. 토큰을 아끼고 실수로 다른 내용을 지우지 않습니다. ${SAFE_EDIT} ${TIMELINE_AFTER_PARTIAL}`,
       inputSchema: {
         space: z.string().describe("스페이스 키"),
         slug: z.string().describe("페이지 slug"),
@@ -667,7 +677,7 @@ export function createWikiMcpServer(token: string, baseUrl: string, publicUrl = 
     "replace_in_page",
     {
       title: "본문 부분 치환",
-      description: "old_string을 문서에서 정확히 1곳 찾아 new_string으로 바꿉니다(editor 권한). 여러 곳 매치면 실패하니 고유한 문맥을 포함하세요. expectedVersion 권장.",
+      description: `old_string을 문서에서 정확히 1곳 찾아 new_string으로 바꿉니다(editor 권한). 한 줄~한 문단만 고칠 때 update_page(전체 교체) 대신 씁니다. 토큰을 아끼고 실수로 다른 내용을 지우지 않습니다. old_string이 여러 곳에 매치되면 실패하니 더 긴 고유 문맥을 포함하세요. ${SAFE_EDIT} ${TIMELINE_AFTER_PARTIAL}`,
       inputSchema: {
         space: z.string().describe("스페이스 키"),
         slug: z.string().describe("페이지 slug"),
@@ -684,7 +694,7 @@ export function createWikiMcpServer(token: string, baseUrl: string, publicUrl = 
     "revert_page",
     {
       title: "이전 버전으로 복원",
-      description: "과거 리비전 version의 내용을 새 리비전으로 복원합니다(editor 권한). 이력은 삭제되지 않습니다. expectedVersion 권장.",
+      description: `과거 리비전 version의 내용을 새 리비전으로 복원합니다(editor 권한). 이력은 삭제되지 않습니다. ${SAFE_EDIT} ${TIMELINE_AFTER_PARTIAL}`,
       inputSchema: {
         space: z.string().describe("스페이스 키"),
         slug: z.string().describe("페이지 slug"),
@@ -700,8 +710,7 @@ export function createWikiMcpServer(token: string, baseUrl: string, publicUrl = 
     "move_page",
     {
       title: "페이지 이동",
-      description:
-        "페이지를 트리에서 이동합니다(editor 권한). parent에 부모 slug를 주거나, 최상위로 옮기려면 생략합니다. 자기 자신/하위로는 이동할 수 없습니다(422).",
+      description: "페이지를 트리에서 이동합니다(editor 권한). parent에 부모 slug를 주거나, 최상위로 옮기려면 생략합니다. 이동해도 slug와 링크는 변하지 않습니다. 자기 자신/하위로는 이동할 수 없습니다(422).",
       inputSchema: {
         space: z.string().describe("스페이스 키"),
         slug: z.string().describe("이동할 페이지 slug"),
@@ -721,7 +730,7 @@ export function createWikiMcpServer(token: string, baseUrl: string, publicUrl = 
     "delete_page",
     {
       title: "페이지 삭제",
-      description: "문서를 스페이스 휴지통으로 옮깁니다(editor 권한). 반환된 trashId로 복원할 수 있습니다.",
+      description: "문서를 스페이스 휴지통으로 옮깁니다(editor 권한). 사용자가 명시적으로 요청할 때만 사용합니다. 반환된 trashId로 복원할 수 있습니다.",
       inputSchema: {
         space: z.string().describe("스페이스 키"),
         slug: z.string().describe("삭제할 페이지 slug"),
@@ -766,8 +775,7 @@ export function createWikiMcpServer(token: string, baseUrl: string, publicUrl = 
     "upload_attachment",
     {
       title: "첨부파일 업로드",
-      description:
-        "파일을 스페이스 첨부로 업로드합니다(editor 권한, 20MB 이하). 입력은 path·content_base64·url 중 정확히 하나: path는 이 MCP 서버가 실행 중인 머신의 파일 경로(로컬 stdio 실행일 때만 유효), content_base64는 파일 내용 자체(디코드 후 4MB 이하), url은 MCP 서버가 접근 가능한 http(s) 리소스를 서버가 내려받아 올립니다. 반환된 url을 마크다운으로 본문에 삽입하세요. 파일 업로드를 불가능하다고 단정하지 마세요: 로컬 stdio면 path, 호스트에 셸이 있으면 base64 인코딩 후 content_base64(또는 위키 REST에 curl multipart로 직접 업로드), 접근 가능한 주소가 있으면 url로 시도할 수 있습니다.",
+      description: UPLOAD_ATTACHMENT,
       inputSchema: {
         space: z.string().describe("스페이스 키"),
         path: z.string().optional().describe("MCP 서버 머신의 파일 절대 경로 (로컬 stdio 모드용)"),
