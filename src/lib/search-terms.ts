@@ -5,7 +5,8 @@ const EXCERPT_LENGTH = 180;
 const EXCERPT_LEAD = 50;
 const QUOTED_OR_WORD = /["“”]([^"“”]+)["“”]|(\S+)/gu;
 // 낱말을 둘러싼 문장부호. 앞의 마침표(.env)와 뒤의 # %(C#, 100%)는 뜻이 있어 남긴다.
-const WRAPPING = /^["'“”‘’([{<「『（]+|["'“”‘’)\]}>」』）.,;:!?。、，！？]+$/gu;
+// 뒤쪽은 20자까지만 뗀다. 끝이 없으면 괄호만 수천 개 넣은 검색어에서 길이의 제곱만큼 걸린다.
+const WRAPPING = /^["'“”‘’([{<「『（]+|["'“”‘’)\]}>」』）.,;:!?。、，！？]{1,20}$/gu;
 const PLAIN_LETTERS: Record<string, string> = { đ: "d", ø: "o", ł: "l", ς: "σ" };
 
 /** 대소문자, 악센트, 전각·반각을 없앤 글. DB의 wiki_search_text와 같은 규칙이다. */
@@ -44,12 +45,25 @@ export function searchExcerpt(text: string, terms: string[]): string {
   });
   hits.sort((a, b) => a.start - b.start || b.end - a.end);
 
+  // 창을 앞에서 뒤로 한 번만 옮기며 그 안의 낱말 수를 센다. 자리마다 다시 세면 낱말이 수만 번 나오는 글에서 서버가 멈춘다.
+  const fitting = hits.filter(h => h.end - h.start <= EXCERPT_LENGTH);
+  const byEnd = [...fitting].sort((a, b) => a.end - b.end);
+  const inside = new Map<number, number>();
   let from = 0;
   let most = 0;
+  let entering = 0;
+  let leaving = 0;
   for (const { start } of hits) {
     const left = Math.max(0, start - EXCERPT_LEAD);
-    const found = new Set(hits.filter(h => h.start >= left && h.end <= left + EXCERPT_LENGTH).map(h => h.term)).size;
-    if (found > most) { most = found; from = left; }
+    for (; entering < byEnd.length && byEnd[entering].end <= left + EXCERPT_LENGTH; entering++) {
+      inside.set(byEnd[entering].term, (inside.get(byEnd[entering].term) ?? 0) + 1);
+    }
+    for (; leaving < fitting.length && fitting[leaving].start < left; leaving++) {
+      const count = inside.get(fitting[leaving].term)! - 1;
+      if (count) inside.set(fitting[leaving].term, count);
+      else inside.delete(fitting[leaving].term);
+    }
+    if (inside.size > most) { most = inside.size; from = left; }
   }
   let to = Math.min(folded.length, from + EXCERPT_LENGTH);
   const shown = hits.filter(h => h.start >= from && h.end <= to);
@@ -71,7 +85,8 @@ export function searchExcerpt(text: string, terms: string[]): string {
     let { end } = shown[i];
     while (++i < shown.length && shown[i].start <= end) end = Math.max(end, shown[i].end);
     // 한 글자가 여러 글자로 접힌 자리(㎡ → m2)에서 끝나도 원래 글자를 통째로 강조한다.
-    const last = origin.findIndex((o, n) => n >= end && o > origin[end - 1]);
+    let last = end;
+    while (origin[last] === origin[end - 1]) last++;
     excerpt += `${text.slice(origin[at], origin[start])}[[HL]]${text.slice(origin[start], origin[last])}[[/HL]]`;
     at = Math.max(last, end);
   }
