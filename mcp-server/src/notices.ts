@@ -57,7 +57,7 @@ export function wikiPageNotices(page: unknown): string[] {
   return notices;
 }
 
-// search_pages 결과가 0건일 때의 안내. 검색은 낱말이 모두 그 모양 그대로 있어야 걸리므로 낱말을 나눠 다시 찾게 한다.
+// search_pages 결과가 0건일 때의 안내. 검색은 낱말이 모두 들어 있어야 걸리므로 낱말을 나눠 다시 찾게 한다.
 export function searchNotices(query: string, body: unknown): string[] {
   if (!isObject(body) || body.total !== 0) return [];
   const words = [...new Set(query.trim().split(/\s+/).filter(Boolean))].slice(0, MAX_WORDS);
@@ -65,7 +65,7 @@ export function searchNotices(query: string, body: unknown): string[] {
     ? `"없다"고 답하기 전에 낱말 하나씩, 조사를 뗀 말로 다시 검색하세요: ${words.map(w => `"${w}"`).join(", ")}.`
     : "\"없다\"고 답하기 전에 조사를 뗀 말이나 더 짧은 말로 다시 검색하세요.";
   return [[
-    "결과가 없습니다. 검색은 검색어의 낱말이 모두 그 모양 그대로 있는 페이지만 찾습니다.",
+    "결과가 없습니다. 검색은 검색어의 낱말이 모두 들어 있는 페이지만 찾습니다.",
     retry,
     // 개요는 LLM Wiki가 있는 스페이스에만 있다. 없는 스페이스에서 개요를 찾게 하면 "개요를 만들라"는 응답을 받는다.
     "그래도 없으면 다른 말(같은 뜻의 말, 영문·한글 표기, 줄임말)로 찾고, list_pages로 문서 제목을 훑으세요. LLM Wiki가 있는 스페이스면 개요(get_wiki_page의 role: \"overview\")도 확인하세요. 끝내 못 찾으면 \"찾지 못했습니다\"라고 답하고 찾아본 말을 밝히세요.",

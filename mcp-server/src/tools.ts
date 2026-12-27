@@ -22,7 +22,7 @@ export const SERVER_INSTRUCTIONS = `이 서버는 사내 마크다운 위키(sim
 4. 새 문서는 create_page, 같은 제목이 있으면 409 → update_page로 전환합니다.
 
 질문에 답할 때
-1. 찾기: search_pages는 낱말 한두 개로 짧게 검색합니다. 검색어의 낱말이 모두 그 모양 그대로 있는 페이지만 나오므로, 문장으로 검색하면 대개 결과가 없습니다. 스페이스에 LLM Wiki가 있으면 개요(get_wiki_page의 role: "overview")와 list_wiki_pages(query)로 관련 페이지를 찾습니다.
+1. 찾기: search_pages는 조사·어미를 뗀 낱말 한두 개로 짧게 검색합니다. 검색어의 낱말이 모두 들어 있는 페이지만 나옵니다. "배포"로 "배포를"은 찾지만 "배포를"로 "배포"는 못 찾고, 문장으로 검색하면 대개 결과가 없습니다. 스페이스에 LLM Wiki가 있으면 개요(get_wiki_page의 role: "overview")와 list_wiki_pages(query)로 관련 페이지를 찾습니다.
 2. 읽기: 위키 페이지로 전체 그림을 잡습니다. 위키 페이지는 원문을 정리한 글이라, 원문이 바뀐 뒤 고쳐지지 않았을 수 있습니다.
 3. 확인: 답에 쓰는 수치, 날짜, 기준, 절차는 그 문장이 인용한 원문(각주나 [[문서 제목]] 링크가 가리키는 문서)을 get_page로 읽어 확인합니다. sources에서 changed가 true인 원문은 반드시 읽습니다. 위키 페이지와 원문이 다르면 원문을 따르고, 달랐다는 것을 답에 적습니다.
 4. 원문으로 다 확인하지 못했으면, 어느 문서를 원문으로 확인했고 어느 부분이 위키 페이지 기준인지 답에 밝힙니다.
@@ -337,7 +337,7 @@ export function createWikiMcpServer(token: string, baseUrl: string, publicUrl = 
     {
       title: "위키 검색",
       description:
-        "제목·본문 검색. 검색어의 낱말이 모두 그 모양 그대로 있는 페이지만 나오므로 낱말 한두 개로 짧게 검색하세요(문장으로 검색하면 대개 결과가 없습니다). space를 생략하면 읽을 수 있는 전체 스페이스를 검색합니다. 페이지당 50건이며 page, totalPages, total과 결과를 반환합니다. kind가 \"wiki\"인 결과는 LLM Wiki 페이지이며 get_wiki_page(slug: wikiSlug)로 읽습니다. 응답에 notice가 있으면 먼저 읽고 따르세요.",
+        "제목·본문 검색. 검색어의 낱말이 모두 들어 있는 페이지만 나오므로 조사·어미를 뗀 낱말 한두 개로 짧게 검색하세요(문장으로 검색하면 대개 결과가 없습니다). 낱말 앞뒤에 다른 글자가 붙어 있어도 찾고 대소문자, 악센트, 전각·반각은 가리지 않습니다. 붙어 있는 말은 큰따옴표로 묶습니다. space를 생략하면 읽을 수 있는 전체 스페이스를 검색합니다. 페이지당 50건이며 page, totalPages, total과 결과를 반환합니다. kind가 \"wiki\"인 결과는 LLM Wiki 페이지이며 get_wiki_page(slug: wikiSlug)로 읽습니다. 응답에 notice가 있으면 먼저 읽고 따르세요.",
       inputSchema: {
         query: z.string().describe("검색어"),
         space: z.string().optional().describe("검색할 스페이스 키"),
