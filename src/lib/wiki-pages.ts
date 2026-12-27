@@ -1,5 +1,7 @@
 import type { WikiRole } from "@prisma/client";
 import { prisma } from "./db";
+import { HAS_ALL_TERMS } from "./search";
+import { searchTerms } from "./search-terms";
 import { getWikiDestinations } from "./wiki-link-destinations";
 import { slugify } from "./slug";
 import { extractWikiLinks, splitWikiTarget } from "./wiki-links";
@@ -55,21 +57,26 @@ export async function hasWiki(spaceId: string): Promise<boolean> {
 }
 
 // withoutRoles: 개요·작성 규칙을 뺀 일반 페이지만(웹 목록용)
-function listWhere(spaceId: string, q: string, withoutRoles: boolean) {
-  return {
-    ...liveWiki(spaceId), ...(withoutRoles && { wikiRole: null }),
-    ...(q && { OR: [{ title: { contains: q, mode: "insensitive" as const } }, { content: { contains: q, mode: "insensitive" as const } }] }),
-  };
+async function listWhere(spaceId: string, q: string, withoutRoles: boolean) {
+  const where = { ...liveWiki(spaceId), ...(withoutRoles && { wikiRole: null }) };
+  if (!q.trim()) return where;
+  const terms = searchTerms(q);
+  const found = terms.length ? await prisma.$queryRaw<{ id: string }[]>`
+    WITH terms AS MATERIALIZED (SELECT wiki_search_text(term) AS term FROM unnest(${terms}::text[]) AS t(term))
+    SELECT p.id FROM "Page" p
+    CROSS JOIN LATERAL (SELECT p."searchText" || '' AS body OFFSET 0) folded
+    WHERE p."spaceId" = ${spaceId} AND p.kind = 'wiki' AND p."deletedAt" IS NULL AND ${HAS_ALL_TERMS}
+  ` : [];
+  return { ...where, id: { in: found.map(row => row.id) } };
 }
 
-export function countWikiPages(spaceId: string, opts: { q: string; withoutRoles?: boolean }) {
-  return prisma.page.count({ where: listWhere(spaceId, opts.q.trim(), opts.withoutRoles ?? false) });
+export async function countWikiPages(spaceId: string, opts: { q: string; withoutRoles?: boolean }) {
+  return prisma.page.count({ where: await listWhere(spaceId, opts.q, opts.withoutRoles ?? false) });
 }
 
 export async function listWikiPages(spaceId: string, opts: { q: string; offset: number; limit: number; withoutRoles?: boolean }) {
-  const q = opts.q.trim();
   const rows = await prisma.page.findMany({
-    where: listWhere(spaceId, q, opts.withoutRoles ?? false),
+    where: await listWhere(spaceId, opts.q, opts.withoutRoles ?? false),
     orderBy: [{ title: "asc" }, { slug: "asc" }],
     skip: opts.offset, take: opts.limit + 1,
     select: { slug: true, title: true, wikiRole: true, content: true, version: true, updatedAt: true, wikiSources: { select: sourceSelect } },
