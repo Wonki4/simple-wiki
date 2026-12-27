@@ -115,7 +115,7 @@ test("검색 결과가 0건이면 다시 찾는 법을 안내한다", async t =>
   assert.equal(multi.notice.length, 1);
   assert.ok(multi.notice[0].includes("\"카나리\", \"승격\", \"조건\", \"하나\", \"둘\"."), multi.notice[0]);
   assert.ok(!multi.notice[0].includes("\"셋\""), multi.notice[0]);
-  for (const phrase of ["결과가 없습니다", "그 모양 그대로", "조사를 뗀 말", "list_pages", "LLM Wiki가 있는 스페이스면 개요", "\"찾지 못했습니다\""])
+  for (const phrase of ["결과가 없습니다", "낱말이 모두 들어 있는 페이지만", "조사를 뗀 말", "list_pages", "LLM Wiki가 있는 스페이스면 개요", "\"찾지 못했습니다\""])
     assert.ok(multi.notice[0].includes(phrase), phrase);
   assert.equal(multi.total, 0);
   const single = parse(await call("search_pages", { query: "없는말" }));
@@ -160,7 +160,7 @@ test("안내문이 질문에 답하는 법을 LLM Wiki 쓰는 법보다 먼저 �
   assert.ok(at("7. 답 끝에") < report && report < at("\"위키\"라는 말"));
   // 절 제목은 한 번만 나온다(옛 절이 남아 있지 않다). 다른 문장 안에 든 같은 말은 세지 않는다.
   assert.equal(instructions.split("\n").filter(line => line === "질문에 답할 때").length, 1);
-  for (const phrase of ["낱말 한두 개로 짧게", "문장으로 검색하면 대개 결과가 없습니다", "그 문장이 인용한 원문(각주나 [[문서 제목]] 링크가 가리키는 문서)을 get_page로", "changed가 true인 원문은 반드시",
+  for (const phrase of ["조사·어미를 뗀 낱말 한두 개로 짧게", "\"배포를\"로 \"배포\"는 못 찾고", "문장으로 검색하면 대개 결과가 없습니다", "그 문장이 인용한 원문(각주나 [[문서 제목]] 링크가 가리키는 문서)을 get_page로", "changed가 true인 원문은 반드시",
     "원문을 따르고", "어느 문서를 원문으로 확인했고", "한쪽을 고르지 않습니다", "조사를 뗀 말", "\"찾지 못했습니다\"", "어떤 말로 찾아봤는지",
     "근거로 읽은 문서의 제목", "자신의 지식으로", "notice가 있으면", "페이지로 남길지",
     "LLM Wiki가 있으면 개요와 list_wiki_pages에서도", "읽는 도구(list_wiki_pages, get_wiki_page, get_wiki_status)는 질문에 답할 때도 씁니다"])
@@ -170,7 +170,7 @@ test("안내문이 질문에 답하는 법을 LLM Wiki 쓰는 법보다 먼저 �
 
 test("읽기 도구 설명이 답변 규칙을 알려 준다", async t => {
   const { descriptionOf } = await connect(t);
-  for (const phrase of ["낱말 한두 개로", "wikiSlug", "notice"]) assert.ok(descriptionOf("search_pages").includes(phrase), phrase);
+  for (const phrase of ["낱말이 모두 들어 있는 페이지만", "낱말 한두 개로", "wikiSlug", "notice"]) assert.ok(descriptionOf("search_pages").includes(phrase), phrase);
   for (const phrase of ["원문을 정리한 글", "get_page로 읽어 확인", "notice"]) assert.ok(descriptionOf("get_wiki_page").includes(phrase), phrase);
   for (const phrase of ["kind", "근거", "notice"]) assert.ok(descriptionOf("get_page").includes(phrase), phrase);
 });
