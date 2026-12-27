@@ -25,6 +25,14 @@ describe("searchTerms", () => {
   });
 });
 
+describe("searchTerms 속도", () => {
+  it("문장부호만 길게 붙인 검색어에서도 오래 걸리지 않는다", () => {
+    const started = performance.now();
+    for (let i = 0; i < 5; i++) searchTerms(`${")".repeat(15000)}a`);
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+});
+
 describe("foldText", () => {
   it("대소문자, 악센트, 전각·반각을 같은 글자로 만든다", () => {
     for (const [a, b] of [["Étape", "etape"], ["Đà Nẵng", "da nang"], ["Ｇｕｉｄｅ", "guide"], ["ｻｰﾊﾞｰ", "サーバー"], ["ΟΔΟΣ", "οδος"], ["한글".normalize("NFD"), "한글"]]) {
@@ -63,5 +71,14 @@ describe("searchExcerpt", () => {
     const text = searchExcerpt(`${"😀".repeat(300)}배포${"😀".repeat(300)}`, ["배포"]);
     expect(text).toContain("[[HL]]배포[[/HL]]");
     expect(text).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/);
+  });
+
+  it("여러 글자로 풀리는 문자가 가득한 본문에서도 오래 걸리지 않는다", () => {
+    // \uFDFA 한 글자는 18글자로 풀린다. 결과 50건을 만드는 동안 서버가 멈추면 안 된다.
+    const text = "\uFDFA".repeat(1600);
+    const terms = searchTerms("\u0635 \u0644 \u0649 \u0627 \u0647 \u0639 \u064A \u0648 \u0633 \u0645");
+    const started = performance.now();
+    for (let i = 0; i < 5; i++) expect(searchExcerpt(text, terms)).toContain("[[HL]]");
+    expect(performance.now() - started).toBeLessThan(1000);
   });
 });
