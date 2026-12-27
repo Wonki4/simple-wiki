@@ -1,11 +1,10 @@
 import { Prisma } from "@prisma/client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const queryRaw = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/db", () => ({ prisma: { $queryRaw: queryRaw } }));
-vi.mock("next/cache", () => ({ unstable_cache: (fn: () => unknown) => fn }));
+const { queryRaw, count } = vi.hoisted(() => ({ queryRaw: vi.fn(), count: vi.fn() }));
+vi.mock("@/lib/db", () => ({ prisma: { $queryRaw: queryRaw, page: { count } } }));
 
-import { isCaselessQuery, searchPages } from "@/lib/search";
+import { searchPages } from "@/lib/search";
 
 async function searchSql(query: string) {
   await searchPages(query, ["s1"]);
@@ -13,48 +12,57 @@ async function searchSql(query: string) {
   return Prisma.sql(strings, ...values).sql;
 }
 
-describe("부분 일치 비교", () => {
-  beforeEach(() => queryRaw.mockReset().mockResolvedValue([]));
+const TRIGRAM = `c."searchText" LIKE (SELECT`;
+const PAIR = `wiki_search_bigrams(c."searchText") @> (SELECT`;
+const FULL_TEXT = "websearch_to_tsquery";
 
-  // ILIKE는 행마다 본문 전체를 소문자로 바꾼 뒤 비교한다. 대소문자가 없는 검색어는 결과가 같은 LIKE로 비교한다.
-  it("대소문자가 없는 검색어는 LIKE로 비교한다", async () => {
-    const sql = await searchSql("모니터링");
-    expect(sql).toContain("p.content LIKE");
-    expect(sql).not.toContain("ILIKE");
+// 찾는 결과는 e2e/search-languages.spec.ts가 실제 DB로 확인한다. 여기서는 느린 계획을 고르지 않는지만 본다.
+describe("검색어 길이에 맞는 인덱스를 쓴다", () => {
+  beforeEach(() => {
+    queryRaw.mockReset().mockResolvedValue([]);
+    count.mockReset().mockResolvedValue(2001);
   });
 
-  it("대소문자가 있는 글자가 하나라도 있으면 ILIKE를 유지한다", async () => {
-    const sql = await searchSql("배포 Guide");
-    expect(sql).toContain("p.content ILIKE");
-    expect(sql).not.toMatch(/\bLIKE\b/);
+  it("3글자 이상은 trigram, 2글자는 두 글자 인덱스로 찾고 섞이면 겹치는 문서만 남긴다", async () => {
+    const long = await searchSql("모니터링");
+    expect(long).toContain(TRIGRAM);
+    expect(long).not.toContain(PAIR);
+
+    const short = await searchSql("배포 v2 😀😀");
+    expect(short).toContain(PAIR);
+    expect(short).not.toContain(TRIGRAM);
+
+    const mixed = await searchSql("우선순위 설정");
+    expect(mixed).toContain(TRIGRAM);
+    expect(mixed).toContain(PAIR);
+    expect(mixed).toContain("INTERSECT");
   });
 
-  // 준비된 문장이 공용 계획으로 넘어가면 3글자 미만 검색어에도 본문 trigram 인덱스를 골라
-  // 인덱스 전체를 훑고 모든 문서를 다시 검사한다. 걸러 낼 것이 없는 길이에서는 인덱스 후보에서 뺀다.
-  it("3글자 미만 검색어는 본문 trigram 인덱스를 쓸 수 없는 식으로 비교한다", async () => {
-    expect(await searchSql("롤백")).toContain("(p.content || '') LIKE");
-    expect(await searchSql("DB")).toContain("(p.content || '') ILIKE");
-    expect(await searchSql("😀😀")).toContain("(p.content || '') ILIKE");
+  // 악센트를 떼거나 합치면 길이가 달라진다. 접은 뒤의 길이로 골라야 한다.
+  it("길이는 접은 글자로 센다", async () => {
+    expect(await searchSql("ｶﾞｷﾞ")).toContain(PAIR);
+    expect(await searchSql("㎡㎡")).toContain(TRIGRAM);
   });
 
-  it("3글자 이상이면 본문 열을 그대로 비교해 trigram 인덱스를 쓸 수 있다", async () => {
-    for (const query of ["롤백을", "API", "가 나"]) {
-      expect(await searchSql(query), query).toMatch(/OR p\.content I?LIKE/);
-    }
-  });
-});
-
-describe("isCaselessQuery", () => {
-  it("한글·한자·숫자·ASCII 기호·공백만 있으면 참", () => {
-    for (const q of ["롤백", "배포 절차", "2024년 12월", "ㄱㄴ", "障害 対応", "100%", "롤_백", "\\", "１２"]) {
-      expect(isCaselessQuery(q), q).toBe(true);
-    }
+  it("한 글자는 인덱스 조건에 넣지 않는다", async () => {
+    const mixed = await searchSql("배포 할 때");
+    expect(mixed.split(PAIR)).toHaveLength(2);
+    expect(mixed).not.toContain(TRIGRAM);
+    const alone = await searchSql("할");
+    expect(alone).not.toContain(PAIR);
+    expect(alone).not.toContain(TRIGRAM);
   });
 
-  it("대소문자가 있거나 다른 글자의 소문자일 수 있는 글자가 있으면 거짓", () => {
-    // ⅰ(로마 숫자), ⓐ(원문자)처럼 글자가 아니어도 대문자 짝이 있는 문자가 있어 허용 목록으로만 판단한다.
-    for (const q of ["DB", "db", "배포 Guide", "v2", "é", "ß", "ⅰ", "ⓐ", "ｋ", "가나다 σ"]) {
-      expect(isCaselessQuery(q), q).toBe(false);
-    }
+  it("문서가 적은 범위는 인덱스 없이 그 문서만 확인한다", async () => {
+    count.mockResolvedValue(2000);
+    const sql = await searchSql("우선순위 설정");
+    expect(sql).not.toContain(TRIGRAM);
+    expect(sql).not.toContain(PAIR);
+    expect(count.mock.calls[0][0]).toMatchObject({ where: { spaceId: { in: ["s1"] } }, take: 2001 });
+  });
+
+  it("제외(-), 또는(or), 기호가 있을 때만 전문 검색의 해석을 함께 쓴다", async () => {
+    for (const query of ["배포 절차", "deploy step", "Étape 2", "order for"]) expect(await searchSql(query), query).not.toContain(FULL_TEXT);
+    for (const query of ["배포 -운영", "배포 or 롤백", "kv-cache", "\"배포 절차\""]) expect(await searchSql(query), query).toContain(FULL_TEXT);
   });
 });

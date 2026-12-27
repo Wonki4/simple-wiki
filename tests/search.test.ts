@@ -1,7 +1,7 @@
 import { expect, it, vi } from "vitest";
 
 const queryRaw = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/db", () => ({ prisma: { $queryRaw: queryRaw } }));
+vi.mock("@/lib/db", () => ({ prisma: { $queryRaw: queryRaw, page: { count: async () => 1 } } }));
 
 import { parseSearchPage, searchPages, searchSpaceIds } from "@/lib/search";
 
