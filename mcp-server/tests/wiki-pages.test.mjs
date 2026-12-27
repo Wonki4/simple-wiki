@@ -96,6 +96,8 @@ test("문서 쓰기는 위키가 있는 스페이스에서만 pending을 붙인�
     assert.match(llmWiki.message, /citedBy/);
     assert.match(llmWiki.message, /mark_wiki_sources_reviewed/);
     assert.match(llmWiki.message, /원문만 저장/);
+    // 순서와 쓰는 법은 이 두 도구의 설명에 있다. 고치기 전에 읽게 한다.
+    assert.match(llmWiki.message, /고치기 전에 mark_wiki_sources_reviewed.*save_wiki_page.*도구 설명/);
     assert.equal(requests.length, 1, name);
     assert.equal(requests[0].method, method);
     assert.equal(requests[0].path, "/api/spaces/with-wiki" + suffix);
@@ -184,24 +186,19 @@ test("목록·상태·삭제·반영 표시가 올바른 경로와 인자로 간
   assert.equal(requests.length, 5);
 });
 
-test("안내문과 도구 설명이 위키 페이지를 쓰는 법을 알려 준다", async t => {
-  const { instructions, descriptionOf } = await connect(t);
-  for (const phrase of ["원문 하나를 요약한 페이지를 만들지 않", "mark_wiki_sources_reviewed", "[[wiki/", "작성 규칙", "원문 하나만 인용하는 페이지는 만들지 않고 가까운 페이지에 넣는다",
-    "get_wiki_status", "list_wiki_pages", "link", "pending", "notInSources",
-    "원문 문서가 이미 그 주소를 쓰고", "currentVersion이 0", "글자나 숫자", "그사이 새 버전", "두 번", "이전 버전에서 온", "확인이 필요",
-    "\"지금 기준\"", "\"충돌:\"", "\"원문에 없음\"", "어느 페이지부터", "합치거나 평균", "추측",
-    "개요와 다른 페이지에도", "개요도 함께"])
+// 쓰는 법과 작업 순서는 도구 설명에 있다(guidance.test.mjs). 안내문에는 도구를 불러오기 전에 알아야 할 것만 남긴다.
+test("안내문이 LLM Wiki 작업을 시작하는 법을 알려 준다", async t => {
+  const { instructions } = await connect(t);
+  for (const phrase of ["원문 하나를 요약한 페이지를 만들지 않", "get_wiki_page(space, role: \"rules\")로 작성 규칙", "list_wiki_pages", "사용자가 요청했을 때만 시작", "pending", "원문만 저장"])
     assert.ok(instructions.includes(phrase), phrase);
   for (const old of ["save_page_wiki_topics", "list_wiki_topics", "get_wiki_topic", "save_wiki_topic_article", "delete_wiki_topic", "wikiTopics"])
     assert.ok(!instructions.includes(old), old);
-  for (const phrase of ["sources", "notInSources", "notInBody", "missing"]) assert.ok(descriptionOf("save_wiki_page").includes(phrase), phrase);
 });
 
 // 서비스 이름이 위키라서 "위키에 올려 줘"를 LLM Wiki에 쓰라는 말로 알아듣고 원문 없이 위키 페이지만 만드는 일이 있었다.
 test("안내문과 도구 설명이 새 내용은 문서로 먼저 저장하라고 알려 준다", async t => {
   const { instructions, descriptionOf } = await connect(t);
-  for (const phrase of ["\"위키에 올려 줘\"", "문서를 만들라는 뜻", "먼저 문서로 저장", "원문을 하나 이상 인용", "원문 문서가 하나도 없으면"])
-    assert.ok(instructions.includes(phrase), phrase);
-  for (const phrase of ["원문을 하나 이상 인용", "먼저 create_page"]) assert.ok(descriptionOf("save_wiki_page").includes(phrase), phrase);
+  for (const phrase of ["\"위키에 올려 줘\"", "문서를 만들라는 뜻"]) assert.ok(instructions.includes(phrase), phrase);
+  for (const phrase of ["원문을 하나 이상 인용", "먼저 문서로 저장한 뒤(create_page)"]) assert.ok(descriptionOf("save_wiki_page").includes(phrase), phrase);
   for (const phrase of ["\"위키에 올려 줘\"", "LLM Wiki 페이지가 아니라"]) assert.ok(descriptionOf("create_page").includes(phrase), phrase);
 });
