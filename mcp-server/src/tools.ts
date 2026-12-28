@@ -337,7 +337,7 @@ export function createWikiMcpServer(token: string, baseUrl: string, publicUrl = 
     {
       title: "위키 검색",
       description:
-        "제목·본문 검색. 검색어의 낱말이 모두 들어 있는 페이지만 나오므로 조사·어미를 뗀 낱말 한두 개로 짧게 검색하세요(문장으로 검색하면 대개 결과가 없습니다). 낱말 앞뒤에 다른 글자가 붙어 있어도 찾고 대소문자, 악센트, 전각·반각은 가리지 않습니다. 붙어 있는 말은 큰따옴표로 묶습니다. space를 생략하면 읽을 수 있는 전체 스페이스를 검색합니다. 페이지당 50건이며 page, totalPages, total과 결과를 반환합니다. kind가 \"wiki\"인 결과는 LLM Wiki 페이지이며 get_wiki_page(slug: wikiSlug)로 읽습니다. 응답에 notice가 있으면 먼저 읽고 따르세요.",
+        "제목·본문 검색. 검색어의 낱말이 모두 들어 있는 페이지만 나오므로 조사·어미를 뗀 낱말 한두 개로 짧게 검색하세요(문장으로 검색하면 대개 결과가 없습니다). 낱말 앞뒤에 다른 글자가 붙어 있어도 찾고 대소문자, 악센트, 전각·반각은 가리지 않습니다. 붙어 있는 말은 큰따옴표로 묶습니다. space를 생략하면 읽을 수 있는 전체 스페이스를 검색합니다. 페이지당 50건이며 page, totalPages, total과 결과를 반환합니다. kind가 \"wiki\"인 결과는 LLM Wiki 페이지이며 get_wiki_page(slug: wikiSlug)로 읽습니다. updatedAt은 위키에서 내용을 마지막으로 고친 때입니다. 옛 문서를 나중에 올렸을 수 있으므로, 어느 내용이 나중 것인지는 문서에 적힌 날짜도 함께 봅니다. 응답에 notice가 있으면 먼저 읽고 따르세요.",
       inputSchema: {
         query: z.string().describe("검색어"),
         space: z.string().optional().describe("검색할 스페이스 키"),

@@ -14,7 +14,7 @@ MCP 클라이언트에서 위키 문서를 읽고 쓸 수 있습니다.
 |---|---|---|
 | `list_spaces` | 읽을 수 있는 스페이스 목록 | viewer |
 | `list_pages` | 스페이스의 페이지 목록 | viewer |
-| `search_pages` | 제목·본문 검색. 검색어의 낱말이 모두 들어 있는 페이지만 나옴(`배포`로 `배포를`도 찾음). 대소문자, 악센트, 전각·반각은 가리지 않음. 붙어 있는 말은 큰따옴표로 묶음. 선택 인자 `space`와 `page`(1부터)로 범위와 결과 페이지 지정. 페이지당 50건, 전체 건수·페이지 수 반환. LLM Wiki 페이지 결과에는 `wikiSlug`. 0건이면 다시 찾는 법을 `notice`로 안내 | viewer |
+| `search_pages` | 제목·본문 검색. 검색어의 낱말이 모두 들어 있는 페이지만 나옴(`배포`로 `배포를`도 찾음). 대소문자, 악센트, 전각·반각은 가리지 않음. 붙어 있는 말은 큰따옴표로 묶음. 선택 인자 `space`와 `page`(1부터)로 범위와 결과 페이지 지정. 페이지당 50건, 전체 건수·페이지 수 반환. 결과마다 내용을 마지막으로 고친 때(`updatedAt`). LLM Wiki 페이지 결과에는 `wikiSlug`. 0건이면 다시 찾는 법을 `notice`로 안내 | viewer |
 | `get_page` | 페이지 마크다운 원문과 `kind`(document·wiki). LLM Wiki 페이지를 읽으면 `get_wiki_page`로 읽으라고 `notice`로 안내 | viewer |
 | `report_answer` | 사용자가 틀렸다고 한 답이나 답할 문서를 못 찾은 질문을 기록. 읽기 전용 토큰으로도 쓸 수 있음 | viewer |
 | `create_page` | 새 페이지 생성 | editor |

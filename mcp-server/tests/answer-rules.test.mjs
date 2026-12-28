@@ -170,7 +170,7 @@ test("안내문이 질문에 답하는 법을 LLM Wiki 쓰는 법보다 먼저 �
 
 test("읽기 도구 설명이 답변 규칙을 알려 준다", async t => {
   const { descriptionOf } = await connect(t);
-  for (const phrase of ["낱말이 모두 들어 있는 페이지만", "낱말 한두 개로", "wikiSlug", "notice"]) assert.ok(descriptionOf("search_pages").includes(phrase), phrase);
+  for (const phrase of ["낱말이 모두 들어 있는 페이지만", "낱말 한두 개로", "wikiSlug", "updatedAt은 위키에서 내용을 마지막으로 고친 때", "문서에 적힌 날짜도", "notice"]) assert.ok(descriptionOf("search_pages").includes(phrase), phrase);
   for (const phrase of ["원문을 정리한 글", "get_page로 읽어 확인", "notice"]) assert.ok(descriptionOf("get_wiki_page").includes(phrase), phrase);
   for (const phrase of ["kind", "근거", "notice"]) assert.ok(descriptionOf("get_page").includes(phrase), phrase);
 });

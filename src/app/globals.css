@@ -1314,6 +1314,8 @@ mark {
 .recent-list time { margin-left: auto; flex: none; font-size: .78rem; font-variant-numeric: tabular-nums; }
 .results-list li { padding: 1.15rem 0; }
 .results-list .document-meta { margin: 0 0 .3rem; }
+.results-list p.document-meta { display: flex; justify-content: space-between; gap: 1rem; }
+.results-list time { flex: none; }
 .results-list .title-link { font-size: 1.12rem; }
 .result-excerpt { font-size: .94rem; line-height: 1.65; margin-top: .35rem; }
 .empty-collection { padding: 2rem 0; color: var(--muted); }
