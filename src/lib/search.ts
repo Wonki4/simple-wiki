@@ -9,6 +9,8 @@ export interface SearchResult {
   title: string;
   snippet: string;
   kind: "document" | "wiki";
+  /** 내용을 마지막으로 고친 때 */
+  updatedAt: Date;
 }
 
 const API_PAGE_SIZE = 50;
@@ -94,17 +96,20 @@ async function runSearch(query: string, terms: string[], spaceIds: string[], req
       )
     )
     SELECT s.key AS "spaceKey", s.name AS "spaceName", p.slug, p.title, p.kind::text AS kind, totals.total,
+      -- 예전에는 문서를 옮기기만 해도 p."updatedAt"이 바뀌었다. 지금 버전이 저장된 때를 쓴다.
+      COALESCE(r."createdAt", p."updatedAt") AS "updatedAt",
       -- 접은 글에서 찾은 자리는 원래 글과 조금 어긋날 수 있어 앞뒤를 넉넉히 자른다.
       substr(p.content, greatest(1, strpos(substr(p."searchText", length(wiki_search_text(p.title)) + 2), wiki_search_text(${longest})) - 600), 1600) AS snippet
-    FROM hits JOIN "Page" p ON p.id = hits.id JOIN "Space" s ON s.id = p."spaceId" CROSS JOIN totals
+    FROM hits JOIN "Page" p ON p.id = hits.id JOIN "Space" s ON s.id = p."spaceId"
+    LEFT JOIN "PageRevision" r ON r."pageId" = p.id AND r.version = p.version CROSS JOIN totals
     ORDER BY hits.title_match DESC, hits.rank DESC, hits.id
   `;
   const total = Number(rows[0]?.total ?? 0);
   const totalPages = Math.ceil(total / pageSize);
   return {
     page: Math.min(requestedPage, Math.max(1, totalPages)), pageSize, total, totalPages,
-    results: rows.map(({ spaceKey, spaceName, slug, title, snippet, kind }) => (
-      { spaceKey, spaceName, slug, title, snippet: searchExcerpt(snippet, terms), kind }
+    results: rows.map(({ spaceKey, spaceName, slug, title, snippet, kind, updatedAt }) => (
+      { spaceKey, spaceName, slug, title, snippet: searchExcerpt(snippet, terms), kind, updatedAt }
     )),
   };
 }

@@ -55,7 +55,10 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
           <ul className="results-list">
             {results.map((r) => (
               <li key={`${r.spaceKey}/${r.slug}`}>
-                <p className="document-meta">{r.spaceName}</p>
+                <p className="document-meta">
+                  <span>{r.spaceName}</span>
+                  <time dateTime={r.updatedAt.toISOString()}>{r.updatedAt.toISOString().slice(0, 10)} 수정</time>
+                </p>
                 <Link href={r.kind === "wiki" ? wikiTabUrl(r.spaceKey, r.slug) : `/s/${r.spaceKey}/${encodeURIComponent(r.slug)}`} className="title-link">{r.title}</Link>
                 {r.kind === "wiki" && <span className="document-meta"> · LLM Wiki</span>}
                 <p className="result-excerpt">{snippetParts(r.snippet).map(({ value, highlighted }, i) =>
