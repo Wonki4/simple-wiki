@@ -344,7 +344,8 @@ export async function movePageInSpace(input: {
       if (selfAndDescendantIds(pages, page.id).has(parent.id)) return { ok: false, reason: "cycle" };
       parentId = parent.id;
     }
-    await tx.page.update({ where: { id: page.id, deletedAt: null }, data: { parentId } });
-    return { ok: true };
+    // Prisma의 update는 updatedAt도 바꾼다. 내용을 고친 것이 아니므로 마지막 수정 날짜를 건드리지 않는다.
+    const moved = await tx.$executeRaw`UPDATE "Page" SET "parentId" = ${parentId} WHERE id = ${page.id} AND "deletedAt" IS NULL`;
+    return moved ? { ok: true } : { ok: false, reason: "not-found" };
   });
 }
