@@ -2,11 +2,13 @@
 
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
-import { requireSpaceRole } from "@/lib/access";
+import { getSessionInfo, requireSpaceRole } from "@/lib/access";
 import { hasRole } from "@/lib/permissions";
 
 // 댓글 작성. 읽을 수 있는 스페이스면 누구나(viewer).
-export async function addComment(spaceKey: string, slug: string, formData: FormData) {
+export async function addComment(spaceKey: string, slug: string, formData: FormData): Promise<{ error: string } | undefined> {
+  // 쓴 댓글을 화면에 남겨 두도록 로그인 화면으로 옮기지 않고 까닭을 돌려준다.
+  if (!(await getSessionInfo())) return { error: "로그인이 만료되었습니다. 새 탭에서 다시 로그인한 뒤 등록하세요." };
   const { session, space } = await requireSpaceRole(spaceKey, "viewer");
   const body = String(formData.get("body") ?? "").trim();
   if (!body) return;
@@ -15,7 +17,7 @@ export async function addComment(spaceKey: string, slug: string, formData: FormD
     where: { deletedAt: null, spaceId_slug: { spaceId: space.id, slug } },
     select: { id: true },
   });
-  if (!page) return;
+  if (!page) return { error: "문서가 삭제되어 댓글을 등록할 수 없습니다." };
 
   await prisma.comment.create({
     data: { pageId: page.id, authorId: session.userId, body: body.slice(0, 5000) },

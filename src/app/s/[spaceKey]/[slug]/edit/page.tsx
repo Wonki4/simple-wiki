@@ -1,8 +1,14 @@
 import { notFound } from "next/navigation";
 import { requireSpaceRole } from "@/lib/access";
+import { documentMetadata } from "@/lib/page-metadata";
 import { prisma } from "@/lib/db";
 import { updatePage } from "@/actions/pages";
 import { MarkdownEditor } from "@/components/MarkdownEditor";
+
+export async function generateMetadata({ params }: { params: Promise<{ spaceKey: string; slug: string }> }) {
+  const { spaceKey, slug } = await params;
+  return documentMetadata(spaceKey, slug, title => `${title} 편집`);
+}
 
 export default async function EditPagePage({ params }: { params: Promise<{ spaceKey: string; slug: string }> }) {
   const { spaceKey, slug: rawSlug } = await params;

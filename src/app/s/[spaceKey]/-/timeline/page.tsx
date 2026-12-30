@@ -60,6 +60,8 @@ function EventRow({ event, home }: { event: TimelineEvent; home: string }) {
 
 type Query = Partial<Record<"period" | "from" | "to" | "month" | "cursor", string | string[]>>;
 
+export const metadata = { title: "변경 이력" };
+
 export default async function SpaceTimeline({ params, searchParams }: {
   params: Promise<{ spaceKey: string }>; searchParams: Promise<Query>;
 }) {

@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { cookies, headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import type { Space, SpacePermission } from "@prisma/client";
@@ -38,7 +39,8 @@ export async function requireSession(): Promise<SessionInfo> {
   return session;
 }
 
-export async function requireSpaceRole(spaceKey: string, required: SpaceRole) {
+// 한 화면을 그리는 동안 레이아웃, 탭 이름, 본문이 같은 확인을 되풀이하지 않게 묶는다. 다음 요청에서는 새로 확인한다.
+export const requireSpaceRole = cache(async (spaceKey: string, required: SpaceRole) => {
   const session = await requireSession();
   const space = await prisma.space.findUnique({
     where: { key: spaceKey },
@@ -52,7 +54,7 @@ export async function requireSpaceRole(spaceKey: string, required: SpaceRole) {
     redirect("/denied");
   }
   return { session, space, role: role! };
-}
+});
 
 export async function listReadableSpaces(session: SessionInfo): Promise<SpaceWithPermissions[]> {
   const spaces = await prisma.space.findMany({

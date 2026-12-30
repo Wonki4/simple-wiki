@@ -7,7 +7,7 @@ import "@fontsource/ibm-plex-mono/600.css";
 import "./globals.css";
 import { Header } from "@/components/Header";
 
-export const metadata = { title: "simple-wiki" };
+export const metadata = { title: { default: "simple-wiki", template: "%s · simple-wiki" } };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (

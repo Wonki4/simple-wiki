@@ -99,3 +99,74 @@ test("주소로 쓸 글자가 없는 제목이면 제목을 고치라고 알려 
     await expect(page.locator(".live-editor .cm-content")).toContainText("새로 쓴 글");
   }
 });
+
+test("댓글 등록에 실패하면 문서와 쓴 글을 그대로 두고 까닭을 알려 준다", async ({ page, context }) => {
+  const db = new PrismaClient();
+  const title = `댓글 실패 ${Date.now()}`;
+  try {
+    await login(page, "wiki-admin", "admin1234");
+    const { slug } = await (await page.request.post("/api/spaces/notice/pages", { data: { title, content: "본문" } })).json();
+    const path = `/s/notice/${encodeURIComponent(slug)}`;
+    await page.goto(path);
+    const box = page.getByPlaceholder("댓글을 남겨보세요");
+    const submit = page.getByRole("button", { name: "댓글 작성", exact: true });
+    const kept = async (message: string) => {
+      await expect(alert(page)).toHaveText(message);
+      await expect(box).toHaveValue("오래 쓴 댓글");
+      await expect(page.getByRole("heading", { name: title, exact: true })).toBeVisible();
+      await expect(submit).toBeEnabled();
+    };
+    await box.fill("오래 쓴 댓글");
+
+    // 보내는 동안에는 다시 누를 수 없다.
+    let release = () => {};
+    const held = new Promise<void>(resolve => { release = resolve; });
+    await page.route(`**${path}`, async route => {
+      if (!route.request().headers()["next-action"]) return route.continue();
+      await held;
+      await route.abort("failed");
+    });
+    await submit.click();
+    await expect(submit).toBeDisabled();
+    release();
+    await kept("댓글을 등록하지 못했습니다. 잠시 후 다시 시도하세요.");
+    await page.unroute(`**${path}`);
+
+    // 쓰는 사이에 문서가 지워진 경우
+    await db.page.updateMany({ where: { title }, data: { deletedAt: new Date() } });
+    await submit.click();
+    await kept("문서가 삭제되어 댓글을 등록할 수 없습니다.");
+    await db.page.updateMany({ where: { title }, data: { deletedAt: null } });
+
+    // 쓰는 사이에 로그인이 만료된 경우
+    const cookies = await context.cookies();
+    await context.clearCookies();
+    await submit.click();
+    await kept("로그인이 만료되었습니다. 새 탭에서 다시 로그인한 뒤 등록하세요.");
+    await context.addCookies(cookies);
+
+    await submit.click();
+    await expect(page.locator(".comment__body")).toHaveText("오래 쓴 댓글");
+    await expect(box).toHaveValue("");
+    await expect(alert(page)).toHaveCount(0);
+    expect(await db.comment.count({ where: { page: { title } } })).toBe(1);
+  } finally {
+    await db.page.deleteMany({ where: { title, space: { key: "notice" } } });
+    await db.$disconnect();
+  }
+});
+
+test("좋아요를 누른 직후에 등록한 댓글도 바로 보인다", async ({ page }) => {
+  await login(page, "wiki-admin", "admin1234");
+  const created = await page.request.post("/api/spaces/notice/pages", { data: { title: `좋아요와 댓글 ${Date.now()}`, content: "본문" } });
+  await page.goto(`/s/notice/${encodeURIComponent((await created.json()).slug)}`);
+  // 화면이 멈추는 일은 여러 번에 한 번 생겨서 되풀이한다.
+  for (let i = 1; i <= 20; i++) {
+    const like = page.getByRole("button", { name: i % 2 ? "좋아요" : "좋아요 취소", exact: true });
+    await like.click();
+    await expect(like).toHaveCount(0);
+    await page.getByPlaceholder("댓글을 남겨보세요").fill(`${i}번째 댓글`);
+    await page.getByRole("button", { name: "댓글 작성" }).click();
+    await expect(page.locator(".comment__body")).toHaveCount(i);
+  }
+});

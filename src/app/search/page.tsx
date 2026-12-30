@@ -12,6 +12,11 @@ function first(value: string | string[] | undefined) {
   return Array.isArray(value) ? value[0] : value;
 }
 
+export async function generateMetadata({ searchParams }: { searchParams: Promise<Params> }) {
+  const q = first((await searchParams).q)?.trim();
+  return { title: { absolute: `${q ? `${q} 검색` : "검색"} · simple-wiki` } };
+}
+
 export default async function SearchPage({ searchParams }: { searchParams: Promise<Params> }) {
   const params = await searchParams;
   const q = first(params.q)?.trim() ?? "";
@@ -23,7 +28,12 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
   const selected = spaces.find(s => s.key === scope);
   const origin = spaces.find(s => s.key === first(params.from));
   const requested = parseSearchPage(first(params.page));
-  const { results, total, page, totalPages } = await searchPages(q, ids, requested ?? 1, WEB_PAGE_SIZE);
+  const scoped = await searchPages(q, ids, requested ?? 1, WEB_PAGE_SIZE);
+  // 고른 스페이스에 없으면 읽을 수 있는 다른 스페이스에서도 찾는다. 첫 화면의 검색은 그 스페이스 안에서만 찾기 때문이다.
+  const widened = Boolean(selected && q && !scoped.total);
+  const { results, total, page, totalPages } = widened
+    ? await searchPages(q, spaces.map(s => s.id), requested ?? 1, WEB_PAGE_SIZE)
+    : scoped;
 
   function pageHref(n: number) {
     const search = new URLSearchParams({ q });
@@ -52,6 +62,7 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
           <button className="btn btn-ghost btn-sm">적용</button>
         </form>
         <h2 className="collection-label">검색 결과{q && ` · ${total.toLocaleString("ko-KR")}건`}</h2>
+        {widened && total > 0 && <p className="search-widened">{selected!.name}에는 결과가 없어 전체 스페이스에서 찾았습니다.</p>}
         {results.length ? (
           <ul className="results-list">
             {results.map((r) => (
@@ -68,7 +79,7 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
               </li>
             ))}
           </ul>
-        ) : <p className="empty-collection">{q ? "결과가 없습니다." : "검색창에 검색어를 입력하세요."}</p>}
+        ) : <p className="empty-collection">{!q ? "검색창에 검색어를 입력하세요." : widened ? "전체 스페이스에도 결과가 없습니다." : "결과가 없습니다."}</p>}
         {totalPages > 1 && (
           <nav className="search-pagination" aria-label="검색 결과 페이지">
             {page > 1 && <Link rel="prev" href={pageHref(page - 1)}>이전</Link>}

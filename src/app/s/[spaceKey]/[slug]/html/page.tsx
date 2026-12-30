@@ -1,12 +1,18 @@
 import { notFound, redirect } from "next/navigation";
 import { NavigationLink as Link } from "@/components/NavigationLink";
 import { requireSpaceRole } from "@/lib/access";
+import { documentMetadata } from "@/lib/page-metadata";
 import { prisma } from "@/lib/db";
 import { buildHtmlPreview } from "@/lib/html-preview";
 import { hasRole } from "@/lib/permissions";
 import { wikiTabUrl } from "@/lib/wiki-page-slug";
 import { HtmlRequestExample } from "./HtmlRequestExample";
 import styles from "./preview.module.css";
+
+export async function generateMetadata({ params }: { params: Promise<{ spaceKey: string; slug: string }> }) {
+  const { spaceKey, slug } = await params;
+  return documentMetadata(spaceKey, slug, title => `${title} HTML`);
+}
 
 export default async function HtmlPreviewPage({ params }: {
   params: Promise<{ spaceKey: string; slug: string }>;

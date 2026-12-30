@@ -10,6 +10,7 @@ import { SpaceCollectionNav } from "@/components/SpaceCollectionNav";
 import { WikiArticle } from "@/components/WikiArticle";
 import { WikiIcon } from "@/components/WikiIcon";
 import { requireSpaceRole } from "@/lib/access";
+import { documentMetadata } from "@/lib/page-metadata";
 import { prisma } from "@/lib/db";
 import { formatKstTime } from "@/lib/kst";
 import { hasRole } from "@/lib/permissions";
@@ -17,6 +18,11 @@ import { wikiSlugOfPath, wikiTabUrl } from "@/lib/wiki-page-slug";
 import { getWikiPage } from "@/lib/wiki-pages";
 import { renderWikiBody } from "../render";
 import styles from "../topics.module.css";
+
+export async function generateMetadata({ params }: { params: Promise<{ spaceKey: string; slug: string }> }) {
+  const { spaceKey, slug } = await params;
+  return documentMetadata(spaceKey, wikiSlugOfPath(slug));
+}
 
 export default async function WikiPageView({ params, searchParams }: {
   params: Promise<{ spaceKey: string; slug: string }>;

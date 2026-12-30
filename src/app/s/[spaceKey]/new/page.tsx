@@ -3,6 +3,8 @@ import { prisma } from "@/lib/db";
 import { createPage } from "@/actions/pages";
 import { MarkdownEditor } from "@/components/MarkdownEditor";
 
+export const metadata = { title: "새 문서" };
+
 export default async function NewPagePage({
   params,
   searchParams,

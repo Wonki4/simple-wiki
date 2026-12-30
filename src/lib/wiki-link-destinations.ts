@@ -1,5 +1,6 @@
+import { setImmediate } from "node:timers/promises";
 import { prisma } from "./db";
-import { documentUrl, linkedPageSlugs } from "./document-links";
+import { documentUrl, linkedPageSlugs, linkFinder } from "./document-links";
 import { slugify } from "./slug";
 import { forgetLocalTag, localCache } from "./local-cache";
 import { extractWikiLinks } from "./wiki-links";
@@ -75,7 +76,7 @@ export function invalidateBacklinks() {
 async function findBacklinks(space: LinkSpace, slug: string, readableIds: string[]) {
   const destinations = await readWikiDestinations(space.id);
   const keys = [...destinations].filter(([, target]) => target === slug).map(([key]) => key);
-  const candidates = await prisma.page.findMany({
+  const pages = await prisma.page.findMany({
     where: {
       spaceId: { in: readableIds }, deletedAt: null,
       NOT: { spaceId: space.id, slug },
@@ -98,17 +99,22 @@ async function findBacklinks(space: LinkSpace, slug: string, readableIds: string
     select: { slug: true, title: true, kind: true, content: true, space: { select: { key: true, id: true } } },
     orderBy: [{ title: "asc" }, { slug: "asc" }],
   });
+  const mayLink = linkFinder(slug, new Set(keys));
+  const candidates = pages.filter(page => mayLink(page.content));
   const localNames = new Map([[space.id, destinations]]);
   const sources = new Map(candidates.map(page => [page.space.id, page.space]));
   await Promise.all([...sources.values()].filter(s => s.id !== space.id).map(async s => {
     localNames.set(s.id, await readWikiDestinations(s.id));
   }));
   const otherSpaces = new Map([[space.key, destinations]]);
-  const matches = candidates.filter(page => {
+  const matches: typeof candidates = [];
+  for (const page of candidates) {
     const source = documentUrl(page.space.key, page.slug);
     const options = { spaceKey: page.space.key, destinations: localNames.get(page.space.id)!, otherSpaces };
-    return linkedPageSlugs(page.content, source, space.key, options).has(slug);
-  });
+    if (linkedPageSlugs(page.content, source, space.key, options).has(slug)) matches.push(page);
+    // 링크한 문서가 많으면 해석이 길어진다. 한 문서마다 다른 요청이 끼어들 틈을 준다.
+    await setImmediate();
+  }
   return matches.map(page => ({ title: page.title, slug: page.slug, kind: page.kind, spaceKey: page.space.key }));
 }
 

@@ -8,6 +8,8 @@ import { listAttachmentUsage } from "@/lib/attachment-usage";
 import { formatKstDay } from "@/lib/kst";
 import { hasRole } from "@/lib/permissions";
 
+export const metadata = { title: "첨부파일" };
+
 export default async function AttachmentsPage({ params, searchParams }: {
   params: Promise<{ spaceKey: string }>;
   searchParams: Promise<{ q?: string }>;
@@ -44,7 +46,8 @@ export default async function AttachmentsPage({ params, searchParams }: {
                 <span className="attachment-visual" aria-hidden="true"><WikiIcon name="file" /></span>
               )}
               <div>
-                <h3>{file.filename}</h3>
+                <h3><a href={`/api/attachments/${encodeURIComponent(file.id)}`} className="title-link"
+                  {...(isPreviewableImage(file.mime) && { target: "_blank", rel: "noopener noreferrer" })}>{file.filename}</a></h3>
                 <p className="meta"><time dateTime={file.createdAt.toISOString()}>{formatKstDay(file.createdAt)}</time> · {file.size.toLocaleString("ko-KR")} 바이트</p>
               </div>
               <div>

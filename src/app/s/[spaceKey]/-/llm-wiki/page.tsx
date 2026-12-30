@@ -16,6 +16,8 @@ import styles from "./topics.module.css";
 
 const RECENT_COUNT = 10;
 
+export const metadata = { title: "LLM Wiki" };
+
 export default async function WikiPagesTab({ params, searchParams }: {
   params: Promise<{ spaceKey: string }>;
   searchParams: Promise<{ q?: string; page?: string }>;

@@ -2,6 +2,7 @@ import { Disclosure } from "@/components/Disclosure";
 import { WikiIcon } from "@/components/WikiIcon";
 import { NavigationLink as Link } from "@/components/NavigationLink";
 import { listReadableSpaces, requireSpaceRole } from "@/lib/access";
+import { documentMetadata } from "@/lib/page-metadata";
 import { prisma } from "@/lib/db";
 import { formatKstTime } from "@/lib/kst";
 import { hasRole } from "@/lib/permissions";
@@ -25,6 +26,11 @@ import { UserAvatar } from "@/components/UserAvatar";
 import { redirect } from "next/navigation";
 import { wikiTabUrl } from "@/lib/wiki-page-slug";
 import { buildTree, flattenTree, selfAndDescendantIds } from "@/lib/page-tree";
+
+export async function generateMetadata({ params }: { params: Promise<{ spaceKey: string; slug: string }> }) {
+  const { spaceKey, slug } = await params;
+  return documentMetadata(spaceKey, slug);
+}
 
 export default async function PageView({
   params,
@@ -84,6 +90,7 @@ export default async function PageView({
     spaceKey, readable,
   });
 
+  // Suspense로 뒤따라 보내지 않는다. 좋아요 직후에 댓글을 등록하면 저장되고도 화면이 "보내는 중"에서 멈춘다.
   const backlinks = await getBacklinks(space, slug, readable);
 
   // 이동 드롭다운: 자기 자신·자손 제외한 전체 문서(트리 순서·들여쓰기)

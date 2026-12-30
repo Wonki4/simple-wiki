@@ -6,6 +6,8 @@ import { SettingsPage } from "@/components/SettingsPage";
 import { WikiShell } from "@/components/WikiShell";
 import { ConfirmSubmitButton } from "@/components/ConfirmSubmitButton";
 
+export const metadata = { title: "그룹 관리" };
+
 export default async function GroupsPage({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
   const session = await requireSession();
   if (!session.isWikiAdmin) redirect("/denied");

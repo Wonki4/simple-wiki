@@ -7,6 +7,8 @@ import { revokeApiToken } from "@/actions/tokens";
 import { CreateTokenForm } from "@/components/CreateTokenForm";
 import { ConfirmSubmitButton } from "@/components/ConfirmSubmitButton";
 
+export const metadata = { title: "개인 액세스 토큰" };
+
 export default async function TokensPage() {
   const session = await requireSession();
   const [tokens, spaces] = await Promise.all([

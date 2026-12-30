@@ -4,6 +4,8 @@ import { WikiShell } from "@/components/WikiShell";
 import { redirect } from "next/navigation";
 import { listReadableSpaces, requireSession } from "@/lib/access";
 
+export const metadata = { title: "새 스페이스" };
+
 export default async function NewSpacePage() {
   const session = await requireSession();
   if (!session.isWikiAdmin) redirect("/denied");

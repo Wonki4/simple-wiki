@@ -76,8 +76,20 @@ test("스페이스 검색을 끝까지 탐색하고 범위 전환·권한·휴�
   await expect(page).toHaveURL(new RegExp("space=notice&page=3$"));
   await search.fill(privateTitle);
   await search.press("Enter");
-  await expect(page.getByText("결과가 없습니다.")).toBeVisible();
+  // 고른 스페이스에 없으면 읽을 수 있는 다른 스페이스에서 찾아 준다.
+  await expect(page.getByText("공지사항에는 결과가 없어 전체 스페이스에서 찾았습니다.")).toBeVisible();
+  await expect(page.getByRole("link", { name: privateTitle, exact: true })).toBeVisible();
   expect(new URL(page.url()).searchParams.has("page")).toBe(false);
+
+  // 다른 스페이스에서 찾은 결과도 끝까지 넘겨 볼 수 있다.
+  await page.goto(`/search?q=${encodeURIComponent(`문서-${marker}`)}&space=eng`);
+  await expect(page.getByText("엔지니어링에는 결과가 없어 전체 스페이스에서 찾았습니다.")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "검색 결과 · 50건" })).toBeVisible();
+  await nav.getByRole("link", { name: "다음" }).click();
+  await expect(nav).toContainText("2 / 3");
+  await expect(results).toHaveCount(20);
+  await page.goto(`/search?q=${marker}absent&space=eng`);
+  await expect(page.getByText("전체 스페이스에도 결과가 없습니다.")).toBeVisible();
 
   const viewer = await browser.newContext();
   try {
@@ -92,6 +104,10 @@ test("스페이스 검색을 끝까지 탐색하고 범위 전환·권한·휴�
     await bob.goto(`/search?q=${marker}&space=eng`);
     await expect(bob.locator(".results-list")).toHaveCount(0);
     await expect(bob.getByText(privateTitle, { exact: true })).toHaveCount(0);
+    // 읽을 수 없는 스페이스의 문서는 다른 스페이스에서 찾아 줄 때도 나오지 않는다.
+    await bob.goto(`/search?q=${encodeURIComponent(privateTitle)}&space=notice`);
+    await expect(bob.getByText("전체 스페이스에도 결과가 없습니다.")).toBeVisible();
+    await expect(bob.locator(".results-list")).toHaveCount(0);
     await bob.goto(`/search?q=${marker}&from=notice`);
     await expect(bob.getByLabel("검색 범위")).toHaveValue("");
     await expect(bob.locator("#search-scope option[value=eng]")).toHaveCount(0);
