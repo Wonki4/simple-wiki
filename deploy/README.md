@@ -166,13 +166,15 @@ docker push <registry>/simple-wiki-eval-runner:1.0.0
 # Secret: 키 wiki-token(전체 관리자의 읽기 전용 토큰), 선택으로 LLM API 키(키 이름은 evalRunner.secretKeys.llmKey)
 kubectl -n wiki create secret generic eval-secrets --from-file=wiki-token=./wiki-token --from-file=llm-key=./llm-key
 
-helm upgrade wiki deploy/helm/simple-wiki --reuse-values \
+helm upgrade wiki deploy/helm/simple-wiki --reset-then-reuse-values \
   --set evalRunner.enabled=true \
   --set evalRunner.image.repository=<registry>/simple-wiki-eval-runner --set evalRunner.image.tag=1.0.0 \
   --set evalRunner.llmBaseUrl=http://llm.internal:4000 \
   --set evalRunner.existingSecret=eval-secrets \
   --set evalRunner.secretKeys.llmKey=llm-key
 ```
+- 옛 배포를 올릴 때는 `--reuse-values` 대신 `--reset-then-reuse-values`(Helm 3.14 이상)를 씁니다. `--reuse-values`는 새 차트에
+  생긴 값을 채우지 않아 `nil pointer evaluating` 오류로 멈춥니다.
 - `evalRunner.llmBaseUrl`, `evalRunner.existingSecret`은 켰을 때 필수입니다(비우면 렌더가 실패).
 - 위키·MCP 주소(`evalRunner.wikiUrl`, `evalRunner.mcpUrl`)는 비우면 클러스터 안의 서비스로 연결됩니다.
 - 실행 폴더는 기본 `emptyDir`(파드가 바뀌면 사라짐). 그래서 파드가 다시 뜨면 덜 풀린 실행은 이어 돌리지 못해 `중단됨`이 되고,
