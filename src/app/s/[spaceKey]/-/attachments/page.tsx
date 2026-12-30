@@ -5,6 +5,7 @@ import { AttachmentThumbnail } from "@/components/AttachmentThumbnail";
 import { requireSpaceRole } from "@/lib/access";
 import { isPreviewableImage } from "@/lib/attachment-image";
 import { listAttachmentUsage } from "@/lib/attachment-usage";
+import { formatKstDay } from "@/lib/kst";
 import { hasRole } from "@/lib/permissions";
 
 export default async function AttachmentsPage({ params, searchParams }: {
@@ -44,7 +45,7 @@ export default async function AttachmentsPage({ params, searchParams }: {
               )}
               <div>
                 <h3>{file.filename}</h3>
-                <p className="meta"><time dateTime={file.createdAt.toISOString()}>{file.createdAt.toISOString().slice(0, 10)}</time> · {file.size.toLocaleString("ko-KR")} 바이트</p>
+                <p className="meta"><time dateTime={file.createdAt.toISOString()}>{formatKstDay(file.createdAt)}</time> · {file.size.toLocaleString("ko-KR")} 바이트</p>
               </div>
               <div>
                 <p className="meta">{file.pages.length ? `사용 문서 ${file.pages.length}개` : "사용 중인 문서 없음"}</p>

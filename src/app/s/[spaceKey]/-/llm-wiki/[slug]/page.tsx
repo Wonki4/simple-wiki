@@ -11,6 +11,7 @@ import { WikiArticle } from "@/components/WikiArticle";
 import { WikiIcon } from "@/components/WikiIcon";
 import { requireSpaceRole } from "@/lib/access";
 import { prisma } from "@/lib/db";
+import { formatKstTime } from "@/lib/kst";
 import { hasRole } from "@/lib/permissions";
 import { wikiSlugOfPath, wikiTabUrl } from "@/lib/wiki-page-slug";
 import { getWikiPage } from "@/lib/wiki-pages";
@@ -70,7 +71,7 @@ export default async function WikiPageView({ params, searchParams }: {
         <h1 className="document-title">{wiki.title}</h1>
         <div className="document-meta-row">
           <p className="document-meta">
-            {editorName} · 마지막 수정 <time dateTime={wiki.updatedAt}>{wiki.updatedAt.slice(0, 16).replace("T", " ")}</time>
+            {editorName} · 마지막 수정 <time dateTime={wiki.updatedAt}>{formatKstTime(new Date(wiki.updatedAt))}</time>
             <EditSourceBadge source={meta.updatedSource} label={meta.updatedViaLabel} />
           </p>
           <ArticleToc sections={article.sections} compact />

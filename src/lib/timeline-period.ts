@@ -1,19 +1,16 @@
+import { formatKstDay } from "./kst";
+
 export const TIMELINE_PERIODS = ["1m", "3m", "6m", "1y", "3y", "custom"] as const;
 export type TimelinePeriod = typeof TIMELINE_PERIODS[number];
 export type TimelineRange = { period: TimelinePeriod; from: string; to: string };
 
 const monthsPerPeriod = { "1m": 1, "3m": 3, "6m": 6, "1y": 12, "3y": 36 };
 const DAY = 24 * 60 * 60 * 1000;
-const KST = 9 * 60 * 60 * 1000;
 
 export function isTimelineDay(value: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith("0000-")) return false;
   const date = new Date(value + "T00:00:00Z");
   return Number.isFinite(date.getTime()) && date.toISOString().startsWith(value + "T");
-}
-
-export function formatKstDay(date: Date): string {
-  return new Date(date.getTime() + KST).toISOString().slice(0, 10);
 }
 
 export function kstDayStart(day: string): Date {

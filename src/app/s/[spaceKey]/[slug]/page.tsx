@@ -3,6 +3,7 @@ import { WikiIcon } from "@/components/WikiIcon";
 import { NavigationLink as Link } from "@/components/NavigationLink";
 import { listReadableSpaces, requireSpaceRole } from "@/lib/access";
 import { prisma } from "@/lib/db";
+import { formatKstTime } from "@/lib/kst";
 import { hasRole } from "@/lib/permissions";
 import { getSpaceTree } from "@/lib/space-tree";
 import { getBacklinks } from "@/lib/wiki-link-destinations";
@@ -155,7 +156,7 @@ export default async function PageView({
               </span>
             </p>
             <p className="document-meta">
-              마지막 수정 <time dateTime={page.updatedAt.toISOString()}>{page.updatedAt.toISOString().slice(0, 16).replace("T", " ")}</time>
+              마지막 수정 <time dateTime={page.updatedAt.toISOString()}>{formatKstTime(page.updatedAt)}</time>
               <EditSourceBadge source={page.updatedSource} label={page.updatedViaLabel} />
             </p>
           </div>
@@ -182,7 +183,7 @@ export default async function PageView({
                   <span>{c.authorName}</span>
                 </span>
                 <span className="comment__time">
-                  {c.createdAt.toISOString().slice(0, 16).replace("T", " ")}
+                  {formatKstTime(c.createdAt)}
                 </span>
                 {(c.authorId === session.userId || canModerate) && (
                   <form action={deleteComment.bind(null, spaceKey, slug, c.id)} className="comment__del">

@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireSpaceRole } from "@/lib/access";
 import { prisma } from "@/lib/db";
+import { formatKstTime } from "@/lib/kst";
 import { RevisionComparison } from "@/components/RevisionComparison";
 import { EditSourceBadge } from "@/components/EditSourceBadge";
 
@@ -80,7 +81,7 @@ export default async function HistoryPage({ params, searchParams }: {
               </Link>
             </span>
             <span className="meta">
-              {authorName.get(r.authorId) ?? r.authorId} · {r.createdAt.toISOString().slice(0, 16).replace("T", " ")}
+              {authorName.get(r.authorId) ?? r.authorId} · {formatKstTime(r.createdAt)}
               <EditSourceBadge source={r.source} label={r.viaLabel} />
             </span>
           </li>

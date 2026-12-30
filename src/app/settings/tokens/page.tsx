@@ -2,6 +2,7 @@ import { SettingsPage } from "@/components/SettingsPage";
 import { WikiShell } from "@/components/WikiShell";
 import { listReadableSpaces, requireSession } from "@/lib/access";
 import { prisma } from "@/lib/db";
+import { formatKstDay, formatKstTime } from "@/lib/kst";
 import { revokeApiToken } from "@/actions/tokens";
 import { CreateTokenForm } from "@/components/CreateTokenForm";
 import { ConfirmSubmitButton } from "@/components/ConfirmSubmitButton";
@@ -50,8 +51,8 @@ export default async function TokensPage() {
                     <td data-label="접두사">
                       <span className="key">{t.prefix}…</span>
                     </td>
-                    <td data-label="마지막 사용">{t.lastUsedAt ? t.lastUsedAt.toISOString().slice(0, 16).replace("T", " ") : "—"}</td>
-                    <td data-label="발급일">{t.createdAt.toISOString().slice(0, 10)}</td>
+                    <td data-label="마지막 사용">{t.lastUsedAt ? formatKstTime(t.lastUsedAt) : "—"}</td>
+                    <td data-label="발급일">{formatKstDay(t.createdAt)}</td>
                     <td className="settings-row-actions">
                       <form action={revokeApiToken.bind(null, t.id)}>
                         <ConfirmSubmitButton

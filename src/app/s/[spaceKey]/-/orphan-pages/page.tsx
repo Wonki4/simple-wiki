@@ -2,6 +2,7 @@ import Link from "next/link";
 import { SpaceCollectionNav } from "@/components/SpaceCollectionNav";
 import { WikiIcon } from "@/components/WikiIcon";
 import { listReadableSpaces, requireSpaceRole } from "@/lib/access";
+import { formatKstDay } from "@/lib/kst";
 import { listOrphanPages } from "@/lib/orphan-pages";
 import { hasRole } from "@/lib/permissions";
 
@@ -25,7 +26,7 @@ export default async function OrphanPages({ params }: { params: Promise<{ spaceK
             <li key={page.slug}>
               <Link href={`${home}/${encodeURIComponent(page.slug)}`}>
                 <WikiIcon name="file" /><span>{page.title}</span>
-                <time dateTime={page.updatedAt.toISOString()}>{page.updatedAt.toISOString().slice(0, 10)}</time>
+                <time dateTime={page.updatedAt.toISOString()}>{formatKstDay(page.updatedAt)}</time>
               </Link>
             </li>
           ))}

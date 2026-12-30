@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { JsonInputError, readBoundedJson } from "./bounded-json";
-import { formatKstDay, isTimelineDay } from "./timeline-period";
+import { formatKstDay } from "./kst";
+import { isTimelineDay } from "./timeline-period";
 
 interface EntryInput {
   kind: "discussion" | "decision";
