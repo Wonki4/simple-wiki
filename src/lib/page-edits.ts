@@ -10,6 +10,9 @@ export class PageConflictError extends Error {
   }
 }
 
+// 쓸 수 없는 제목. message는 사용자에게 그대로 보여 준다.
+export class PageTitleError extends Error {}
+
 // replace 대상이 0곳이거나 2곳 이상, 또는 old_string이 빈 문자열일 때.
 export class ReplaceError extends Error {
   constructor(message: string) {

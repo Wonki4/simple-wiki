@@ -7,8 +7,7 @@ import { getSessionInfo, requireSpaceRole } from "@/lib/access";
 import { createPageInSpace, updatePageInSpace, revertPage, movePageInSpace } from "@/lib/pages";
 import type { PageDraft } from "@/lib/editor-draft";
 import { deletePageInSpace, restoreTrashedPage } from "@/lib/page-trash";
-import { PageConflictError } from "@/lib/page-edits";
-import { WikiTitleReservedError } from "@/lib/wiki-page-slug";
+import { PageConflictError, PageTitleError } from "@/lib/page-edits";
 
 export type SaveResult =
   | { savedHref: string }
@@ -46,7 +45,7 @@ export async function createPage(spaceKey: string, parentSlug: string | null, dr
       parentId,
     }));
   } catch (e) {
-    if (e instanceof WikiTitleReservedError) return { error: e.message };
+    if (e instanceof PageTitleError) return { error: e.message };
     throw e;
   }
   if (!created) return { error: "같은 주소의 문서가 이미 있습니다. 제목을 바꿔 다시 저장하세요." };
@@ -73,12 +72,14 @@ export async function updatePage(
       authorId: session.userId,
       expectedVersion,
     });
-    if (!result.found) throw new Error("페이지가 없습니다.");
+    if (!result.found) {
+      return { error: "문서가 삭제되어 저장할 수 없습니다. 휴지통에서 복원한 뒤 다시 저장하거나, 작성 내용을 복사해 새 문서로 저장하세요." };
+    }
   } catch (e) {
     if (e instanceof PageConflictError) {
       return { conflict: true, currentVersion: e.currentVersion };
     }
-    if (e instanceof WikiTitleReservedError) return { error: e.message };
+    if (e instanceof PageTitleError) return { error: e.message };
     throw e;
   }
 

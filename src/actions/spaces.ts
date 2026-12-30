@@ -6,10 +6,16 @@ import { prisma } from "@/lib/db";
 import { requireSession, requireSpaceRole } from "@/lib/access";
 import { storage } from "@/lib/storage";
 import type { PermissionActionState } from "@/lib/permission-subjects";
+import type { SpaceVisibility } from "@/lib/permissions";
 
 const SPACE_KEY_RE = /^[a-z0-9][a-z0-9-]{1,31}$/;
 
-export async function createSpace(formData: FormData) {
+type NewSpaceState = {
+  error?: string;
+  values?: { key: string; name: string; description: string; visibility: SpaceVisibility };
+};
+
+export async function createSpace(_previous: NewSpaceState, formData: FormData): Promise<NewSpaceState> {
   const session = await requireSession();
   if (!session.isWikiAdmin) redirect("/denied");
 
@@ -17,13 +23,16 @@ export async function createSpace(formData: FormData) {
   const name = String(formData.get("name") ?? "").trim();
   const description = String(formData.get("description") ?? "").trim();
   const visibility = formData.get("visibility") === "restricted" ? "restricted" : "organization";
+  const values = { key, name, description, visibility } as const;
 
-  if (!SPACE_KEY_RE.test(key)) throw new Error("키는 소문자/숫자/하이픈 2~32자여야 합니다.");
-  if (!name) throw new Error("이름을 입력하세요.");
+  if (!SPACE_KEY_RE.test(key)) {
+    return { error: "키는 소문자, 숫자, 하이픈으로 2~32자여야 합니다. 첫 글자는 소문자나 숫자로 쓰세요.", values };
+  }
+  if (!name) return { error: "이름을 입력하세요.", values };
   const dup = await prisma.space.findUnique({ where: { key } });
-  if (dup) throw new Error("이미 존재하는 키입니다.");
+  if (dup) return { error: "이미 있는 키입니다. 다른 키를 입력하세요.", values };
 
-  await prisma.space.create({ data: { key, name, description, visibility } });
+  await prisma.space.create({ data: values });
   revalidatePath("/");
   redirect(`/s/${key}`);
 }

@@ -1,3 +1,4 @@
+import { PageTitleError } from "@/lib/page-edits";
 import { slugify } from "@/lib/slug";
 
 // 위키 페이지의 slug는 "wiki-" + slugify(제목). 화면·API 주소의 [slug]는 접두사를 뺀 path다.
@@ -25,7 +26,7 @@ export function isWikiLinkName(name: string): boolean {
 }
 
 // 문서 제목으로는 쓸 수 없는 이유. 문서 생성·제목 변경 거절에 같은 문구를 쓴다.
-export class WikiTitleReservedError extends Error {
+export class WikiTitleReservedError extends PageTitleError {
   constructor() {
     super("'wiki/'로 시작하는 제목은 LLM Wiki 페이지 링크에 쓰입니다. 다른 제목을 쓰세요.");
   }

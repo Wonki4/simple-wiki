@@ -13,6 +13,7 @@ import {
   assertExpectedVersion,
   isVersionConflict,
   PageConflictError,
+  PageTitleError,
 } from "@/lib/page-edits";
 
 // 페이지 본문의 [[위키링크]]를 파싱해 PageLink를 재생성한다(백링크/red link 판별용).
@@ -145,11 +146,11 @@ export async function createPageInSpace(
   input: WritePageInput,
 ): Promise<{ slug: string; created: boolean; pageId: string | null }> {
   const title = input.title.trim();
-  if (!title) throw new Error("제목을 입력하세요.");
+  if (!title) throw new PageTitleError("제목을 입력하세요.");
   const wiki = input.kind === "wiki";
   if (!wiki && isWikiLinkName(title)) throw new WikiTitleReservedError();
   const slug = wiki ? input.slug : slugify(title);
-  if (!slug) throw new Error("제목에 사용할 수 있는 문자가 없습니다.");
+  if (!slug) throw new PageTitleError("제목에 글자나 숫자를 넣으세요.");
 
   const source = input.source ?? "web";
   const viaLabel = input.viaLabel ?? null;
@@ -198,7 +199,7 @@ export async function updatePageInSpace(
   input: WritePageInput & { slug: string; expectedVersion?: number },
 ): Promise<PageEditResult> {
   const title = input.title.trim();
-  if (!title) throw new Error("제목을 입력하세요.");
+  if (!title) throw new PageTitleError("제목을 입력하세요.");
 
   const page = await prisma.page.findUnique({
     where: { deletedAt: null, spaceId_slug: { spaceId: input.spaceId, slug: input.slug } },
