@@ -39,6 +39,12 @@ test("삭제한 스페이스는 모두에게 보이지 않고, 휴지통에서 �
       expect((await who.request.get(file)).status()).toBe(200);
     }
 
+    const run = { ...contract.start, key: `k-${mark}`, space: key };
+    const opened = await page.request.post("/api/eval/runs", { data: run });
+    expect(opened.status()).toBe(201);
+    const progress = `/api/eval/runs/${(await opened.json()).id}/progress`;
+    expect((await page.request.post(progress, { data: contract.progress })).ok()).toBe(true);
+
     // 설정에서 삭제하면 휴지통으로 간다.
     await page.goto(`/s/${key}/settings`);
     page.once("dialog", d => d.accept());
@@ -58,8 +64,8 @@ test("삭제한 스페이스는 모두에게 보이지 않고, 휴지통에서 �
       expect((await who.request.get(`/api/spaces/${key}/pages/${slug}`)).status()).toBe(404);
     }
     expect((await page.request.post(`/api/spaces/${key}/pages`, { data: { title: "쓰기 불가" } })).status()).toBe(404);
-    const run = { ...contract.start, key: `k-${mark}`, space: key };
     expect((await page.request.post("/api/eval/runs", { data: run })).status()).toBe(404);
+    expect((await page.request.post(progress, { data: contract.progress })).status()).toBe(404);
 
     // 휴지통의 스페이스가 쓰던 키로 새로 만들 수 없고, 까닭을 알려 준다.
     await page.goto("/spaces/new");

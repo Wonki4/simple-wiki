@@ -3,10 +3,19 @@ import { storage } from "./storage";
 
 // 휴지통에 넣는다. 문서, 이력, 권한, 첨부는 그대로 둔다. 이미 휴지통에 있거나 없는 스페이스면 false.
 export async function trashSpace(key: string, userId: string): Promise<boolean> {
-  const { count } = await prisma.space.updateMany({
-    where: { key, deletedAt: null }, data: { deletedAt: new Date(), deletedById: userId },
+  const now = new Date();
+  return prisma.$transaction(async tx => {
+    const { count } = await tx.space.updateMany({
+      where: { key, deletedAt: null }, data: { deletedAt: now, deletedById: userId },
+    });
+    if (count === 0) return false;
+    // 돌던 답변 측정은 이때부터 문서를 읽지 못해 점수가 틀린다. 복원해도 이어 돌리지 않는다.
+    await tx.evalRun.updateMany({
+      where: { space: { key }, status: { in: ["running", "partial"] } },
+      data: { status: "abandoned", failure: "스페이스가 휴지통에 들어가 중단했습니다.", finishedAt: now },
+    });
+    return true;
   });
-  return count > 0;
 }
 
 export async function listSpaceTrash() {

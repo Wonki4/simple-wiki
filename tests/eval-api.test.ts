@@ -312,7 +312,7 @@ describe("질문 세트 받기", () => {
     const res = await get.questionSet();
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual(contract.questionSet);
-    expect(m.prisma.evalQuestionSet.findUnique.mock.calls[0][0].where).toEqual({ id: "qs-1" });
+    expect(m.prisma.evalQuestionSet.findUnique.mock.calls[0][0].where).toEqual({ id: "qs-1", space: { deletedAt: null } });
   });
 
   it("없으면 404", async () => {
