@@ -57,6 +57,7 @@ test("다른 활성 문서의 링크와 열람 권한으로 고아 문서를 판
       await expect(nav.getByRole("link", { name: "깨진 위키링크" })).toBeVisible();
       await expect(nav.getByRole("link", { name: "휴지통" })).toHaveCount(0);
       await nav.getByRole("link", { name: "고아 문서", exact: true }).click();
+      await view.waitForURL(url => url.pathname === report);
       await expect(view.locator("main .recent-list a")).toHaveCount(2);
       await nav.getByRole("button", { name: "스페이스 메뉴" }).click();
       await expect(nav.getByRole("link", { name: "고아 문서", exact: true })).toHaveAttribute("aria-current", "page");
