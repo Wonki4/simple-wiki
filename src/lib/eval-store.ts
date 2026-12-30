@@ -118,7 +118,9 @@ async function openOrReopen(
 }
 
 async function findTouchableRun(actor: ApiActor, id: string): Promise<Outcome<{ startedAt: Date }>> {
-  const run = await prisma.evalRun.findUnique({ where: { id }, select: { id: true, spaceId: true, startedAt: true } });
+  const run = await prisma.evalRun.findUnique({
+    where: { id, space: { deletedAt: null } }, select: { id: true, spaceId: true, startedAt: true },
+  });
   if (!run) return NO_RUN;
   if (!canTouchSpace(actor, run.spaceId)) return FORBIDDEN;
   return { ok: true, startedAt: run.startedAt };

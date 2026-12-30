@@ -8,7 +8,7 @@ import { prisma } from "../src/lib/db";
 import { getRunDetail, listEvalSpaces } from "../src/lib/eval-history";
 import { loadPlan } from "../src/lib/eval-next";
 import { getEvalOverview } from "../src/lib/eval-overview";
-import { listSchedules, saveEvalSettings, saveQuestionSet, saveSchedule } from "../src/lib/eval-settings";
+import { getQuestionSet, listSchedules, saveEvalSettings, saveQuestionSet, saveSchedule } from "../src/lib/eval-settings";
 import { listSpaceTrash, purgeSpace, restoreSpace, trashSpace } from "../src/lib/space-trash";
 import { storage } from "../src/lib/storage";
 
@@ -115,7 +115,13 @@ test("휴지통에 있는 스페이스는 답변 측정의 목록과 할 일에�
       status: "done", questionCount: 1, total: 1, done: 1, questionSha256: "0".repeat(64),
       startedAt: new Date("2099-01-01T00:00:00Z"), heartbeatAt: now, // 다른 실행보다 늦게 시작한 것으로 둔다.
     } });
+    const unfinished = await prisma.evalRun.create({ data: {
+      spaceId: t.space.id, clientKey: `k-${randomUUID()}`, clientRunId: "r2", model: "m3", judgeModel: "j", arms: "wiki", trigger: "manual",
+      status: "running", questionCount: 1, total: 9, done: 4, questionSha256: "0".repeat(64), startedAt: now, heartbeatAt: now,
+    } });
+    const set = await prisma.evalQuestionSet.findFirstOrThrow({ where: { spaceId: t.space.id } });
     const seen = async () => ({
+      questions: (await getQuestionSet(set.id)) !== null,
       schedule: (await listSchedules()).some(s => s.spaceId === t.space.id),
       plan: (await loadPlan(now, t.space.id)).reason === "job",
       history: (await listEvalSpaces()).some(s => s.id === t.space.id),
@@ -124,13 +130,18 @@ test("휴지통에 있는 스페이스는 답변 측정의 목록과 할 일에�
     });
 
     const before = await seen();
-    expect(before).toEqual({ schedule: true, plan: true, history: true, detail: true, last: true });
+    expect(before).toEqual({ questions: true, schedule: true, plan: true, history: true, detail: true, last: true });
     await trashSpace(t.space.key, t.user.id);
-    expect(await seen()).toEqual({ schedule: false, plan: false, history: false, detail: false, last: false });
+    expect(await seen()).toEqual({ questions: false, schedule: false, plan: false, history: false, detail: false, last: false });
     expect(await saveQuestionSet({ spaceKey: t.space.key, text: `${text}\n`, byUserId: t.user.id }))
       .toEqual({ ok: false, errors: [`스페이스가 없습니다: ${t.space.key}`] });
     await restoreSpace(t.space.id);
     expect(await seen()).toEqual(before);
+    // 휴지통에 있는 동안은 문서를 읽지 못해 점수가 틀리므로, 돌던 실행은 이어 돌리지 않고 끝난 실행은 그대로 둔다.
+    expect(await prisma.evalRun.findUnique({ where: { id: unfinished.id } })).toMatchObject({
+      status: "abandoned", failure: "스페이스가 휴지통에 들어가 중단했습니다.", finishedAt: expect.any(Date), done: 4,
+    });
+    expect(await prisma.evalRun.findUnique({ where: { id: run.id } })).toMatchObject({ status: "done", failure: null });
   } finally {
     await prisma.evalSettings.deleteMany({ where: { id: "default" } });
     if (settings) await prisma.evalSettings.create({ data: settings });

@@ -189,7 +189,7 @@ export async function saveQuestionSet(p: { spaceKey: string; text: string; byUse
 export async function getQuestionSet(id: string): Promise<
   { id: string; spaceId: string; spaceKey: string; version: number; sha256: string; questionCount: number; content: string } | null> {
   const row = await prisma.evalQuestionSet.findUnique({
-    where: { id },
+    where: { id, space: { deletedAt: null } },
     select: {
       id: true, spaceId: true, version: true, sha256: true, questionCount: true, content: true,
       space: { select: { key: true } },
