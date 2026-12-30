@@ -26,7 +26,7 @@ export async function openRun(
   input: RunStart,
   now: Date = new Date(),
 ): Promise<Outcome<{ id: string; created: boolean }>> {
-  const space = await prisma.space.findUnique({ where: { key: input.space }, select: { id: true } });
+  const space = await prisma.space.findUnique({ where: { key: input.space, deletedAt: null }, select: { id: true } });
   if (!space) return { ok: false, status: 404, error: "스페이스가 없습니다." };
   if (!canTouchSpace(actor, space.id)) return FORBIDDEN;
 

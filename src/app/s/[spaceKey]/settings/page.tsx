@@ -95,11 +95,11 @@ export default async function SpaceSettingsPage({
         <section className="settings-danger">
           <h2 className="section-title">스페이스 삭제</h2>
           <p className="muted mt-1.5 text-sm">
-            스페이스를 삭제하면 모든 페이지, 이력, 권한, 첨부 기록이 함께 삭제됩니다. 되돌릴 수 없습니다.
+            삭제하면 누구에게도 보이지 않습니다. 내용은 지워지지 않고 스페이스 휴지통에서 복원할 수 있습니다.
           </p>
           <form action={deleteSpace.bind(null, spaceKey)} className="mt-3">
             <ConfirmSubmitButton
-              message={`정말 "${space.name}" 스페이스를 삭제할까요? 되돌릴 수 없습니다.`}
+              message={`"${space.name}" 스페이스를 삭제할까요? 누구에게도 보이지 않게 되고, 스페이스 휴지통에서 복원할 수 있습니다.`}
               className="btn btn-danger btn-sm"
             >
               스페이스 삭제

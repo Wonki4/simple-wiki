@@ -28,6 +28,7 @@ export async function loadPlan(now: Date, scopeSpaceId: string | null): Promise<
 
   const [schedules, questionSets, runs, lastRuns] = await Promise.all([
     prisma.evalSpaceSchedule.findMany({
+      where: { space: { deletedAt: null } },
       select: { spaceId: true, enabled: true, cadence: true, weekday: true, space: { select: { key: true } } },
     }),
     // 스페이스마다 가장 높은 버전 하나

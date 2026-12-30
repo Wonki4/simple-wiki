@@ -73,7 +73,7 @@ async function readReports(db: Prisma.TransactionClient, p: ListInput): Promise<
       documents: {
         select: {
           version: true,
-          page: { select: { title: true, slug: true, version: true, deletedAt: true, space: { select: { key: true } } } },
+          page: { select: { title: true, slug: true, version: true, deletedAt: true, space: { select: { key: true, deletedAt: true } } } },
         },
       },
     },
@@ -98,7 +98,7 @@ async function readReports(db: Prisma.TransactionClient, p: ListInput): Promise<
         title: doc.title,
         version,
         currentVersion: doc.version,
-        href: doc.deletedAt ? null : `/s/${doc.space.key}/${encodeURIComponent(doc.slug)}/history/${version}`,
+        href: doc.deletedAt || doc.space.deletedAt ? null : `/s/${doc.space.key}/${encodeURIComponent(doc.slug)}/history/${version}`,
       })).sort((a, b) => a.title.localeCompare(b.title, "ko") || a.version - b.version),
       status: row.status,
       handledByName: row.status === "done" ? personName(row.handledBy) : null,

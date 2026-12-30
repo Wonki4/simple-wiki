@@ -97,7 +97,7 @@ export async function listEvalSpaces(): Promise<{ id: string; key: string; name:
   if (groups.length === 0) return [];
   const latest = new Map(groups.map((g) => [g.spaceId, g._max.startedAt?.getTime() ?? 0]));
   const spaces = await prisma.space.findMany({
-    where: { id: { in: groups.map((g) => g.spaceId) } },
+    where: { id: { in: groups.map((g) => g.spaceId) }, deletedAt: null },
     select: { id: true, key: true, name: true },
   });
   return spaces.sort((a, b) => (latest.get(b.id) ?? 0) - (latest.get(a.id) ?? 0));
@@ -150,7 +150,7 @@ export async function listRuns(p: {
 
 export async function getRunDetail(id: string, now: Date = new Date()): Promise<RunDetail | null> {
   const r = await prisma.evalRun.findUnique({
-    where: { id },
+    where: { id, space: { deletedAt: null } },
     include: { wrongAnswers: { orderBy: { position: "asc" } } },
   });
   if (!r) return null;

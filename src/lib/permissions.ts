@@ -41,9 +41,11 @@ export function hasRole(actual: SpaceRole | null, required: SpaceRole): boolean 
 }
 
 // 토큰 범위는 발급자에게 현재 허용된 권한을 좁힐 수만 있다.
+// 휴지통에 있는 스페이스는 전역 관리자에게도 권한이 없다. 화면, API, 검색, 첨부가 모두 이 판정을 쓴다.
 export function effectiveSpaceRole(session: SessionInfo, space: {
-  id: string; visibility: SpaceVisibility; permissions: PermissionEntry[];
+  id: string; visibility: SpaceVisibility; permissions: PermissionEntry[]; deletedAt: Date | null;
 }): SpaceRole | null {
+  if (space.deletedAt) return null;
   const scope = session.tokenScope;
   if (scope?.spaceId != null && scope.spaceId !== space.id) return null;
   const role = resolveSpaceRole(session, space.visibility, space.permissions);
