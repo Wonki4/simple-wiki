@@ -50,10 +50,11 @@ test("alice: 페이지 생성 → 위키링크 → 편집 → 이력 → 검색"
   await expect(page.getByRole("link", { name: "v1" })).toBeVisible();
 
   // 검색
-  await page.getByPlaceholder("검색").fill("온보딩");
-  await page.getByPlaceholder("검색").press("Enter");
+  const search = page.getByRole("searchbox", { name: "문서 검색", exact: true });
+  await search.fill("온보딩");
+  await search.press("Enter");
   await expect(page.getByRole("main").getByRole("link", { name: "E2E 온보딩" })).toBeVisible();
-  await expect(page.getByRole("searchbox")).toHaveValue("온보딩");
+  await expect(search).toHaveValue("온보딩");
 });
 
 test("bob: restricted 스페이스는 보이지 않고 직접 접근도 404", async ({ page }) => {

@@ -35,6 +35,7 @@ test("관리 화면에서 스페이스와 그룹을 만들고 모바일에서 �
     const nav = page.getByRole("navigation", { name: "위키 관리" });
     await expect(nav.getByRole("link")).toHaveText(["그룹 관리", "새 스페이스", "답변 측정"]);
     await nav.getByRole("link", { name: "새 스페이스", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "새 스페이스", exact: true })).toBeVisible();
     await checkLayout(page, true);
     await page.getByLabel("키 (URL용, 소문자/숫자/하이픈)").fill(key);
     await page.getByLabel("이름", { exact: true }).fill(name);
