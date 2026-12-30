@@ -75,7 +75,7 @@ test("편집 중에 문서가 지워지면 까닭을 알려 주고, 복원한 �
 
     const trash = await page.context().newPage();
     await trash.goto("/s/notice/-/trash");
-    await trash.getByRole("listitem").filter({ hasText: title }).getByRole("button", { name: "복원", exact: true }).click();
+    await trash.getByRole("listitem").filter({ hasText: title }).getByRole("button", { name: `${title} 복원`, exact: true }).click();
     await expect(trash).toHaveURL(new RegExp(`${path}$`));
     await trash.close();
 

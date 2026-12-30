@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { purgeSpaceFromTrash, restoreSpaceFromTrash } from "@/actions/spaces";
 import { ConfirmSubmitButton } from "@/components/ConfirmSubmitButton";
 import { SettingsPage } from "@/components/SettingsPage";
+import { SubmitButton } from "@/components/SubmitButton";
 import { WikiShell } from "@/components/WikiShell";
 import { listReadableSpaces, requireSession } from "@/lib/access";
 import { formatKstTime } from "@/lib/kst";
@@ -22,13 +23,14 @@ export default async function SpaceTrashPage({ searchParams }: { searchParams: P
           {trashed.map(space => (
             <li key={space.id}>
               <div><strong>{space.name}</strong> <span className="meta">/{space.key}</span></div>
-              <p className="meta">문서 {space.documentCount}개 · {space.deletedBy} 삭제 · <time dateTime={space.deletedAt.toISOString()}>{formatKstTime(space.deletedAt)}</time></p>
+              <p className="meta">문서 {space.documentCount}개 · 삭제한 사람 {space.deletedBy} · <time dateTime={space.deletedAt.toISOString()}>{formatKstTime(space.deletedAt)}</time></p>
               <div className="flex gap-2">
                 <form action={restoreSpaceFromTrash.bind(null, space.id)}>
-                  <button className="btn btn-ghost btn-sm">복원</button>
+                  <SubmitButton aria-label={`${space.name} 복원`} className="btn btn-ghost btn-sm">복원</SubmitButton>
                 </form>
                 <form action={purgeSpaceFromTrash.bind(null, space.id)}>
                   <ConfirmSubmitButton
+                    aria-label={`${space.name} 완전히 삭제`}
                     message={`"${space.name}" 스페이스를 완전히 삭제할까요? 문서 ${space.documentCount}개와 이력, 첨부파일이 모두 사라지고 되돌릴 수 없습니다.`}
                     className="btn btn-danger btn-sm"
                   >

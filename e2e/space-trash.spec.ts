@@ -82,11 +82,11 @@ test("삭제한 스페이스는 모두에게 보이지 않고, 휴지통에서 �
     await page.getByRole("navigation", { name: "위키 관리" }).getByRole("link", { name: "스페이스 휴지통", exact: true }).click();
     for (const width of [1440, 768, 390, 320]) {
       await page.setViewportSize({ width, height: 900 });
-      await expect(row.getByRole("button", { name: "복원", exact: true })).toBeVisible();
+      await expect(row.getByRole("button", { name: `${name} 복원`, exact: true })).toBeVisible();
       await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
     }
     await page.setViewportSize({ width: 1440, height: 900 });
-    await row.getByRole("button", { name: "복원", exact: true }).click();
+    await row.getByRole("button", { name: `${name} 복원`, exact: true }).click();
     await expect(page).toHaveURL(`/s/${key}`);
     for (const who of [page, bob]) {
       expect(await found(who)).toEqual([title]);
@@ -101,17 +101,74 @@ test("삭제한 스페이스는 모두에게 보이지 않고, 휴지통에서 �
     await page.getByRole("button", { name: "스페이스 삭제", exact: true }).click();
     await expect(page).toHaveURL("/spaces/trash");
     page.once("dialog", d => d.dismiss());
-    await row.getByRole("button", { name: "완전히 삭제", exact: true }).click();
+    await row.getByRole("button", { name: `${name} 완전히 삭제`, exact: true }).click();
     await expect(row).toBeVisible();
     expect(await db.space.count({ where: { key } })).toBe(1);
     let message = "";
     page.once("dialog", d => { message = d.message(); return d.accept(); });
-    await row.getByRole("button", { name: "완전히 삭제", exact: true }).click();
+    await row.getByRole("button", { name: `${name} 완전히 삭제`, exact: true }).click();
     await expect(row).toHaveCount(0);
     expect(message).toContain("되돌릴 수 없습니다");
     expect(await db.space.count({ where: { key } })).toBe(0);
   } finally {
     await reader.close();
+    await db.space.deleteMany({ where: { key } });
+    await db.$disconnect();
+  }
+});
+
+test("휴지통 버튼은 두 번 눌러도 한 번만 처리하고, 긴 이름에서도 주소가 끊기지 않는다", async ({ page }) => {
+  const db = new PrismaClient();
+  const mark = String(Date.now());
+  const name = `운영팀 배포와 장애 대응 절차를 함께 관리하던 2019년부터 2024년까지의 옛 스페이스 모음 ${mark}`;
+  const key = `ops-incident-archive-${mark}`.slice(0, 32);
+  try {
+    await login(page, "wiki-admin", "admin1234");
+    const admin = await db.user.findFirstOrThrow({ where: { username: "wiki-admin" } });
+    await db.space.create({ data: { key, name, deletedAt: new Date(), deletedById: admin.id } });
+    const row = page.locator(".trash-list li").filter({ hasText: name });
+    await page.goto("/");
+    await page.getByRole("button", { name: "계정 메뉴", exact: true }).click();
+    await page.getByRole("link", { name: "위키 관리", exact: true }).click();
+    await page.getByRole("navigation", { name: "위키 관리" }).getByRole("link", { name: "스페이스 휴지통", exact: true }).click();
+    await expect(row).toContainText(`삭제한 사람 ${admin.name}`);
+    for (const width of [1440, 1024, 768, 390, 375, 320]) {
+      await page.setViewportSize({ width, height: 900 });
+      for (const text of [row.getByText(`/${key}`, { exact: true }), row.locator("time")]) {
+        expect(await text.evaluate(el => {
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          return new Set([...range.getClientRects()].map(r => Math.round(r.top))).size;
+        }), `${width}px`).toBe(1);
+      }
+      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+
+    let posts = 0;
+    let dialogs = 0;
+    page.on("request", r => { if (r.method() === "POST") posts++; });
+    page.on("dialog", d => { dialogs++; return d.accept(); });
+    await row.getByRole("button", { name: `${name} 복원`, exact: true }).dblclick();
+    await expect(page.getByRole("heading", { name, exact: true })).toBeVisible();
+    await page.waitForLoadState("networkidle");
+    await expect(page).toHaveURL(`/s/${key}`);
+    expect(posts).toBe(1);
+
+    await page.goto(`/s/${key}/settings`);
+    posts = 0;
+    await page.getByRole("button", { name: "스페이스 삭제", exact: true }).dblclick();
+    await expect(row).toBeVisible();
+    await page.waitForLoadState("networkidle");
+    expect([posts, dialogs]).toEqual([1, 1]);
+
+    posts = dialogs = 0;
+    await row.getByRole("button", { name: `${name} 완전히 삭제`, exact: true }).dblclick();
+    await expect(row).toHaveCount(0);
+    await page.waitForLoadState("networkidle");
+    await expect(page).toHaveURL("/spaces/trash");
+    expect([posts, dialogs]).toEqual([1, 1]);
+  } finally {
     await db.space.deleteMany({ where: { key } });
     await db.$disconnect();
   }

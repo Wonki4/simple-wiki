@@ -27,7 +27,7 @@ export async function Header() {
             </Link>
             {session.isWikiAdmin && (
               <Link href="/groups" className="userbar__link">
-                그룹 관리
+                위키 관리
               </Link>
             )}
             <Link href="/settings/tokens" className="userbar__link">
