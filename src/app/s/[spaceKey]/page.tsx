@@ -1,6 +1,7 @@
 import { NavigationLink as Link } from "@/components/NavigationLink";
 import { requireSpaceRole } from "@/lib/access";
 import { prisma } from "@/lib/db";
+import { formatKstDay } from "@/lib/kst";
 import { hasRole } from "@/lib/permissions";
 import { WikiIcon } from "@/components/WikiIcon";
 import { SpaceCollectionNav } from "@/components/SpaceCollectionNav";
@@ -32,7 +33,7 @@ export default async function SpaceHome({ params }: { params: Promise<{ spaceKey
             <li key={p.id}>
               <Link href={`/s/${spaceKey}/${encodeURIComponent(p.slug)}`}>
                 <WikiIcon name="file" /><span>{p.title}</span>
-                <time dateTime={p.updatedAt.toISOString()}>{p.updatedAt.toISOString().slice(0, 10)}</time>
+                <time dateTime={p.updatedAt.toISOString()}>{formatKstDay(p.updatedAt)}</time>
               </Link>
             </li>
           ))}

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { SpaceCollectionNav } from "@/components/SpaceCollectionNav";
 import { requireSpaceRole } from "@/lib/access";
+import { formatKstTime } from "@/lib/kst";
 import { listPageTrash } from "@/lib/page-trash";
 import { restoreFromTrash } from "@/actions/pages";
 import { wikiPath } from "@/lib/wiki-page-slug";
@@ -28,7 +29,7 @@ export default async function TrashPage({ params, searchParams }: {
           const invalidHint = isWiki ? "다른 주소를 입력하세요." : "다른 문서 주소를 입력하세요. new와 settings는 스페이스 화면에서 사용합니다.";
           return <li key={p.id}>
             <div><strong>{p.title}</strong> <span className="meta">/{p.slug}</span>{isWiki && <span className="meta"> · LLM Wiki</span>}</div>
-            <p className="meta">{p.parentTitle ?? "최상위"} · {p.deletedBy} 삭제 · <time dateTime={p.deletedAt.toISOString()}>{p.deletedAt.toISOString().slice(0, 16).replace("T", " ")} UTC</time></p>
+            <p className="meta">{p.parentTitle ?? "최상위"} · {p.deletedBy} 삭제 · <time dateTime={p.deletedAt.toISOString()}>{formatKstTime(p.deletedAt)}</time></p>
             <form action={restoreFromTrash.bind(null, spaceKey, p.id)}>
               {changeAddress && <>
                 <p className="notice notice-warn" role="alert">{error === "taken" ? "기존 주소를 다른 문서가 사용 중입니다." : invalidHint}</p>

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { formatKstDay } from "@/lib/kst";
 import {
-  formatKstDay, isTimelineDay, kstDayEnd, kstDayStart, resolveTimelineRange, timelineMonthBounds,
+  isTimelineDay, kstDayEnd, kstDayStart, resolveTimelineRange, timelineMonthBounds,
 } from "@/lib/timeline-period";
 
 describe("calendar ranges for a space timeline", () => {

@@ -4,6 +4,7 @@ import { SpaceCollectionNav } from "@/components/SpaceCollectionNav";
 import { WikiArticle } from "@/components/WikiArticle";
 import { WikiIcon } from "@/components/WikiIcon";
 import { requireSpaceRole } from "@/lib/access";
+import { formatKstDay, formatKstTime } from "@/lib/kst";
 import { hasRole } from "@/lib/permissions";
 import { parseSearchPage, WEB_PAGE_SIZE } from "@/lib/search";
 import { wikiTabUrl } from "@/lib/wiki-page-slug";
@@ -14,7 +15,6 @@ import { WikiCopyRequest } from "./WikiCopyRequest";
 import styles from "./topics.module.css";
 
 const RECENT_COUNT = 10;
-const dateTime = (iso: string) => iso.slice(0, 16).replace("T", " ");
 
 export default async function WikiPagesTab({ params, searchParams }: {
   params: Promise<{ spaceKey: string }>;
@@ -102,7 +102,7 @@ export default async function WikiPagesTab({ params, searchParams }: {
                   <span className={styles.pageTitle}>{item.title}</span>
                   {item.changedSourceCount > 0 && <span className={styles.changed}>원문 변경</span>}
                 </span>
-                <time className={styles.meta} dateTime={item.updatedAt}>{item.updatedAt.slice(0, 10)}</time>
+                <time className={styles.meta} dateTime={item.updatedAt}>{formatKstDay(new Date(item.updatedAt))}</time>
                 {item.excerpt && <span className={styles.excerpt}>{item.excerpt}</span>}
               </Link>
             </li>
@@ -126,7 +126,7 @@ export default async function WikiPagesTab({ params, searchParams }: {
                 <span className={styles.version} aria-hidden="true">v{change.version}</span>
                 <span className={styles.meta}>
                   {change.viaLabel ? `${change.viaLabel} · ` : ""}{change.authorName ?? "알 수 없음"}
-                  {" · "}<time dateTime={change.createdAt}>{dateTime(change.createdAt)}</time>
+                  {" · "}<time dateTime={change.createdAt}>{formatKstTime(new Date(change.createdAt))}</time>
                 </span>
               </li>
             ))}

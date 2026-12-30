@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { WikiShell } from "@/components/WikiShell";
 import { listReadableSpaces, requireSession } from "@/lib/access";
+import { formatKstDay } from "@/lib/kst";
 import { parseSearchPage, searchPages, searchSpaceIds, WEB_PAGE_SIZE } from "@/lib/search";
 import { snippetParts } from "@/lib/search-snippet";
 import { wikiTabUrl } from "@/lib/wiki-page-slug";
@@ -57,7 +58,7 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
               <li key={`${r.spaceKey}/${r.slug}`}>
                 <p className="document-meta">
                   <span>{r.spaceName}</span>
-                  <time dateTime={r.updatedAt.toISOString()}>{r.updatedAt.toISOString().slice(0, 10)} 수정</time>
+                  <time dateTime={r.updatedAt.toISOString()}>{formatKstDay(r.updatedAt)} 수정</time>
                 </p>
                 <Link href={r.kind === "wiki" ? wikiTabUrl(r.spaceKey, r.slug) : `/s/${r.spaceKey}/${encodeURIComponent(r.slug)}`} className="title-link">{r.title}</Link>
                 {r.kind === "wiki" && <span className="document-meta"> · LLM Wiki</span>}
