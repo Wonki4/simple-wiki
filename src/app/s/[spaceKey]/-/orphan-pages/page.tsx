@@ -6,6 +6,8 @@ import { formatKstDay } from "@/lib/kst";
 import { listOrphanPages } from "@/lib/orphan-pages";
 import { hasRole } from "@/lib/permissions";
 
+export const metadata = { title: "고아 문서" };
+
 export default async function OrphanPages({ params }: { params: Promise<{ spaceKey: string }> }) {
   const { spaceKey } = await params;
   const { space, session, role } = await requireSpaceRole(spaceKey, "viewer");

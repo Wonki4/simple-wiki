@@ -7,6 +7,8 @@ import { listPageTrash } from "@/lib/page-trash";
 import { restoreFromTrash } from "@/actions/pages";
 import { wikiPath } from "@/lib/wiki-page-slug";
 
+export const metadata = { title: "문서 휴지통" };
+
 export default async function TrashPage({ params, searchParams }: {
   params: Promise<{ spaceKey: string }>;
   searchParams: Promise<{ item?: string; error?: string }>;

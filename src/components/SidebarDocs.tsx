@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { usePathname } from "next/navigation";
 import { NavigationLink as Link } from "./NavigationLink";
 import { NavLink } from "@/components/NavLink";
 import { buildTree, type TreeNode, type TreePageInput } from "@/lib/page-tree";
@@ -65,6 +66,28 @@ export function SidebarDocs({ currentKey, currentName, pages, canEdit, canManage
   const query = q.trim().toLowerCase();
   const filtered = query ? pages.filter((p) => p.title.toLowerCase().includes(query)) : [];
   const tree = buildTree(pages);
+  const pathname = usePathname();
+  const list = useRef<HTMLDivElement>(null);
+  const currentId = pages.find(({ slug }) => {
+    const href = `/s/${currentKey}/${encodeURIComponent(slug)}`;
+    return pathname === href || pathname.startsWith(href + "/");
+  })?.id;
+
+  // 지금 보는 문서가 목록에서 가려져 있으면 가운데로 옮긴다. 이미 보이면 목록을 움직이지 않는다.
+  useEffect(() => {
+    const box = list.current!;
+    function showCurrent() {
+      const row = box.querySelector("[aria-current]")?.getBoundingClientRect();
+      const { top, bottom, height } = box.getBoundingClientRect();
+      if (!row?.height || (row.top >= top && row.bottom <= bottom)) return;
+      box.scrollTop += row.top - top - (height - row.height) / 2;
+    }
+    showCurrent();
+    // 좁은 화면에서는 탐색을 열어야 목록의 자리가 정해진다.
+    const nav = box.closest("aside");
+    nav?.addEventListener("toggle", showCurrent);
+    return () => nav?.removeEventListener("toggle", showCurrent);
+  }, [currentId]);
 
   const toggle = (id: string) =>
     setCollapsed((prev) => {
@@ -90,7 +113,7 @@ export function SidebarDocs({ currentKey, currentName, pages, canEdit, canManage
         )}
       </div>
 
-      <div className="lnb__docs-list">
+      <div ref={list} className="lnb__docs-list">
         <div className="lnb__list">
           {/* 필터 입력 중에는 플랫 매칭 목록, 비우면 트리 */}
           {query

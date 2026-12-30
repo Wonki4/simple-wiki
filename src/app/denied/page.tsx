@@ -1,5 +1,7 @@
 import Link from "next/link";
 
+export const metadata = { title: "권한 없음" };
+
 export default function DeniedPage() {
   return (
     <main className="wrap py-24 text-center">

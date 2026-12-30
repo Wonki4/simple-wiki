@@ -8,6 +8,8 @@ import { listReadableSpaces, requireSession } from "@/lib/access";
 import { formatKstTime } from "@/lib/kst";
 import { listSpaceTrash } from "@/lib/space-trash";
 
+export const metadata = { title: "스페이스 휴지통" };
+
 export default async function SpaceTrashPage({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
   const session = await requireSession();
   if (!session.isWikiAdmin) redirect("/denied");

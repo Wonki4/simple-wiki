@@ -47,6 +47,11 @@ test("열람자가 파일을 찾아 사용 문서로 이동하고 본문 수정�
   const unused = view.locator(".attachment-list > li").filter({ hasText: unusedName });
   await expect(unused).toContainText("사용 중인 문서 없음");
   await expect(unused.locator("img")).toHaveCount(0);
+  // 미리보기가 없는 파일도 이름을 누르면 받는다.
+  const downloaded = view.waitForEvent("download");
+  await unused.getByRole("link", { name: unusedName, exact: true }).click();
+  expect((await downloaded).suggestedFilename()).toBe(unusedName);
+  await expect(row.getByRole("link", { name, exact: true })).toHaveAttribute("href", url);
   await view.getByRole("searchbox", { name: "파일 이름" }).fill(name.toUpperCase());
   await view.getByRole("search", { name: "첨부파일 검색" }).getByRole("button", { name: "검색" }).click();
   await expect(view.locator(".attachment-list > li")).toHaveCount(1);

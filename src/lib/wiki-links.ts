@@ -8,7 +8,7 @@ import { textSourceOffsets } from "./markdown-text";
 import { isWikiLinkName } from "./wiki-page-slug";
 
 const parser = unified().use(remarkParse).use(remarkGfm);
-const wikiLinkPattern = /\[\[([^\[\]|\r\n]+)(?:\|([^\[\]\r\n]+))?\]\]/g;
+export const wikiLinkPattern = /\[\[([^\[\]|\r\n]+)(?:\|([^\[\]\r\n]+))?\]\]/g;
 
 export interface WikiLink {
   target: string;
@@ -28,7 +28,7 @@ export function splitWikiTarget(target: string) {
 
 // 렌더링과 백링크 색인이 같은 텍스트 노드를 해석한다. 기존 링크 안에는 링크를 중첩하지 않는다.
 // explicitLabel: [[대상|라벨]]처럼 라벨을 직접 적었는가
-function walkWikiLinks(tree: Root, onLink: (link: WikiLink, explicitLabel: boolean) => PhrasingContent | void, source?: string) {
+export function walkWikiLinks(tree: Root, onLink: (link: WikiLink, explicitLabel: boolean) => PhrasingContent | void, source?: string) {
   visit(tree, (node, index, parent) => {
     if (node.type === "link" || node.type === "linkReference") return SKIP;
     if (node.type !== "text" || index === undefined || !parent) return;

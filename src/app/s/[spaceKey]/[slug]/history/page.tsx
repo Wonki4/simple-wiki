@@ -1,10 +1,16 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireSpaceRole } from "@/lib/access";
+import { documentMetadata } from "@/lib/page-metadata";
 import { prisma } from "@/lib/db";
 import { formatKstTime } from "@/lib/kst";
 import { RevisionComparison } from "@/components/RevisionComparison";
 import { EditSourceBadge } from "@/components/EditSourceBadge";
+
+export async function generateMetadata({ params }: { params: Promise<{ spaceKey: string; slug: string }> }) {
+  const { spaceKey, slug } = await params;
+  return documentMetadata(spaceKey, slug, title => `${title} 변경 이력`);
+}
 
 export default async function HistoryPage({ params, searchParams }: {
   params: Promise<{ spaceKey: string; slug: string }>;

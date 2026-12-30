@@ -13,6 +13,8 @@ function first(value: string | string[] | undefined) {
   return Array.isArray(value) ? value[0] : value;
 }
 
+export const metadata = { title: "답변 측정" };
+
 export default async function EvalPage({ searchParams }: { searchParams: Promise<Params> }) {
   const session = await requireSession();
   if (!session.isWikiAdmin) redirect("/denied");

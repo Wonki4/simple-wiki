@@ -9,6 +9,8 @@ import { parseSearchPage } from "@/lib/search";
 
 type Params = Partial<Record<"status" | "page" | "notice", string | string[]>>;
 
+export const metadata = { title: "틀린 답·못 찾은 질문" };
+
 export default async function AnswerReportsPage({ params, searchParams }: {
   params: Promise<{ spaceKey: string }>;
   searchParams: Promise<Params>;

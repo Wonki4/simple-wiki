@@ -3,6 +3,8 @@ import { listLikedPages } from "@/lib/likes";
 import { listCommentedPages } from "@/lib/comments";
 import { ActivityTabs } from "@/components/ActivityTabs";
 
+export const metadata = { title: "마이페이지" };
+
 export default async function MyPage() {
   const session = await requireSession();
   const spaces = await listReadableSpaces(session);

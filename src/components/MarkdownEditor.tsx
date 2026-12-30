@@ -45,11 +45,14 @@ export function MarkdownEditor({ draftKey, spaceKey, spaceName, cancelHref, init
 
   const wikiOptions = useEditorWikiLinks(spaceKey, sourceText);
 
+  function hasChanges() {
+    const { title, content } = draftRef.current;
+    return title !== initialTitle || content !== initialContent;
+  }
+
   function persistDraft() {
     if (discardedRef.current) return;
-    const draft = draftRef.current;
-    const changed = draft.title !== initialTitle || draft.content !== initialContent;
-    setStorageFailed(!storeDraft(draftKey, changed ? draft : null));
+    setStorageFailed(!storeDraft(draftKey, hasChanges() ? draftRef.current : null));
   }
 
   function discardDraft() {
@@ -136,38 +139,41 @@ export function MarkdownEditor({ draftKey, spaceKey, spaceName, cancelHref, init
         setSaving(false);
       }}
     >
-      <div className="document-toolbar editor-toolbar">
-        <div className="document-path"><WikiIcon name="book" /><span>{spaceName}</span><span className="path-divider">/</span><strong>{expectedVersion === undefined ? "새 문서" : "편집"}</strong></div>
-        <div className="document-actions">
-          <Link
-            href={cancelHref}
-            className="cancel-link"
-            onNavigate={(event) => {
-              if (saving) event.preventDefault();
-              else discardDraft();
-            }}
-          >취소</Link>
-          <button disabled={!canEdit || saving || uploadPending} className="btn btn-primary">{saving ? "저장 중…" : "저장"}</button>
+      {/* 안내는 버튼과 함께 화면 위에 붙어 있다. 글 아래쪽에서 저장해도 실패한 까닭이 보여야 한다. */}
+      <div className="editor-head">
+        <div className="document-toolbar editor-toolbar">
+          <div className="document-path"><WikiIcon name="book" /><span>{spaceName}</span><span className="path-divider">/</span><strong>{expectedVersion === undefined ? "새 문서" : "편집"}</strong></div>
+          <div className="document-actions">
+            <Link
+              href={cancelHref}
+              className="cancel-link"
+              onNavigate={(event) => {
+                if (saving || (hasChanges() && !confirm("작성한 내용을 버릴까요?"))) event.preventDefault();
+                else discardDraft();
+              }}
+            >취소</Link>
+            <button disabled={!canEdit || saving || uploadPending} className="btn btn-primary">{saving ? "저장 중…" : "저장"}</button>
+          </div>
         </div>
+        {error && <div className="notice notice-warn" role="alert">{error}</div>}
+        {storageFailed && <div className="notice notice-warn" role="alert">초안을 이 탭에 보관할 수 없습니다. 이동하기 전에 내용을 복사하세요.</div>}
+        {conflictVersion !== undefined && (
+          <div className="notice notice-warn" role="alert">
+            다른 사람이 이 페이지를 먼저 수정했습니다(현재 v{conflictVersion}).{" "}
+            <a className="linklike" href={`${cancelHref}/history?from=${draftRef.current.expectedVersion}&to=${conflictVersion}`}
+              target="_blank" rel="noopener noreferrer">저장된 버전 비교</a>{" · "}
+            <button
+              type="button"
+              className="linklike"
+              onClick={() => { discardDraft(); window.location.reload(); }}
+            >
+              최신 내용 불러오기
+            </button>
+            . 그대로 다시 저장하면 상대의 수정 위에 덮어씁니다.
+          </div>
+        )}
       </div>
-      {error && <div className="notice notice-warn" role="alert">{error}</div>}
-      {storageFailed && <div className="notice notice-warn" role="alert">초안을 이 탭에 보관할 수 없습니다. 이동하기 전에 내용을 복사하세요.</div>}
       {restored && <p className="meta" role="status">이 탭에 보관한 초안을 복원했습니다.</p>}
-      {conflictVersion !== undefined && (
-        <div className="notice notice-warn" role="alert">
-          다른 사람이 이 페이지를 먼저 수정했습니다(현재 v{conflictVersion}).{" "}
-          <a className="linklike" href={`${cancelHref}/history?from=${draftRef.current.expectedVersion}&to=${conflictVersion}`}
-            target="_blank" rel="noopener noreferrer">저장된 버전 비교</a>{" · "}
-          <button
-            type="button"
-            className="linklike"
-            onClick={() => { discardDraft(); window.location.reload(); }}
-          >
-            최신 내용 불러오기
-          </button>
-          . 그대로 다시 저장하면 상대의 수정 위에 덮어씁니다.
-        </div>
-      )}
       <div className="document-heading">
         <textarea
           name="title"

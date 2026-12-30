@@ -725,6 +725,7 @@ mark {
   min-height: 4.5rem;
   font-family: var(--font-sans);
 }
+.comment-form .notice { margin: 0.15rem 0 0; }
 .comment-form__actions {
   margin-top: 0.6rem;
   display: flex;
@@ -1029,6 +1030,10 @@ mark {
 .prose-wiki :not(pre) > code { background: var(--surface-2); border: 1px solid var(--border); border-radius: 5px; padding: 0.05rem 0.3rem; }
 .prose-wiki table { border-collapse: collapse; margin: 0.9rem 0; font-size: 0.9rem; display: block; overflow-x: auto; }
 .prose-wiki th, .prose-wiki td { border: 1px solid var(--border-strong); padding: 0.4rem 0.75rem; text-align: left; }
+/* 좁은 화면에서는 낱말을 쪼개 칸을 줄이지 않고 표를 옆으로 민다. 띄어 쓰지 않는 긴 글만 칸 폭 안에서 줄을 바꾼다. */
+@media (max-width: 860px) {
+  .prose-wiki :is(th, td) { max-width: 70vw; word-break: keep-all; overflow-wrap: break-word; }
+}
 .prose-wiki th { background: var(--surface-2); font-weight: 600; color: var(--ink); }
 .prose-wiki :is(th, td)[align="right"] { text-align: right; }
 .prose-wiki :is(th, td)[align="center"] { text-align: center; }
@@ -1253,13 +1258,11 @@ mark {
 @media (pointer: coarse) {
   .backlinks__list a, .backlinks__toggle { min-height: 2.75rem; }
 }
+.editor-head { display: flow-root; position: sticky; top: var(--masthead-h); z-index: 12; background: var(--surface); }
+.editor-head .notice { margin-block: .6rem; }
 .editor-toolbar {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  position: sticky;
-  top: var(--masthead-h);
-  z-index: 12;
-  background: var(--surface);
   padding-block: .35rem;
   border-bottom: 1px solid var(--border);
 }
@@ -1321,6 +1324,7 @@ mark {
 .result-excerpt { font-size: .94rem; line-height: 1.65; margin-top: .35rem; }
 .empty-collection { padding: 2rem 0; color: var(--muted); }
 .empty-collection .btn { margin-top: 1rem; }
+.search-widened { padding-top: 1rem; color: var(--muted); font-size: .9rem; }
 
 @media (max-width: 860px) {
   .masthead__inner { gap: .55rem; padding-inline: .75rem; }

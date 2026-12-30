@@ -81,12 +81,64 @@ test("입력 직후 새로고침과 페이지 이동은 초안을 복원하고 �
   await page.goto("/s/notice");
   await page.goBack();
   await expect(editor).toContainText("아직 제출하지 않은 본문");
-  await page.getByRole("link", { name: "취소" }).click();
+
+  // 쓴 글이 있으면 버릴지 먼저 묻는다. 아니라고 하면 그대로 이어서 쓴다.
+  const cancel = page.getByRole("link", { name: "취소", exact: true });
+  const asked: string[] = [];
+  page.once("dialog", dialog => { asked.push(dialog.message()); void dialog.dismiss(); });
+  await cancel.click();
+  await expect.poll(() => asked).toEqual(["작성한 내용을 버릴까요?"]);
+  await expect(page).toHaveURL(newPage);
+  await expect(editor).toContainText("아직 제출하지 않은 본문");
+
+  page.once("dialog", dialog => dialog.accept());
+  await cancel.click();
   await expect(page).toHaveURL("/s/notice");
   await page.goto(newPage);
   await expect(editor).toBeVisible();
   await expect(titleBox).toBeEmpty();
   await expect(editor).not.toContainText("아직 제출하지 않은 본문");
+
+  // 쓴 글이 없으면 묻지 않는다.
+  page.once("dialog", dialog => { asked.push(dialog.message()); void dialog.accept(); });
+  await cancel.click();
+  await expect(page).toHaveURL("/s/notice");
+  expect(asked).toHaveLength(1);
+});
+
+test("긴 글 아래쪽에서 저장해도 실패한 까닭이 화면 안에 보인다", async ({ page }) => {
+  const title = `editor-long-${Date.now()}`;
+  const content = Array.from({ length: 80 }, (_, i) => `${i + 1}번째 문단`).join("\n\n");
+  expect((await page.request.post(pages, { data: { title, content } })).status()).toBe(201);
+  const save = page.getByRole("button", { name: "저장", exact: true });
+  for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+    await page.setViewportSize(viewport);
+    await page.goto(`/s/notice/${title}/edit`);
+    const editor = page.locator(".live-editor .cm-content").first();
+    await editor.click();
+    await page.keyboard.press("ControlOrMeta+End");
+    await page.keyboard.insertText(" 고침");
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    const fail = `**/s/notice/${title}/edit`;
+    await page.route(fail, route => route.request().headers()["next-action"] ? route.abort("failed") : route.continue());
+    await save.click();
+    const failed = page.getByRole("alert").filter({ hasText: "저장에 실패했습니다" });
+    await expect(failed).toBeInViewport({ ratio: 1 });
+    // 안내가 떠도 쓰던 자리는 그대로다.
+    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(500);
+    await page.unroute(fail);
+
+    // 먼저 고친 사람이 있다는 안내도 같은 자리에 뜬다.
+    const other = `${content}\n\n상대의 수정 ${viewport.width}`;
+    expect((await page.request.put(`${pages}/${title}`, { data: { title, content: other } })).ok()).toBe(true);
+    await save.click();
+    await expect(page.getByRole("alert").filter({ hasText: "먼저 수정했습니다" })).toBeInViewport({ ratio: 1 });
+    await expect(failed).toHaveCount(0);
+    await page.evaluate(() => sessionStorage.clear());
+    await page.goto("about:blank");
+    await page.goto(`/s/notice/${title}`);
+    await page.evaluate(() => sessionStorage.clear());
+  }
 });
 
 test("초안 복원 후에도 이전 버전 기준으로 충돌을 감지하고 최신 내용을 다시 열 수 있다", async ({ page }) => {

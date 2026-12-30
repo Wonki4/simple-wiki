@@ -5,6 +5,8 @@ import { listBrokenWikiLinks } from "@/lib/broken-wiki-links";
 import { effectiveSpaceRole, hasRole } from "@/lib/permissions";
 import { isWikiLinkName } from "@/lib/wiki-page-slug";
 
+export const metadata = { title: "깨진 위키링크" };
+
 export default async function BrokenLinksPage({ params }: { params: Promise<{ spaceKey: string }> }) {
   const { spaceKey } = await params;
   const { session, space, role } = await requireSpaceRole(spaceKey, "viewer");

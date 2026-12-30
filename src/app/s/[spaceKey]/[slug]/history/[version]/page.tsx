@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { listReadableSpaces, requireSpaceRole } from "@/lib/access";
+import { documentMetadata } from "@/lib/page-metadata";
 import { prisma } from "@/lib/db";
 import { hasRole } from "@/lib/permissions";
 import { getRenderedPage } from "@/lib/page-render-cache";
@@ -12,6 +13,11 @@ import { Disclosure } from "@/components/Disclosure";
 import { WikiIcon } from "@/components/WikiIcon";
 import { restoreRevision } from "@/actions/pages";
 import { ConfirmSubmitButton } from "@/components/ConfirmSubmitButton";
+
+export async function generateMetadata({ params }: { params: Promise<{ spaceKey: string; slug: string; version: string }> }) {
+  const { spaceKey, slug, version } = await params;
+  return documentMetadata(spaceKey, slug, title => `${title} v${version}`);
+}
 
 export default async function RevisionPage({
   params, searchParams,

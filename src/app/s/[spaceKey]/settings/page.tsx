@@ -8,6 +8,8 @@ import { ConfirmSubmitButton } from "@/components/ConfirmSubmitButton";
 
 const roleLabels = { viewer: "읽기", editor: "편집", admin: "관리" };
 
+export const metadata = { title: "설정" };
+
 export default async function SpaceSettingsPage({
   params,
   searchParams,
