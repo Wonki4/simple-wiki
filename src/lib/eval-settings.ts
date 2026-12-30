@@ -106,7 +106,7 @@ export type ScheduleRow = ScheduleValue & {
 
 export async function listSchedules(): Promise<ScheduleRow[]> {
   const spaces = await prisma.space.findMany({
-    where: { evalQuestionSets: { some: {} } },
+    where: { deletedAt: null, evalQuestionSets: { some: {} } },
     orderBy: { key: "asc" },
     select: {
       id: true, key: true, name: true,
@@ -145,7 +145,7 @@ export async function saveSchedule(spaceId: string, value: ScheduleValue): Promi
 
 export async function saveQuestionSet(p: { spaceKey: string; text: string; byUserId: string }):
   Promise<{ ok: true; version: number; questionCount: number } | { ok: false; errors: string[] }> {
-  const space = await prisma.space.findUnique({ where: { key: p.spaceKey }, select: { id: true } });
+  const space = await prisma.space.findUnique({ where: { key: p.spaceKey, deletedAt: null }, select: { id: true } });
   if (!space) return { ok: false, errors: [`스페이스가 없습니다: ${p.spaceKey}`] };
 
   const checked = checkQuestionSet(p.text, p.spaceKey);

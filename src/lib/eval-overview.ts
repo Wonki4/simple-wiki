@@ -44,7 +44,7 @@ export async function getEvalOverview(now: Date): Promise<EvalOverview> {
       select: { model: true, done: true, total: true, heartbeatAt: true, space: { select: { name: true } } },
     }),
     prisma.evalRun.findFirst({
-      where: { trigger: "auto" },
+      where: { trigger: "auto", space: { deletedAt: null } },
       orderBy: { startedAt: "desc" },
       select: {
         id: true, model: true, status: true, done: true, total: true, startedAt: true, heartbeatAt: true,

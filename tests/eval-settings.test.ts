@@ -176,7 +176,7 @@ describe("DB 저장", () => {
     ]);
     const q = p.space.findMany.mock.calls[0][0];
     expect(q.orderBy).toEqual({ key: "asc" });
-    expect(q.where).toEqual({ evalQuestionSets: { some: {} } });
+    expect(q.where).toEqual({ deletedAt: null, evalQuestionSets: { some: {} } });
   });
   it("getQuestionSet은 스페이스 키를 붙여 돌려준다", async () => {
     p.evalQuestionSet.findUnique.mockResolvedValue({ id: "q1", spaceId: "a", version: 2, sha256: "h", questionCount: 5, content: "{}", space: { key: "alpha" } });

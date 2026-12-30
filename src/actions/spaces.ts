@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
 import { requireSession, requireSpaceRole } from "@/lib/access";
-import { storage } from "@/lib/storage";
+import { purgeSpace, restoreSpace, trashSpace } from "@/lib/space-trash";
 import type { PermissionActionState } from "@/lib/permission-subjects";
 import type { SpaceVisibility } from "@/lib/permissions";
 
@@ -30,6 +30,9 @@ export async function createSpace(_previous: NewSpaceState, formData: FormData):
   }
   if (!name) return { error: "이름을 입력하세요.", values };
   const dup = await prisma.space.findUnique({ where: { key } });
+  if (dup?.deletedAt) {
+    return { error: "휴지통에 있는 스페이스가 쓰는 키입니다. 스페이스 휴지통에서 복원하거나 다른 키를 입력하세요.", values };
+  }
   if (dup) return { error: "이미 있는 키입니다. 다른 키를 입력하세요.", values };
 
   await prisma.space.create({ data: values });
@@ -78,25 +81,27 @@ export async function removeSpacePermission(spaceKey: string, permissionId: stri
   revalidatePath(`/s/${spaceKey}/settings`);
 }
 
+// 스페이스를 휴지통에 넣는다. 데이터는 지우지 않는다.
 export async function deleteSpace(spaceKey: string) {
   const session = await requireSession();
   if (!session.isWikiAdmin) redirect("/denied");
-  const space = await prisma.space.findUnique({ where: { key: spaceKey } });
-  if (!space) redirect("/");
-  // Page/PageRevision/PageLink/SpacePermission/Attachment 레코드는 onDelete: Cascade로 함께 삭제된다.
-  try {
-    await prisma.space.delete({ where: { id: space.id } });
-  } catch (e) {
-    // 동시 이중 삭제(P2025)면 이미 삭제된 것 — 구 deleteMany처럼 멱등하게 계속 진행
-    if ((e as { code?: string }).code !== "P2025") throw e;
-  }
-  // 스토리지 오브젝트 정리는 베스트에포트 — 실패해도 스페이스 삭제는 유지한다.
-  // 고아 오브젝트는 무해(키 유일·재사용 없음)하지만 반쯤 롤백된 삭제가 더 나쁘다.
-  try {
-    await storage.deletePrefix(space.id);
-  } catch (e) {
-    console.error(`[storage] 스페이스 ${spaceKey}(${space.id}) 첨부 정리 실패:`, e);
-  }
+  await trashSpace(spaceKey, session.userId);
   revalidatePath("/");
-  redirect("/");
+  redirect("/spaces/trash");
+}
+
+export async function restoreSpaceFromTrash(id: string) {
+  const session = await requireSession();
+  if (!session.isWikiAdmin) redirect("/denied");
+  const key = await restoreSpace(id);
+  revalidatePath("/");
+  redirect(key ? `/s/${key}` : "/spaces/trash?error=missing");
+}
+
+export async function purgeSpaceFromTrash(id: string) {
+  const session = await requireSession();
+  if (!session.isWikiAdmin) redirect("/denied");
+  const purged = await purgeSpace(id);
+  revalidatePath("/");
+  redirect(purged ? "/spaces/trash" : "/spaces/trash?error=missing");
 }

@@ -129,6 +129,10 @@ model Space {
   description String            @default("")
   visibility  SpaceVisibility   @default(organization)
   createdAt   DateTime          @default(now())
+  // 휴지통에 넣은 시각과 사람. 값이 있으면 누구에게도 권한이 없다(lib/permissions.ts effectiveSpaceRole).
+  // key는 그대로 두므로 휴지통에 있는 동안 같은 key로 새로 만들 수 없다.
+  deletedAt   DateTime?
+  deletedById String?
   pages       Page[]
   permissions SpacePermission[]
   attachments Attachment[]

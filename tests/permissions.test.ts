@@ -48,10 +48,16 @@ describe("hasRole", () => {
 describe("effectiveSpaceRole", () => {
   it("제한된 관리자 토큰도 범위 밖은 보지 못하고, 소유자 권한이 회수되면 범위 안에서도 접근하지 못한다", () => {
     const tokenScope = { spaceId: "eng", readOnly: true };
-    const space = { id: "eng", visibility: "restricted" as const, permissions: perms };
+    const space = { id: "eng", visibility: "restricted" as const, permissions: perms, deletedAt: null };
     expect(effectiveSpaceRole({ ...admin, tokenScope }, space)).toBe("viewer");
     expect(effectiveSpaceRole({ ...admin, tokenScope }, { ...space, id: "else" })).toBeNull();
     expect(effectiveSpaceRole({ ...alice, groups: [], tokenScope }, space)).toBeNull();
     expect(effectiveSpaceRole({ ...alice, tokenScope: { spaceId: null, readOnly: false } }, space)).toBe("editor");
+  });
+  it("휴지통에 있는 스페이스는 전역 관리자에게도 권한이 없다", () => {
+    const trashed = { id: "eng", visibility: "organization" as const, permissions: perms, deletedAt: new Date("2026-12-31T00:00:00Z") };
+    expect(effectiveSpaceRole(admin, trashed)).toBeNull();
+    expect(effectiveSpaceRole(alice, trashed)).toBeNull();
+    expect(effectiveSpaceRole(admin, { ...trashed, deletedAt: null })).toBe("admin");
   });
 });
