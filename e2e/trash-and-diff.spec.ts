@@ -49,10 +49,15 @@ test("삭제한 문서를 검색·API에서 숨기고 이력·댓글·좋아요�
   await page.getByRole("button", { name: "스페이스 메뉴" }).click();
   await page.getByRole("link", { name: "휴지통" }).click();
   const row = page.locator(".trash-list li").filter({ hasText: slug });
-  await expect(row).toContainText(root);
-  await row.getByRole("button", { name: "복원" }).click();
-  await expect(page).toHaveURL(path);
+  await expect(row).toContainText(`${root} · 삭제한 사람 `);
+  // 두 번 눌러도 한 번만 보낸다. 두 번째가 가면 복원하고도 "휴지통에 없는 문서" 오류로 끝난다.
+  let posts = 0;
+  page.on("request", r => { if (r.method() === "POST") posts++; });
+  await row.getByRole("button", { name: `${slug} 복원`, exact: true }).dblclick();
   await expect(page.getByText("수정 원문", { exact: true })).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  await expect(page).toHaveURL(path);
+  expect(posts).toBe(1);
   await expect(page.getByText("복원할 댓글", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "좋아요 취소" })).toHaveAttribute("aria-pressed", "true");
   expect(await parentOf(page, child)).toBe(slug);

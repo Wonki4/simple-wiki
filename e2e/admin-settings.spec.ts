@@ -62,7 +62,7 @@ test("관리 화면에서 스페이스와 그룹을 만들고 모바일에서 �
     await checkLayout(page);
     await expect(page.locator("main").getByRole("link", { name: /^(그룹 관리|새 스페이스|개인 액세스 토큰)$/ })).toHaveCount(0);
     await page.getByRole("button", { name: "계정 메뉴", exact: true }).click();
-    await page.getByRole("link", { name: "그룹 관리", exact: true }).click();
+    await page.getByRole("link", { name: "위키 관리", exact: true }).click();
     await page.getByLabel("새 그룹 이름").fill(groupName);
     await page.getByRole("button", { name: "그룹 만들기", exact: true }).click();
     const group = page.getByRole("region", { name: groupName });
@@ -102,7 +102,7 @@ test("관리 화면에서 스페이스와 그룹을 만들고 모바일에서 �
     await expect(bob.getByRole("heading", { name: name + " 설정", exact: true })).toBeVisible();
     await expect(bob.getByRole("navigation", { name: "위키 관리" })).toHaveCount(0);
     await bob.getByRole("button", { name: "계정 메뉴", exact: true }).click();
-    await expect(bob.getByRole("link", { name: "그룹 관리", exact: true })).toHaveCount(0);
+    await expect(bob.getByRole("link", { name: "위키 관리", exact: true })).toHaveCount(0);
     await expect(bob.getByRole("link", { name: "개인 액세스 토큰", exact: true })).toBeVisible();
     await bob.getByRole("button", { name: "계정 메뉴", exact: true }).click();
     await expect(bob.getByRole("button", { name: "스페이스 삭제" })).toHaveCount(0);

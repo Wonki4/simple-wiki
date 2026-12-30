@@ -1482,6 +1482,8 @@ mark {
 @keyframes dismiss-copy { 0%, 85% { opacity: 1; } 100% { opacity: 0; } }
 
 .trash-list > li { padding-block: 1rem; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+.trash-list div > .meta { display: inline-block; }
+.trash-list time { white-space: nowrap; }
 .attachment-search { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; margin-bottom: 1.5rem; }
 .attachment-search .input { width: min(100%, 18rem); }
 .attachment-list > li { display: grid; grid-template-columns: 5.5rem minmax(0, 1.2fr) minmax(0, 1fr); align-items: center; gap: .35rem 1rem; padding-block: 1rem; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
