@@ -198,6 +198,86 @@ EVAL_LLM_BASE_URL=http://llm.internal:4000 \
 저장소 밖에 두려면 `.env.prod`에 `EVAL_SECRETS_DIR=/경로/eval-secrets`를 적습니다.
 실행 폴더는 이름 붙은 볼륨 `eval-runs`에 남습니다. 여러 개로 늘리지 마세요(`--scale` 금지).
 
+## 백업과 복구
+
+위키의 내용은 두 곳에 있습니다. **둘 다** 백업해야 합니다.
+
+| 곳 | 들어 있는 것 |
+|---|---|
+| PostgreSQL | 문서, 모든 이력, LLM Wiki, 권한, 댓글, 첨부파일 목록 |
+| 첨부 저장소(PVC 또는 S3) | 첨부파일의 내용 |
+
+- **DB를 먼저, 첨부를 나중에** 백업합니다. 순서가 반대면 그 사이에 올린 파일이 DB에는 있는데 백업에는 없습니다.
+- 백업 파일은 클러스터와 다른 곳에 둡니다. 비공개 문서도 들어 있으니 접근을 제한합니다.
+- 매일 백업하고, **업그레이드하기 전에도** 한 번 합니다(마이그레이션은 되돌리는 기능이 없습니다).
+- 사용자는 Keycloak의 사용자 ID(`sub`)로 구분합니다. realm을 새로 만들어 ID가 바뀌면 개인에게 준 권한과 작성자가 이어지지 않으므로
+  Keycloak도 따로 백업합니다.
+
+아래 명령은 릴리스 이름 `wiki`, 네임스페이스 `wiki` 기준입니다. `pg_dump`와 `pg_restore`는 DB 서버와 같은 버전이거나 더 새 버전을 씁니다.
+
+### 백업 (Helm)
+
+```bash
+# Secret의 접속 주소에서 ? 뒤를 뗀다. pg_dump는 connection_limit 같은 Prisma 옵션을 만나면 오류로 멈춘다.
+# secrets.existingSecret을 쓰면 Secret 이름을 그 값으로 바꾼다.
+PGURL=$(kubectl -n wiki get secret wiki-simple-wiki -o jsonpath='{.data.DATABASE_URL}' | base64 -d | cut -d'?' -f1)
+
+pg_dump -Fc --no-owner --no-acl -d "$PGURL" -f wiki-db.dump
+kubectl -n wiki exec deploy/wiki-simple-wiki-app -c app -- tar czf - -C /data/attachments . > wiki-attachments.tgz
+```
+
+`storage.driver=s3`이면 두 번째 명령 대신 S3의 버킷 백업이나 복제 기능을 씁니다.
+
+### 복구 (Helm)
+
+쓰던 DB를 덮어쓰지 않고 **새 빈 DB에 복구한 뒤 위키의 접속 주소를 바꿉니다.** 잘못돼도 원래 DB로 돌아갈 수 있습니다.
+
+```bash
+# 1. 새 DB를 만든다. 소유자는 위키가 쓰는 DB 계정으로 한다(관리자 계정으로 실행).
+psql "<관리자 접속 주소>" -c 'CREATE DATABASE wiki_restore OWNER <위키 DB 계정>'
+
+# 2. DB를 복구한다. NEW_PGURL은 새 DB의 주소(? 뒤 없이)
+pg_restore --no-owner --no-acl --exit-on-error -d "$NEW_PGURL" wiki-db.dump
+
+# 3. 첨부를 복구한다(PVC를 쓸 때). 이미 있는 다른 파일은 지우지 않는다.
+kubectl -n wiki exec -i deploy/wiki-simple-wiki-app -c app -- tar xzf - -C /data/attachments < wiki-attachments.tgz
+
+# 4. Secret의 DATABASE_URL을 새 DB로 바꾸고(? 뒤 옵션은 원래대로) 다시 띄운다.
+kubectl -n wiki rollout restart deploy/wiki-simple-wiki-app
+```
+
+백업보다 새 버전의 위키를 띄워도 됩니다. 파드가 뜰 때 마이그레이션이 모자란 부분을 채웁니다.
+
+### 복구 연습
+
+백업은 복구해 봐야 믿을 수 있습니다. 운영을 시작하기 전에 한 번, 그 뒤로는 분기마다 위의 1, 2번을 하고 두 DB의 개수를 견줍니다.
+백업한 뒤에 쓴 만큼만 달라야 합니다. 확인이 끝나면 연습용 DB를 지웁니다.
+
+```bash
+for url in "$PGURL" "$NEW_PGURL"; do
+  psql "$url" -Atc 'SELECT (SELECT count(*) FROM "Space"), (SELECT count(*) FROM "Page"), (SELECT count(*) FROM "PageRevision"), (SELECT count(*) FROM "Attachment")'
+done
+tar tzf wiki-attachments.tgz | grep -vc '/$'   # 첨부파일 수
+```
+
+### docker-compose
+
+`.env.prod`에서 `POSTGRES_USER`나 `POSTGRES_DB`를 바꿨으면 아래의 `wiki`도 그 값으로 바꿉니다.
+
+```bash
+dc() { docker compose --env-file .env.prod -f docker-compose.prod.yml "$@"; }
+
+# 백업
+dc exec -T postgres pg_dump -U wiki -Fc --no-owner --no-acl wiki > wiki-db.dump
+dc exec -T app tar czf - -C /data/attachments . > wiki-attachments.tgz
+
+# 복구: 새 DB에 넣고, .env.prod의 POSTGRES_DB를 wiki_restore로 바꾼 뒤 다시 띄운다
+dc exec -T postgres createdb -U wiki wiki_restore
+dc exec -T postgres pg_restore -U wiki --no-owner --no-acl --exit-on-error -d wiki_restore < wiki-db.dump
+dc exec -T app tar xzf - -C /data/attachments < wiki-attachments.tgz
+dc up -d
+```
+
 ## DB 커넥션 사이징 (스케일링)
 
 수평 확장(HPA) 시 각 app/mcp 파드가 Prisma 커넥션 풀을 연다. Postgres `max_connections` 를
