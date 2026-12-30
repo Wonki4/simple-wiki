@@ -213,7 +213,8 @@ EVAL_LLM_BASE_URL=http://llm.internal:4000 \
 - 사용자는 Keycloak의 사용자 ID(`sub`)로 구분합니다. realm을 새로 만들어 ID가 바뀌면 개인에게 준 권한과 작성자가 이어지지 않으므로
   Keycloak도 따로 백업합니다.
 
-아래 명령은 릴리스 이름 `wiki`, 네임스페이스 `wiki` 기준입니다. `pg_dump`와 `pg_restore`는 DB 서버와 같은 버전이거나 더 새 버전을 씁니다.
+아래 명령은 릴리스 이름 `wiki`, 네임스페이스 `wiki` 기준입니다. `pg_dump`와 `pg_restore`는 **DB 서버와 같은 주 버전(16)**을
+씁니다. 17로 하면 16 서버에 복구할 때 `transaction_timeout` 오류로 멈춥니다.
 
 ### 백업 (Helm)
 
@@ -242,9 +243,14 @@ pg_restore --no-owner --no-acl --exit-on-error -d "$NEW_PGURL" wiki-db.dump
 # 3. 첨부를 복구한다(PVC를 쓸 때). 이미 있는 다른 파일은 지우지 않는다.
 kubectl -n wiki exec -i deploy/wiki-simple-wiki-app -c app -- tar xzf - -C /data/attachments < wiki-attachments.tgz
 
-# 4. Secret의 DATABASE_URL을 새 DB로 바꾸고(? 뒤 옵션은 원래대로) 다시 띄운다.
+# 4. 위키의 접속 주소를 새 DB로 바꾸고(? 뒤 옵션은 원래대로) 다시 띄운다.
+helm upgrade wiki deploy/helm/simple-wiki -n wiki --reset-then-reuse-values \
+  --set-string secrets.databaseUrl="<새 DB 주소>"
 kubectl -n wiki rollout restart deploy/wiki-simple-wiki-app
 ```
+
+- 차트가 만든 Secret은 `kubectl`로 직접 고치지 않습니다. 다음 `helm upgrade` 때 옛 주소로 돌아가 위키가 옛 DB에 붙습니다.
+- `secrets.existingSecret`을 쓰면 `helm upgrade` 대신 그 Secret의 `DATABASE_URL`을 고치고 다시 띄웁니다.
 
 백업보다 새 버전의 위키를 띄워도 됩니다. 파드가 뜰 때 마이그레이션이 모자란 부분을 채웁니다.
 
