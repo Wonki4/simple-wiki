@@ -832,16 +832,16 @@ mark {
   border-color: var(--accent);
   color: var(--accent-strong);
 }
+/* 너비를 고정해 검색어를 쓰는 동안 메뉴가 흔들리지 않게 한다. */
 .move__panel {
-  max-width: min(18rem, 74vw);
-  min-width: 100%;
-  max-height: 16rem;
-  overflow-y: auto;
+  width: min(18rem, 74vw);
   padding: .3rem;
   background: var(--bg);
   border: 1px solid var(--border);
   border-radius: 8px;
 }
+.move__find { padding: .4rem .6rem; font-size: .85rem; }
+.move__list { max-height: 14rem; margin-top: .3rem; overflow-y: auto; }
 .move__item {
   display: block;
   width: 100%;
@@ -862,10 +862,15 @@ mark {
   color: var(--faint);
   cursor: default;
 }
+.move__item--found { white-space: normal; overflow-wrap: anywhere; }
+.move__empty { padding: .4rem calc(.6rem + 1px); font-size: .85rem; color: var(--muted); }
+.move__item small { display: block; font-size: .75rem; color: var(--muted); }
 
 /* ── Notices ───────────────────────────────────────────────────── */
 .notice { border-radius: 10px; padding: 0.7rem 0.9rem; font-size: 0.9rem; margin-bottom: 1rem; }
 .notice-warn { background: color-mix(in oklab, var(--accent-strong) 12%, transparent); border: 1px solid color-mix(in oklab, var(--accent-strong) 35%, transparent); }
+.notice-done { background: var(--surface-2); border: 1px solid var(--border); }
+.notice-done a { margin-left: .35rem; color: var(--link); text-decoration: underline; text-underline-offset: 2px; }
 .linklike { background: none; border: 0; padding: 0; font: inherit; color: var(--accent-strong); text-decoration: underline; cursor: pointer; }
 
 /* ── Data table (settings) ────────────────────────────────────── */

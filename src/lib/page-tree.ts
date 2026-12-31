@@ -79,6 +79,20 @@ export function flattenTree(
   return out;
 }
 
+// 트리 순서의 목록에서 제목 일부로 찾는다. path는 그 문서의 상위 문서 제목들(최상위부터).
+export function findInTree<T extends { title: string; depth: number }>(list: T[], query: string): (T & { path: string[] })[] {
+  const fold = (text: string) => text.normalize("NFC").toLowerCase();
+  const needle = fold(query.trim());
+  const titles: string[] = [];
+  const found: (T & { path: string[] })[] = [];
+  for (const item of list) {
+    titles.length = item.depth;
+    if (fold(item.title).includes(needle)) found.push({ ...item, path: [...titles] });
+    titles.push(item.title);
+  }
+  return found;
+}
+
 // 숨겨진 부모를 건너뛴 트리. 실제 parentId를 보존해야 나중에 어느 순서로든 복원할 수 있다.
 export function visibleTreePages<T extends { id: string; parentId: string | null; deletedAt: Date | null }>(pages: T[]) {
   const byId = new Map(pages.map(page => [page.id, page]));

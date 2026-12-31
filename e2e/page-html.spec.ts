@@ -43,7 +43,11 @@ test("HTML Viewer는 첫 저장 방법을 안내하고, 저장 후에도 원문 
     const doc = await (await page.request.get(pageApi)).json();
     const before = await (await page.request.get(`${pageApi}/revisions`)).json();
     await reader.goto(url);
+    // 저장된 HTML이 없으면 버튼으로 내세우지 않고 메뉴 안에 둔다.
     const viewerLink = reader.getByRole("link", { name: "HTML Viewer", exact: true });
+    await expect(reader.getByRole("heading", { name: title, exact: true })).toBeVisible();
+    await expect(viewerLink).toBeHidden();
+    await reader.getByRole("button", { name: "문서 더보기" }).click();
     await expect(viewerLink).toHaveAttribute("href", `${url}/html`);
     await viewerLink.click();
     await expect(reader).toHaveURL(`${url}/html`);
@@ -84,6 +88,10 @@ test("HTML Viewer는 첫 저장 방법을 안내하고, 저장 후에도 원문 
     expect(result.status()).toBe(200);
     const { previewUrl } = await result.json();
     expect(previewUrl).toBe(`${url}/html`);
+    await reader.goto(url);
+    await expect(viewerLink).toHaveCount(1);
+    await viewerLink.click();
+    await expect(reader).toHaveURL(previewUrl);
     await reader.reload();
     await expect(reader).toHaveURL(previewUrl);
     const frame = reader.frameLocator("iframe");
