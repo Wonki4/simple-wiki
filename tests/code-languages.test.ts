@@ -15,6 +15,14 @@ it("문서에 나온 언어만 읽는다", async () => {
   expect(await loaded()).not.toContain("python");
 });
 
+it("백틱이 아주 길게 이어진 문서도 바로 그린다", async () => {
+  for (const markdown of ["`".repeat(50_000), "`".repeat(25_000) + " ".repeat(25_000), "~".repeat(50_000)]) {
+    const started = performance.now();
+    await render(`${markdown}\n`);
+    expect(performance.now() - started).toBeLessThan(2000);
+  }
+}, 30_000);
+
 it("모든 언어를 읽었을 때와 색이 같다", async () => {
   const nested = "---\na: 1\n---\n\n<b class=\"x\">글</b>\n<script>let b = 1</script>\n\n```ts\nconst z = 1;\n```\n";
   const samples: [lang: string, code: string][] = [
