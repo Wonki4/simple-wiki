@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
+import { listAttachmentUsage } from "../src/lib/attachment-usage";
 import { listBrokenWikiLinks } from "../src/lib/broken-wiki-links";
 import { prisma } from "../src/lib/db";
 import { listOrphanPages } from "../src/lib/orphan-pages";
@@ -7,6 +8,8 @@ import { fillLinksToNewSpace, fillMissingLinks } from "../src/lib/page-links";
 import { deletePageInSpace, restoreTrashedPage } from "../src/lib/page-trash";
 import { createPageInSpace, updatePageInSpace } from "../src/lib/pages";
 import { getBacklinks, invalidateBacklinks } from "../src/lib/wiki-link-destinations";
+import { wikiSlug } from "../src/lib/wiki-page-slug";
+import { wikiStatus } from "../src/lib/wiki-pages";
 
 // DB만 쓰는 테스트다. 서버와 로그인이 필요 없다.
 process.env.AUTH_URL = "http://localhost:3000";
@@ -159,6 +162,45 @@ test("깨진 위키링크와 링크되지 않은 문서를 본문이 아니라 �
     // 모두 적은 뒤에는 본문을 읽지 않는다. 본문을 지워도 결과가 같다.
     await fillMissingLinks();
     await prisma.page.updateMany({ where: ours, data: { content: "" } });
+    await check();
+  });
+});
+
+test("첨부파일을 쓰는 문서와 LLM Wiki의 끊어진 링크를 본문이 아니라 저장할 때 적은 기록으로 찾는다", async () => {
+  await withSpaces(async (home, other) => {
+    const upload = async (space: Space, filename: string) => (await prisma.attachment.create({
+      data: { spaceId: space.id, filename, mime: "image/png", size: 1, storageKey: randomUUID(), uploaderId: by },
+    })).id;
+    const wiki = (title: string, content: string) =>
+      createPageInSpace({ spaceId: home.id, title, content, authorId: by, kind: "wiki", slug: wikiSlug(title)! });
+    const picture = await upload(home, "1 그림"), report = await upload(home, "2 보고서"), foreign = await upload(other, "남의 파일");
+    const url = `/api/attachments/${picture}`;
+    await write(home, "나 주소", `<http://localhost:3000${url}> [상대](../..${url}) [남의 파일](/api/attachments/${foreign})`);
+    await write(home, "가 그림", `![그림](${url}) [받기](${url})`);
+    await write(home, "다 아님", `\`[예시](${url})\` ${url} [밖](https://other.example${url}) [문서](${url}/a) [잘못된 주소](/api/attachments/%00)`);
+    await write(other, "다른 스페이스", `![그림](${url})`);
+    await wiki("라 개요", `[[wiki/마 배포]] [[wiki/없는 페이지]] [[wiki/없는 페이지|별칭]] \`[[wiki/코드]]\` [받기](${url})`);
+    await wiki("마 배포", `[[가 그림]] [[wiki/라 개요#절]] [[없는 문서#절]] [[${home.key}:wiki/또 없는 페이지]] [[${other.key}:wiki/남의 페이지]]`);
+
+    const usage = async () => Object.fromEntries((await listAttachmentUsage(home, "")).map(file => [file.filename, file.pages.map(page => page.title)]));
+    const broken = async () => (await wikiStatus(home.id, { offset: 0, limit: 1 })).brokenLinks;
+    expect(await usage()).toEqual({ "1 그림": ["가 그림", "나 주소", "라 개요"], "2 보고서": [] });
+    const deploy = { slug: "마-배포", title: "마 배포", targets: ["wiki/또 없는 페이지", "없는 문서"] };
+    expect(await broken()).toEqual([{ slug: "라-개요", title: "라 개요", targets: ["wiki/없는 페이지"] }, deploy]);
+
+    // 옛 서버가 고친 문서는 기록이 옛 본문의 것이다. 본문에서 찾는다.
+    for (const [title, content] of [["가 그림", `[받기](/api/attachments/${report})`], ["라 개요", `![그림](${url}) [[wiki/새로 없는 페이지]]`]]) {
+      await prisma.page.updateMany({ where: { spaceId: home.id, title }, data: { content, version: 2 } });
+    }
+    const check = async () => {
+      expect(await usage()).toEqual({ "1 그림": ["나 주소", "라 개요"], "2 보고서": ["가 그림"] });
+      expect(await broken()).toEqual([{ slug: "라-개요", title: "라 개요", targets: ["wiki/새로 없는 페이지"] }, deploy]);
+    };
+    await check();
+
+    // 모두 적은 뒤에는 본문을 읽지 않는다. 본문을 지워도 결과가 같다.
+    await fillMissingLinks();
+    await prisma.page.updateMany({ where: { spaceId: home.id }, data: { content: "" } });
     await check();
   });
 });

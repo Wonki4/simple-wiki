@@ -1,10 +1,11 @@
 import type { WikiRole } from "@prisma/client";
 import { prisma } from "./db";
+import { linksMissing, readLinkFields } from "./page-links";
 import { HAS_ALL_TERMS } from "./search";
 import { searchTerms } from "./search-terms";
 import { getWikiDestinations } from "./wiki-link-destinations";
 import { slugify } from "./slug";
-import { extractWikiLinks, splitWikiTarget } from "./wiki-links";
+import { splitWikiTarget, wikiLinkOf } from "./wiki-links";
 import { wikiLinkText, wikiPath, wikiSlugOfPath } from "./wiki-page-slug";
 
 const EXCERPT_LENGTH = 160;
@@ -124,7 +125,7 @@ export async function wikiStatus(spaceId: string, opts: { offset: number; limit:
   if (!(await hasWiki(spaceId))) {
     return { hasWiki: false, backlog: [], backlogTotal: 0, nextOffset: null, changedPages: [], trashedSourcePages: [], brokenLinks: [], orphanPages: [], singleSourcePages: [] };
   }
-  const [backlogRows, [{ count }], wikiPages, links] = await Promise.all([
+  const [backlogRows, [{ count }], wikiPages, links, broken] = await Promise.all([
     prisma.$queryRaw<BacklogRow[]>`
       SELECT p.id, p.slug, p.title, p.version, r.version AS "reviewedVersion"
       FROM "Page" p LEFT JOIN "WikiSourceReview" r ON r."pageId" = p.id
@@ -137,12 +138,13 @@ export async function wikiStatus(spaceId: string, opts: { offset: number; limit:
       WHERE p."spaceId" = ${spaceId} AND p.kind = 'document' AND p."deletedAt" IS NULL AND (r."pageId" IS NULL OR p.version > r.version)`,
     prisma.page.findMany({
       where: liveWiki(spaceId), orderBy: [{ title: "asc" }, { slug: "asc" }],
-      select: { id: true, slug: true, title: true, wikiRole: true, content: true, wikiSources: { select: sourceSelect } },
+      select: { id: true, slug: true, title: true, wikiRole: true, wikiSources: { select: sourceSelect } },
     }),
     prisma.pageLink.findMany({
       where: { toSpaceId: spaceId, address: null, fromPage: liveWiki(spaceId) },
       select: { fromPageId: true, toSlug: true },
     }),
+    brokenLinks(spaceId),
   ]);
 
   const backlogPage = backlogRows.slice(0, opts.limit);
@@ -179,26 +181,21 @@ export async function wikiStatus(spaceId: string, opts: { offset: number; limit:
   return {
     hasWiki: true, backlog, backlogTotal: Number(count),
     nextOffset: backlogRows.length > opts.limit ? opts.offset + opts.limit : null,
-    changedPages, trashedSourcePages, brokenLinks: await brokenLinks(spaceId, wikiPages, links), orphanPages, singleSourcePages,
+    changedPages, trashedSourcePages, brokenLinks: broken, orphanPages, singleSourcePages,
   };
 }
 
 // 위키 페이지 본문의 링크 중 렌더러(resolveWikiLink)가 "없는 페이지"로 보여 주는 것.
 // 같은 스페이스(스코프가 자기 키인 것 포함)로 나가는 링크만 보고, 섹션·스코프 링크는 본문 그대로의
-// 제목(slugify(target))으로도 찾는다. 후보는 PageLink가 있는 페이지로 좁히고, 색인의 보조 행은 쓰지 않는다.
+// 제목(slugify(target))으로도 찾는다. 본문을 해석하지 않고 저장할 때 적어 둔 [[대상]]을 읽는다.
 // targets는 본문에 적힌 대상(섹션·스페이스 키 제외), 중복 없이.
-async function brokenLinks(
-  spaceId: string,
-  wikiPages: { id: string; slug: string; title: string; content: string }[],
-  links: { fromPageId: string }[],
-) {
-  const linking = new Set(links.map(link => link.fromPageId));
-  const space = await prisma.space.findUniqueOrThrow({ where: { id: spaceId }, select: { key: true } });
-  const parsed = wikiPages.filter(page => linking.has(page.id)).map(page => ({
+async function brokenLinks(spaceId: string) {
+  const wikiPages = await readLinkFields({ ...liveWiki(spaceId), OR: [{ linkTargets: { isEmpty: false } }, linksMissing()] });
+  const linking = wikiPages.map(page => ({
     page,
-    links: extractWikiLinks(page.content).filter(link => link.slug && (!link.space || link.space === space.key)),
+    links: page.linkTargets.map(target => wikiLinkOf(target)).filter(link => link.slug && (!link.space || link.space === page.space.key)),
   }));
-  const names = [...new Set(parsed.flatMap(p => p.links.flatMap(link => [link.slug, slugify(link.target)])))];
+  const names = [...new Set(linking.flatMap(p => p.links.flatMap(link => [link.slug, slugify(link.target)])))];
   if (!names.length) return [];
   const [live, destinations] = await Promise.all([
     prisma.page.findMany({ where: { spaceId, deletedAt: null, slug: { in: names } }, select: { slug: true } }),
@@ -206,7 +203,7 @@ async function brokenLinks(
   ]);
   const alive = new Set(live.map(page => page.slug));
   const exists = (slug: string) => alive.has(slug) || destinations.has(slug);
-  return parsed.flatMap(({ page, links }) => {
+  return linking.flatMap(({ page, links }) => {
     const targets = [...new Set(links
       .filter(link => !exists(link.slug) && (!(link.space || link.section !== undefined) || !exists(slugify(link.target))))
       .map(link => splitWikiTarget(link.target).name))].sort();

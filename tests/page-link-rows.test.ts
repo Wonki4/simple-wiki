@@ -33,6 +33,7 @@ it("적어 두는 [[대상]]과 소제목은 화면이 본문에서 찾는 것�
   expect(fields).toEqual({
     linkTargets: extractWikiLinks(content).map(link => link.target),
     sectionIds: wikiSections(content).map(section => section.id),
+    attachmentRefs: [],
   });
   expect(fields.linkTargets).toEqual([
     "wiki/운영 규칙", "배포 가이드#절", "없는 문서", "eng:배포", "#설치", "겹침", "각주 문서", "안 쓰인 각주",

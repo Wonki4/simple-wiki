@@ -1,26 +1,10 @@
-import { unified } from "unified";
-import remarkParse from "remark-parse";
-import remarkGfm from "remark-gfm";
-import remarkRehype from "remark-rehype";
-import { visit } from "unist-util-visit";
 import { prisma } from "./db";
+import { documentUrl } from "./document-links";
+import { linksMissing, readLinkFields } from "./page-links";
 
-// 읽기 화면과 동일하게 참조형 링크와 이미지를 해석한다. 코드와 미사용 링크 정의는 요소를 만들지 않는다.
-const parser = unified().use(remarkParse).use(remarkGfm).use(remarkRehype);
-
-export function attachmentIdsInMarkdown(content: string, pageUrl: URL) {
-  const tree = parser.runSync(parser.parse(content));
-  const ids = new Set<string>();
-  visit(tree, "element", node => {
-    const target = node.tagName === "img" ? node.properties.src : node.tagName === "a" ? node.properties.href : undefined;
-    if (typeof target !== "string") return;
-    const url = URL.parse(target, pageUrl);
-    if (url?.origin !== pageUrl.origin) return;
-    const match = /^\/api\/attachments\/([^/]+)\/?$/.exec(url.pathname);
-    if (!match) return;
-    try { ids.add(decodeURIComponent(match[1])); } catch { return; }
-  });
-  return ids;
+/** 적어 둔 첨부파일 가운데 이 위키(origin)의 것만 고른다. 상대 주소로 적은 것은 언제나 이 위키의 것이다. */
+export function ownAttachmentIds(refs: string[], origin: string) {
+  return new Set(refs.flatMap(ref => ["/", `${origin}/`].flatMap(site => ref.startsWith(site) ? ref.slice(site.length) : [])));
 }
 
 export async function listAttachmentUsage(space: { id: string; key: string }, filename: string) {
@@ -32,14 +16,13 @@ export async function listAttachmentUsage(space: { id: string; key: string }, fi
   const results = files.map(file => ({ ...file, pages: [] as { slug: string; title: string }[] }));
   if (!results.length) return results;
   const filesById = new Map(results.map(file => [file.id, file]));
-  const pages = await prisma.page.findMany({
-    where: { spaceId: space.id, deletedAt: null, content: { contains: "attachments" } },
-    select: { slug: true, title: true, content: true },
-    orderBy: [{ title: "asc" }, { slug: "asc" }],
+  const pages = await readLinkFields({
+    spaceId: space.id,
+    OR: [{ attachmentRefs: { isEmpty: false } }, { ...linksMissing(), content: { contains: "attachments" } }],
   });
-  for (const { slug, title, content } of pages) {
-    const pageUrl = new URL(`/s/${encodeURIComponent(space.key)}/${encodeURIComponent(slug)}`, process.env.AUTH_URL ?? "http://localhost:3000");
-    for (const id of attachmentIdsInMarkdown(content, pageUrl)) filesById.get(id)?.pages.push({ slug, title });
+  const { origin } = documentUrl(space.key, "");
+  for (const { slug, title, attachmentRefs } of pages) {
+    for (const id of ownAttachmentIds(attachmentRefs, origin)) filesById.get(id)?.pages.push({ slug, title });
   }
   return results;
 }
