@@ -67,7 +67,7 @@ export default async function HistoryPage({ params, searchParams }: {
         </form>
       )}
       {comparing && (before && after ? <RevisionComparison from={before} to={after} />
-        : <p className="notice notice-warn" role="alert">이 문서에 있는 두 버전을 선택하세요.</p>)}
+        : <p className="notice notice-error" role="alert">이 문서에 있는 두 버전을 선택하세요.</p>)}
       <ul className="mt-6">
         {page.revisions.map((r) => (
           <li key={r.id} className="row">

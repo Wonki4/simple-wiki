@@ -22,7 +22,7 @@ export default async function TrashPage({ params, searchParams }: {
       <Link href={`/s/${spaceKey}`} className="crumb">← {space.name}</Link>
       <header className="collection-heading"><h1 className="document-title">문서 휴지통</h1></header>
       <SpaceCollectionNav spaceKey={space.key} active="trash" canEdit />
-      {error === "missing" && <p className="notice notice-warn" role="alert">이미 복원했거나 휴지통에 없는 문서입니다.</p>}
+      {error === "missing" && <p className="notice notice-error" role="alert">이미 복원했거나 휴지통에 없는 문서입니다.</p>}
       {pages.length === 0 && <p className="muted">휴지통이 비어 있습니다.</p>}
       <ul className="trash-list">
         {pages.map(p => {
@@ -35,7 +35,7 @@ export default async function TrashPage({ params, searchParams }: {
             <p className="meta">{p.parentTitle ?? "최상위"} · 삭제한 사람 {p.deletedBy} · <time dateTime={p.deletedAt.toISOString()}>{formatKstTime(p.deletedAt)}</time></p>
             <form action={restoreFromTrash.bind(null, spaceKey, p.id)}>
               {changeAddress && <>
-                <p className="notice notice-warn" role="alert">{error === "taken" ? "기존 주소를 다른 문서가 사용 중입니다." : invalidHint}</p>
+                <p className="notice notice-error" role="alert">{error === "taken" ? "기존 주소를 다른 문서가 사용 중입니다." : invalidHint}</p>
                 <label>복원할 주소 <input name="slug" className="input" required defaultValue={isWiki ? wikiPath(p.slug) : p.slug} /></label>
               </>}
               <SubmitButton aria-label={`${p.title} 복원`} className="btn btn-ghost btn-sm">복원</SubmitButton>

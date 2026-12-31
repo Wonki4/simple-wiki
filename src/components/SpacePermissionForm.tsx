@@ -140,7 +140,7 @@ export function SpacePermissionForm({ spaceKey }: { spaceKey: string }) {
         {selected.currentRole && ` — 현재 ${roleLabels[selected.currentRole]}. 저장하면 선택한 역할로 변경합니다.`}
       </p>}
       <p id={`${id}-help`} className="settings-help">앞부분이 일치하는 대상을 먼저 찾고, 세 글자 이상은 부분 검색도 합니다. 사용자는 한 번 이상 로그인해야 검색됩니다.</p>
-      {state.error && <p role="alert" className="notice notice-warn mt-3">{state.error}</p>}
+      {state.error && <p role="alert" className="notice notice-error mt-3">{state.error}</p>}
       {state.success && <p role="status" className="settings-help">{state.success}</p>}
     </form>
   );

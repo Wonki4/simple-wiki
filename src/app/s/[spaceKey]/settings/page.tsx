@@ -37,7 +37,7 @@ export default async function SpaceSettingsPage({
     <SettingsPage section="space" title={`${space.name} 설정`} space={space} isWikiAdmin={session.isWikiAdmin}>
 
       {error && (
-        <div className="notice notice-warn mt-4" role="alert">
+        <div className="notice notice-error mt-4" role="alert">
           {error}
         </div>
       )}

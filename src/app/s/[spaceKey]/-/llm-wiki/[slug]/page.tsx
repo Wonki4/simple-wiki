@@ -56,7 +56,7 @@ export default async function WikiPageView({ params, searchParams }: {
 
   return (
     <DocumentLayout sections={article.sections} collection>
-      {changed && <div className="notice notice-warn" role="alert">페이지가 방금 바뀌었습니다. 내용을 다시 확인한 뒤 삭제하세요.</div>}
+      {changed && <div className="notice notice-error" role="alert">페이지가 방금 바뀌었습니다. 내용을 다시 확인한 뒤 삭제하세요.</div>}
       <div className="document-toolbar">
         <Link className="document-path" href={wikiTabUrl(space.key)}>
           <WikiIcon name="book" /><span>{space.name} · LLM Wiki</span>

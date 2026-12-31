@@ -10,7 +10,7 @@ export function NewSpaceForm() {
   // React가 액션이 끝난 폼을 기본값으로 되돌리므로, 실패하면 입력했던 값을 기본값으로 준다.
   return (
     <form action={action} className="settings-space-form">
-      {error && <p className="notice notice-warn" role="alert">{error}</p>}
+      {error && <p className="notice notice-error" role="alert">{error}</p>}
       <label className="field">
         <span>키 (URL용, 소문자/숫자/하이픈)</span>
         <input name="key" required pattern="[a-z0-9][a-z0-9\-]{1,31}" title="소문자, 숫자, 하이픈으로 2~32자" className="input"

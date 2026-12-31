@@ -129,7 +129,7 @@ describe("AnswerReportList", () => {
   ])("알림 %s", (code, text, role) => {
     const html = render([row()], { notice: code });
     expect(html).toMatch(new RegExp(`role="${role}"[^>]*>${text}`));
-    expect(html.includes("notice-warn")).toBe(role === "alert");
+    expect(html.includes("notice-error")).toBe(role === "alert");
   });
 
   it.each(["x", "toString", "<b>"])("모르는 알림 %s는 그리지 않는다", (code) => {

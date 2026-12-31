@@ -97,7 +97,7 @@ export function AnswerReportList({ data, status, spaceKey, canHandle, canManage,
   return (
     <>
       {shown && (shown.warn
-        ? <p className="notice notice-warn" role="alert">{shown.text}</p>
+        ? <p className="notice notice-error" role="alert">{shown.text}</p>
         : <p className="notice border border-[var(--border)]" role="status">{shown.text}</p>)}
       <nav className="tabs" aria-label="처리 상태">
         {TABS.map(([id, label]) => (
