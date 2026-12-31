@@ -65,26 +65,63 @@ function linksOf(content: string) {
   return links;
 }
 
+export interface LinkRow {
+  space: string | null; // 적힌 스페이스 키. null이면 링크를 적은 문서의 스페이스
+  slug: string;
+  address: string | null;
+  unlessName: string | null;
+}
+
+/** 본문의 링크를 PageLink에 적을 모양으로 바꾼다. 칸의 뜻은 schema.prisma의 PageLink에 있다. */
+export function linkRows(content: string): LinkRow[] {
+  // 상대 주소와 문서 자신을 가리키는 주소를 알아보도록, 실제로는 없는 사이트와 문서를 기준으로 푼다.
+  const base = new URL("/s/:own/:self", `${documentUrl("", "").protocol}//relative.invalid`);
+  const rows = new Map<string, LinkRow>();
+  function add(row: LinkRow) { rows.set(JSON.stringify(Object.values(row)), row); }
+  for (const link of linksOf(content)) {
+    if ("wiki" in link) {
+      const { slug, space = null, section, target } = link.wiki;
+      if (!slug) continue;
+      const title = (space !== null || section !== undefined) && slugify(target) || null;
+      add({ space, slug, address: null, unlessName: title });
+      if (title) add({ space: null, slug: title, address: null, unlessName: null });
+      continue;
+    }
+    const url = URL.parse(link.href, base);
+    const page = url && pageOfPath(url.pathname);
+    if (!page || page.slug === ":self") continue;
+    add({ space: page.spaceKey === ":own" ? null : page.spaceKey, slug: page.slug,
+      address: url.origin === base.origin ? "" : url.origin, unlessName: null });
+  }
+  return [...rows.values()];
+}
+
+// 정적 화면(new, settings)과 주소가 같은 문서는 열 수 없다.
+const canOpen = (slug: string) => slug !== "new" && slug !== "settings";
+
+function pageOfPath(pathname: string) {
+  const match = /^\/s\/([^/]+)\/([^/]+)\/?$/.exec(pathname);
+  if (!match) return null;
+  try {
+    const [spaceKey, slug] = [decodeURIComponent(match[1]), decodeURIComponent(match[2])];
+    // DB는 0번 글자를 받지 않으므로 그런 주소의 문서는 없다.
+    return canOpen(slug) && !`${spaceKey}${slug}`.includes("\0") ? { spaceKey, slug } : null;
+  } catch {
+    return null; // 잘못 인코딩된 주소 하나가 나머지 링크를 막지 않도록 한다.
+  }
+}
+
 export function linkedPageSlugs(content: string, source: URL, targetSpaceKey: string, options: WikiLinkOptions) {
   const linked = new Set<string>();
-  function add(spaceKey: string, slug: string) {
-    if (spaceKey === targetSpaceKey && slug !== "new" && slug !== "settings") linked.add(slug);
-  }
   for (const link of linksOf(content)) {
     if ("wiki" in link) {
       const target = resolveWikiLink(link.wiki, options);
-      if (target?.kind === "page" && target.slug) add(target.spaceKey, target.slug);
+      if (target?.kind === "page" && target.slug && canOpen(target.slug) && target.spaceKey === targetSpaceKey) linked.add(target.slug);
       continue;
     }
     const url = URL.parse(link.href, source);
-    if (url?.origin !== source.origin) continue;
-    const match = /^\/s\/([^/]+)\/([^/]+)\/?$/.exec(url.pathname);
-    if (!match) continue;
-    try {
-      add(decodeURIComponent(match[1]), decodeURIComponent(match[2]));
-    } catch {
-      // 잘못 인코딩된 주소 하나가 나머지 문서의 검사를 막지 않도록 한다.
-    }
+    const page = url?.origin === source.origin && pageOfPath(url.pathname);
+    if (page && page.spaceKey === targetSpaceKey) linked.add(page.slug);
   }
   return linked;
 }

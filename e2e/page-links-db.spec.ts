@@ -1,0 +1,120 @@
+import { randomUUID } from "node:crypto";
+import { expect, test } from "@playwright/test";
+import { prisma } from "../src/lib/db";
+import { fillLinksToNewSpace, fillMissingLinks } from "../src/lib/page-links";
+import { deletePageInSpace, restoreTrashedPage } from "../src/lib/page-trash";
+import { createPageInSpace, updatePageInSpace } from "../src/lib/pages";
+import { getBacklinks, invalidateBacklinks } from "../src/lib/wiki-link-destinations";
+
+// DB만 쓰는 테스트다. 서버와 로그인이 필요 없다.
+process.env.AUTH_URL = "http://localhost:3000";
+test.afterAll(() => prisma.$disconnect());
+
+type Space = { id: string; key: string };
+const by = "링크 시험";
+const slug = "배포-가이드", encoded = encodeURIComponent(slug);
+
+async function withSpaces(run: (home: Space, other: Space) => Promise<void>) {
+  const mark = randomUUID().slice(0, 8);
+  const make = (key: string) => prisma.space.create({ data: { key: `${key}-${mark}`, name: key, visibility: "restricted" } });
+  const home = await make("home"), other = await make("other");
+  try { await run(home, other); } finally {
+    await prisma.space.deleteMany({ where: { key: { endsWith: mark } } });
+  }
+}
+
+const write = (space: Space, title: string, content: string) => createPageInSpace({ spaceId: space.id, title, content, authorId: by });
+async function titles(space: Space, target: string, readable: Space[]) {
+  invalidateBacklinks();
+  return (await getBacklinks(space, target, readable)).map(page => page.title);
+}
+const missing = (spaces: Space[]) => prisma.page.count({
+  where: { spaceId: { in: spaces.map(s => s.id) }, OR: [{ linksVersion: null }, { linksVersion: { not: { equals: prisma.page.fields.version } } }] },
+});
+
+test("저장할 때 적은 링크로 찾은 결과가 본문에서 찾은 결과와 같다", async () => {
+  await withSpaces(async (home, other) => {
+    const url = `/s/${home.key}/${slug}`;
+    const long = Array.from({ length: 100 }, () => randomUUID()).join("-");
+    const linking = [
+      "[[배포 가이드]]", "[[배포 가이드|안내]]", "[[배포 가이드#설치]]", `[[${home.key}:배포 가이드]]`, `[[${home.key}:배포 가이드#설치]]`, "[[예전 제목]]",
+      "[[배포&#45;가이드]]", String.raw`[[배포\_가이드]]`, `[절차](./${slug})`, `[절차](${slug})`, `[절차](${url}?mode=read#설치)`, `[절차](${url}/)`,
+      `[절차](/s/${home.key}/${encoded})`, "[절차](./배포&#45;가이드)", String.raw`[절차](./배포\-가이드)`, `[절차](../${home.key}/${slug})`,
+      `[절차][ref]\n\n[ref]: ${slug}`, `<http://localhost:3000/s/${home.key}/${encoded}>`, `http://localhost:3000${encodeURI(url)} 참고`,
+      `[[배포 가이드#겹친 제목]] [[배포 가이드#절]]`,
+    ];
+    const unrelated = [
+      `[다른 사이트](https://other.example${url})`, `[이력](${url}/history)`, `![그림](${url})`, `\`[[배포 가이드]] [절차](${url})\``, `${slug} & 100%`,
+      "[[배포 가이드#겹친 제목]]", `[[${home.key}:겹친 이름]]`, "[잘못된 주소](/s/%00/%00) [잘못된 주소](/s/%ff/a)", `[너무 긴 주소](./${long}) [[${long}]]`,
+      `[[${other.key}:배포 가이드]]`, `[다른 스페이스](/s/${other.key}/${slug})`, "[[없는 문서]]", "링크 없음",
+    ];
+    // 두 스페이스에 같은 본문을 두어, 스페이스마다 다르게 이어지는 링크도 비교한다.
+    const contents = [...linking, ...unrelated];
+    const title = (space: Space, i: number) => `원본 ${space.key} ${String(i).padStart(2, "0")}`;
+    for (const space of [home, other]) {
+      await write(space, "예전 제목", "");
+      await updatePageInSpace({ spaceId: space.id, slug: "예전-제목", title: "배포 안내", content: "[나](#절)", authorId: by });
+      await prisma.page.updateMany({ where: { spaceId: space.id, slug: "예전-제목" }, data: { slug } });
+      // 제목이 링크 글자와 똑같은 문서가 있으면 [[a#b]]와 [[a:b]]는 그 문서로 간다.
+      await write(space, "배포 가이드#겹친 제목", "");
+      await write(space, "겹친 이름", "");
+      if (space === other) await write(space, `${home.key}:겹친 이름`, "");
+      for (const [i, content] of contents.entries()) await write(space, title(space, i), content);
+    }
+    const spaces = [home, other];
+    expect(await missing(spaces)).toBe(0);
+    const targets = [slug, "배포-가이드-겹친-제목", "겹친-이름"];
+    const look = async () => {
+      const result: Record<string, string[]> = {};
+      for (const space of spaces) for (const target of targets) for (const readable of [spaces, [space]]) {
+        result[`${space.key} ${target} ${readable.length}`] = await titles(space, target, readable);
+      }
+      return result;
+    };
+    const recorded = await look();
+    expect(recorded[`${home.key} ${slug} 1`]).toEqual(linking.map((_, i) => title(home, i)));
+
+    // 옛 서버가 저장한 문서처럼 만들어 본문에서 찾게 한다.
+    await prisma.page.updateMany({ where: { spaceId: { in: spaces.map(s => s.id) } }, data: { linksVersion: null } });
+    expect(await look()).toEqual(recorded);
+
+    const before = await prisma.page.findMany({ where: { spaceId: home.id }, select: { id: true, updatedAt: true }, orderBy: { id: "asc" } });
+    await Promise.all([fillMissingLinks(), fillMissingLinks()]);
+    expect(await missing(spaces)).toBe(0);
+    expect(await look()).toEqual(recorded);
+    // 채우기는 문서를 고친 것이 아니다.
+    expect(await prisma.page.findMany({ where: { spaceId: home.id }, select: { id: true, updatedAt: true }, orderBy: { id: "asc" } })).toEqual(before);
+    const rows = await prisma.pageLink.findMany({ where: { fromPage: { spaceId: home.id } }, select: { fromPageId: true, toSpaceId: true, toSlug: true, address: true, unlessName: true } });
+    expect(new Set(rows.map(row => JSON.stringify(row))).size).toBe(rows.length);
+  });
+});
+
+test("링크를 고치거나 문서를 지우고 되살리면 목록이 바로 따라간다", async () => {
+  await withSpaces(async home => {
+    await write(home, "배포 가이드", "");
+    await write(home, "점검표", "[절차](./배포-가이드) [나](#절)");
+    expect(await titles(home, slug, [home])).toEqual(["점검표"]);
+    await updatePageInSpace({ spaceId: home.id, slug: "점검표", title: "점검표", content: "뺐다", authorId: by });
+    expect(await titles(home, slug, [home])).toEqual([]);
+    await updatePageInSpace({ spaceId: home.id, slug: "점검표", title: "점검표", content: "[[배포 가이드]] [나](#절)", authorId: by });
+    const id = await deletePageInSpace(home.id, "점검표", by);
+    expect(await titles(home, slug, [home])).toEqual([]);
+    // 다른 주소로 되살려도, 원래 주소를 새로 쓰는 문서를 링크한 것으로 보이지 않는다.
+    await write(home, "점검표", "새 문서");
+    expect(await restoreTrashedPage(home.id, id!, "옛 점검표")).toMatchObject({ status: "restored" });
+    expect(await titles(home, slug, [home])).toEqual(["점검표"]);
+    expect(await titles(home, "점검표", [home])).toEqual([]);
+  });
+});
+
+test("먼저 걸어 둔 링크도 스페이스를 만들면 이어진다", async () => {
+  await withSpaces(async home => {
+    const key = `later-${home.key.slice(5)}`;
+    await write(home, "이름으로", `[[${key}:새 문서]]`);
+    await write(home, "주소로", `[새 문서](/s/${key}/새-문서)`);
+    const later = await prisma.space.create({ data: { key, name: "나중", visibility: "restricted" } });
+    await fillLinksToNewSpace(key);
+    await write(later, "새 문서", "");
+    expect((await titles(later, "새-문서", [home, later])).sort()).toEqual(["이름으로", "주소로"]);
+  });
+});

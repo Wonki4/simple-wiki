@@ -1,6 +1,8 @@
 import { setImmediate } from "node:timers/promises";
+import type { Prisma } from "@prisma/client";
 import { prisma } from "./db";
 import { documentUrl, linkedPageSlugs, linkFinder } from "./document-links";
+import { linksMissing } from "./page-links";
 import { slugify } from "./slug";
 import { forgetLocalTag, localCache } from "./local-cache";
 import { extractWikiLinks } from "./wiki-links";
@@ -74,18 +76,50 @@ export function invalidateBacklinks() {
 
 // 결과를 60초 두므로 이름 목록까지 캐시에서 읽으면 다른 레플리카의 변경이 120초 늦을 수 있다. 여기서는 DB를 읽는다.
 async function findBacklinks(space: LinkSpace, slug: string, readableIds: string[]) {
-  const destinations = await readWikiDestinations(space.id);
-  const keys = [...destinations].filter(([, target]) => target === slug).map(([key]) => key);
+  const names = new Map<string, Promise<Map<string, string>>>();
+  const namesOf = (spaceId: string) => {
+    if (!names.has(spaceId)) names.set(spaceId, readWikiDestinations(spaceId));
+    return names.get(spaceId)!;
+  };
+  const keys = [...await namesOf(space.id)].filter(([, target]) => target === slug).map(([key]) => key);
+  const sources = { spaceId: { in: readableIds }, deletedAt: null, NOT: { spaceId: space.id, slug } };
+  // 아직 적지 않은 문서를 먼저 본다. 그 사이에 적힌 문서는 아래에서 다시 찾으므로 빠지지 않는다.
+  const found = new Set(await findUnrecordedBacklinks(space, slug, keys, sources, namesOf));
+  const links = await prisma.pageLink.findMany({
+    where: {
+      toSpaceId: space.id,
+      OR: [{ address: null, toSlug: { in: keys } }, { address: { in: ["", documentUrl(space.key, slug).origin] }, toSlug: slug }],
+      fromPage: { ...sources, linksVersion: { equals: prisma.page.fields.version } },
+    },
+    select: { fromPageId: true, unlessName: true, fromPage: { select: { spaceId: true } } },
+  });
+  for (const { fromPageId, unlessName, fromPage } of links) {
+    if (!unlessName || !(await namesOf(fromPage.spaceId)).has(unlessName)) found.add(fromPageId);
+  }
+  if (!found.size) return [];
+  const pages = await prisma.page.findMany({
+    where: { ...sources, id: { in: [...found] } },
+    select: { slug: true, title: true, kind: true, space: { select: { key: true } } },
+    orderBy: [{ title: "asc" }, { slug: "asc" }],
+  });
+  return pages.map(page => ({ title: page.title, slug: page.slug, kind: page.kind, spaceKey: page.space.key }));
+}
+
+// 링크를 아직 적지 않은 문서는 본문에서 찾는다. 서버가 켜질 때 모두 채우므로(src/instrumentation.ts) 그 뒤에는 볼 문서가 없다.
+async function findUnrecordedBacklinks(
+  space: LinkSpace, slug: string, keys: string[], sources: Prisma.PageWhereInput, namesOf: typeof readWikiDestinations,
+) {
+  if (!await prisma.page.findFirst({ where: linksMissing(), select: { id: true } })) return [];
   const pages = await prisma.page.findMany({
     where: {
-      spaceId: { in: readableIds }, deletedAt: null,
-      NOT: { spaceId: space.id, slug },
+      ...sources,
+      AND: linksMissing(),
       OR: [
         { linksFrom: { some: { toSpaceId: space.id, toSlug: { in: keys } } } },
         // Also find links written before scoped targets and sections were indexed.
         { content: { contains: `${space.key}:` } },
         { spaceId: space.id, AND: [{ content: { contains: "[[" } }, { content: { contains: "#" } }] },
-        // 일반 링크는 PageLink 색인이 없다. URL에 slug가 그대로 있거나 일부 문자가
+        // 일반 링크는 예전 색인에 없다. URL에 slug가 그대로 있거나 일부 문자가
         // 퍼센트 인코딩, HTML 문자 참조, 이스케이프된 하이픈으로 적힌 본문만 후보로 둔다.
         { AND: [
           { OR: [{ content: { contains: "[" } }, { content: { contains: "/" } }] },
@@ -96,26 +130,19 @@ async function findBacklinks(space: LinkSpace, slug: string, readableIds: string
         ] },
       ],
     },
-    select: { slug: true, title: true, kind: true, content: true, space: { select: { key: true, id: true } } },
-    orderBy: [{ title: "asc" }, { slug: "asc" }],
+    select: { id: true, slug: true, content: true, space: { select: { key: true, id: true } } },
   });
   const mayLink = linkFinder(slug, new Set(keys));
-  const candidates = pages.filter(page => mayLink(page.content));
-  const localNames = new Map([[space.id, destinations]]);
-  const sources = new Map(candidates.map(page => [page.space.id, page.space]));
-  await Promise.all([...sources.values()].filter(s => s.id !== space.id).map(async s => {
-    localNames.set(s.id, await readWikiDestinations(s.id));
-  }));
-  const otherSpaces = new Map([[space.key, destinations]]);
-  const matches: typeof candidates = [];
-  for (const page of candidates) {
+  const otherSpaces = new Map([[space.key, await namesOf(space.id)]]);
+  const matches: string[] = [];
+  for (const page of pages.filter(page => mayLink(page.content))) {
     const source = documentUrl(page.space.key, page.slug);
-    const options = { spaceKey: page.space.key, destinations: localNames.get(page.space.id)!, otherSpaces };
-    if (linkedPageSlugs(page.content, source, space.key, options).has(slug)) matches.push(page);
+    const options = { spaceKey: page.space.key, destinations: await namesOf(page.space.id), otherSpaces };
+    if (linkedPageSlugs(page.content, source, space.key, options).has(slug)) matches.push(page.id);
     // 링크한 문서가 많으면 해석이 길어진다. 한 문서마다 다른 요청이 끼어들 틈을 준다.
     await setImmediate();
   }
-  return matches.map(page => ({ title: page.title, slug: page.slug, kind: page.kind, spaceKey: page.space.key }));
+  return matches;
 }
 
 const cachedBacklinks = localCache<Awaited<ReturnType<typeof findBacklinks>>>("document-backlinks", 2000);

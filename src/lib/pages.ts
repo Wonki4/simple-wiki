@@ -2,7 +2,7 @@ import type { PageKind, Prisma, WikiRole } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { slugify } from "@/lib/slug";
 import { isWikiLinkName, WikiTitleReservedError } from "@/lib/wiki-page-slug";
-import { extractWikiLinks } from "@/lib/wiki-links";
+import { writeLinks } from "@/lib/page-links";
 import { humanWikiSources, rewriteWikiSources } from "@/lib/wiki-page-sources";
 import { invalidateBacklinks, invalidateWikiNames } from "@/lib/wiki-link-destinations";
 import { invalidatePageCache } from "@/lib/page-render-cache";
@@ -15,24 +15,6 @@ import {
   PageConflictError,
   PageTitleError,
 } from "@/lib/page-edits";
-
-// 페이지 본문의 [[위키링크]]를 파싱해 PageLink를 재생성한다(백링크/red link 판별용).
-async function syncLinks(tx: Prisma.TransactionClient, pageId: string, spaceId: string, content: string) {
-  await tx.pageLink.deleteMany({ where: { fromPageId: pageId } });
-  const links = extractWikiLinks(content);
-  const keys = [...new Set(links.flatMap(link => link.space ? [link.space] : []))];
-  const spaces = keys.length ? await tx.space.findMany({ where: { key: { in: keys } }, select: { id: true, key: true } }) : [];
-  const spaceIds = new Map(spaces.map(s => [s.key, s.id]));
-  const rows = links.flatMap(link => {
-    if (!link.slug) return [];
-    const toSpaceId = link.space ? spaceIds.get(link.space) : spaceId;
-    const rows = toSpaceId ? [{ fromPageId: pageId, toSpaceId, toSlug: link.slug }] : [];
-    // 기존 문서의 ':'와 '#'가 포함된 제목도 백링크 후보로 남긴다.
-    if (link.space || link.section !== undefined) rows.push({ fromPageId: pageId, toSpaceId: spaceId, toSlug: slugify(link.target) });
-    return rows;
-  });
-  if (rows.length) await tx.pageLink.createMany({ data: rows, skipDuplicates: true });
-}
 
 export type PageTransactionHook = (tx: Prisma.TransactionClient, pageId: string) => Promise<void>;
 
@@ -65,6 +47,7 @@ async function commitRevision(input: {
           title: input.title,
           content: input.content,
           version: nextV,
+          linksVersion: nextV,
           updatedById: input.authorId,
           updatedSource: input.source,
           updatedViaLabel: input.viaLabel,
@@ -81,7 +64,7 @@ async function commitRevision(input: {
           viaLabel: input.viaLabel,
         },
       });
-      await syncLinks(tx, input.page.id, input.page.spaceId, input.content);
+      await writeLinks(tx, input.page.id, input.page.spaceId, input.content);
       await input.inTransaction?.(tx, input.page.id);
     });
   } catch (e) {
@@ -164,6 +147,7 @@ export async function createPageInSpace(
         slug,
         title,
         content: input.content,
+        linksVersion: 1,
         createdById: input.authorId,
         updatedById: input.authorId,
         updatedSource: source,
@@ -176,7 +160,7 @@ export async function createPageInSpace(
     await tx.pageRevision.create({
       data: { pageId: page.id, version: 1, title, content: input.content, authorId: input.authorId, source, viaLabel },
     });
-    await syncLinks(tx, page.id, input.spaceId, input.content);
+    await writeLinks(tx, page.id, input.spaceId, input.content);
     await input.inTransaction?.(tx, page.id);
     return page.id;
   });

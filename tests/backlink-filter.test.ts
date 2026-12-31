@@ -1,7 +1,11 @@
 import { beforeEach, expect, it, vi } from "vitest";
 
 const db = vi.hoisted(() => ({ queryRaw: vi.fn(), findMany: vi.fn() }));
-vi.mock("@/lib/db", () => ({ prisma: { $queryRaw: db.queryRaw, page: { findMany: db.findMany } } }));
+// 링크를 아직 적지 않은 문서만 있다.
+vi.mock("@/lib/db", () => ({ prisma: {
+  $queryRaw: db.queryRaw, pageLink: { findMany: async () => [] },
+  page: { findMany: db.findMany, findFirst: async () => ({ id: "아무 문서" }), fields: {} },
+} }));
 vi.mock("@/lib/document-links", async (load) => {
   const actual = await load<typeof import("@/lib/document-links")>();
   return { ...actual, linkedPageSlugs: vi.fn(actual.linkedPageSlugs) };
@@ -35,11 +39,12 @@ const unrelated = [
 
 it("링크가 있을 수 없는 문서는 해석하지 않고, 어떤 표기로 건 링크도 빠뜨리지 않는다", async () => {
   const space = { id: "backlinks-filter", key: "eng" };
-  const page = (content: string, i: number, kind: string) => ({ slug: `${kind}-${i}`, title: content, kind: "document", content, space });
+  const page = (content: string, i: number, kind: string) => ({ id: `${kind}-${i}`, slug: `${kind}-${i}`, title: content, kind: "document", content, space });
   db.queryRaw.mockResolvedValue(names);
-  db.findMany.mockResolvedValue([
+  const pages = [
     ...linking.map((content, i) => page(content, i, "linking")), ...unrelated.map((content, i) => page(content, i, "unrelated")),
-  ]);
+  ];
+  db.findMany.mockImplementation(async ({ where }) => where.id ? pages.filter(p => where.id.in.includes(p.id)) : pages);
   expect((await getBacklinks(space, slug, [space])).map(p => p.title)).toEqual(linking);
   expect(vi.mocked(linkedPageSlugs).mock.calls.map(([content]) => content)).toEqual(linking);
 });

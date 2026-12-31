@@ -104,7 +104,7 @@ export async function getWikiPage(spaceId: string, path: string) {
   });
   if (!page) return null;
   const linking = await prisma.page.findMany({
-    where: { ...liveWiki(spaceId), id: { not: page.id }, linksFrom: { some: { toSpaceId: spaceId, toSlug: page.slug } } },
+    where: { ...liveWiki(spaceId), id: { not: page.id }, linksFrom: { some: { toSpaceId: spaceId, toSlug: page.slug, address: null } } },
     orderBy: [{ title: "asc" }, { slug: "asc" }], select: { slug: true, title: true },
   });
   return {
@@ -140,7 +140,7 @@ export async function wikiStatus(spaceId: string, opts: { offset: number; limit:
       select: { id: true, slug: true, title: true, wikiRole: true, content: true, wikiSources: { select: sourceSelect } },
     }),
     prisma.pageLink.findMany({
-      where: { toSpaceId: spaceId, fromPage: liveWiki(spaceId) },
+      where: { toSpaceId: spaceId, address: null, fromPage: liveWiki(spaceId) },
       select: { fromPageId: true, toSlug: true },
     }),
   ]);
