@@ -74,3 +74,29 @@ test("일반 마크다운 백링크가 현재 본문과 열람 권한을 따르�
     await db.$disconnect();
   }
 });
+
+test("화면에서 스페이스를 만들면 먼저 걸어 둔 링크도 이어진다", async ({ page }) => {
+  const db = new PrismaClient();
+  const id = Date.now(), key = `later-${id}`;
+  const home = await db.space.create({ data: { key: `early-${id}`, name: "먼저 만든 곳" } });
+  try {
+    await login(page, "wiki-admin", "admin1234");
+    const write = async (space: string, title: string, content: string) =>
+      expect((await page.request.post(`/api/spaces/${space}/pages`, { data: { title, content } })).status()).toBe(201);
+    await write(home.key, "안내", `[[${key}:새 문서]]`);
+    await page.goto("/spaces/new");
+    await page.locator("[name=key]").fill(key);
+    await page.locator("[name=name]").fill("나중에 만든 곳");
+    await page.getByRole("button", { name: "만들기" }).click();
+    await expect(page).toHaveURL(`/s/${key}`);
+    await write(key, "새 문서", "본문");
+    await page.goto(`/s/${key}/새-문서`);
+    await expectBacklinks(page, [`${home.key} · 안내`]);
+    // 본문에서 찾은 것이 아니라 새 스페이스로 가는 링크가 적혀 있어야 한다.
+    const later = await db.space.findUniqueOrThrow({ where: { key } });
+    await expect.poll(() => db.pageLink.count({ where: { fromPage: { spaceId: home.id, linksVersion: 1 }, toSpaceId: later.id, toSlug: "새-문서" } })).toBe(1);
+  } finally {
+    await db.space.deleteMany({ where: { key: { in: [home.key, key] } } });
+    await db.$disconnect();
+  }
+});

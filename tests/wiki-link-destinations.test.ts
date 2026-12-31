@@ -1,13 +1,17 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-const db = vi.hoisted(() => ({ queryRaw: vi.fn(), findMany: vi.fn() }));
-vi.mock("@/lib/db", () => ({ prisma: { $queryRaw: db.queryRaw, page: { findMany: db.findMany } } }));
+const db = vi.hoisted(() => ({ queryRaw: vi.fn(), findMany: vi.fn(), links: vi.fn() }));
+// 모든 문서의 링크를 적어 둔 상태다.
+vi.mock("@/lib/db", () => ({ prisma: {
+  $queryRaw: db.queryRaw, pageLink: { findMany: db.links },
+  page: { findMany: db.findMany, findFirst: async () => null, fields: {} },
+} }));
 
 import {
   getBacklinks, getWikiDestinations, invalidateBacklinks, invalidateWikiNames, resolveWikiNames,
 } from "@/lib/wiki-link-destinations";
 
-beforeEach(() => { vi.useFakeTimers(); db.queryRaw.mockReset(); db.findMany.mockReset(); });
+beforeEach(() => { vi.useFakeTimers(); db.queryRaw.mockReset(); db.findMany.mockReset(); db.links.mockReset(); });
 afterEach(() => { vi.useRealTimers(); });
 
 const name = (slug: string) => ({ name: slug, slug, priority: 0 });
@@ -48,17 +52,17 @@ it("문서를 만들거나 지운 스페이스의 이름 목록은 바로 다시
   expect([...await getWikiDestinations("names-untouched")]).toEqual([["다른-스페이스", "다른-스페이스"]]);
 });
 
-const memo = (spaceId: string, key: string) => ({
-  slug: "인사-메모", title: "인사 메모", kind: "document", content: "[[대상]] 참고", space: { key, id: spaceId },
-});
+const memo = { slug: "인사-메모", title: "인사 메모", kind: "document", space: { key: "eng" } };
+const link = (spaceId: string, unlessName: string | null = null) => ({ fromPageId: "memo", unlessName, fromPage: { spaceId } });
 const linked = [{ title: "인사 메모", slug: "인사-메모", kind: "document", spaceKey: "eng" }];
 
 it("휴지통에 간 문서는 60초가 지나면 첫 호출부터 백링크에서 빠진다", async () => {
   const space = { id: "backlinks-expire", key: "eng" };
   db.queryRaw.mockResolvedValue([name("대상"), name("인사-메모")]);
-  db.findMany.mockResolvedValueOnce([memo(space.id, "eng")]);
+  db.links.mockResolvedValueOnce([link(space.id)]);
+  db.findMany.mockResolvedValue([memo]);
   expect(await getBacklinks(space, "대상", [space])).toEqual(linked);
-  db.findMany.mockResolvedValueOnce([]);
+  db.links.mockResolvedValueOnce([]);
   vi.advanceTimersByTime(61_000);
   expect(await getBacklinks(space, "대상", [space])).toEqual([]);
 });
@@ -66,10 +70,21 @@ it("휴지통에 간 문서는 60초가 지나면 첫 호출부터 백링크에�
 it("문서를 쓰거나 지우면 백링크를 바로 다시 찾는다", async () => {
   const space = { id: "backlinks-written", key: "eng" };
   db.queryRaw.mockResolvedValue([name("대상"), name("인사-메모")]);
-  db.findMany.mockResolvedValueOnce([memo(space.id, "eng")]);
+  db.links.mockResolvedValueOnce([link(space.id)]);
+  db.findMany.mockResolvedValue([memo]);
   expect(await getBacklinks(space, "대상", [space])).toEqual(linked);
-  db.findMany.mockResolvedValueOnce([]);
+  db.links.mockResolvedValueOnce([]);
   expect(await getBacklinks(space, "대상", [space])).toEqual(linked);
   invalidateBacklinks();
   expect(await getBacklinks(space, "대상", [space])).toEqual([]);
+});
+
+it("링크를 모두 적어 둔 뒤에는 어느 문서의 본문도 읽지 않는다", async () => {
+  const space = { id: "backlinks-recorded", key: "eng" };
+  db.queryRaw.mockResolvedValue([name("대상"), name("인사-메모")]);
+  db.links.mockResolvedValue([link(space.id)]);
+  db.findMany.mockResolvedValue([memo]);
+  expect(await getBacklinks(space, "대상", [space])).toEqual(linked);
+  expect(db.findMany).toHaveBeenCalledTimes(1);
+  expect(db.findMany.mock.calls[0][0].select).not.toHaveProperty("content");
 });

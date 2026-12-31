@@ -2,8 +2,10 @@
 
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import { prisma } from "@/lib/db";
 import { requireSession, requireSpaceRole } from "@/lib/access";
+import { fillLinksToNewSpace } from "@/lib/page-links";
 import { purgeSpace, restoreSpace, trashSpace } from "@/lib/space-trash";
 import type { PermissionActionState } from "@/lib/permission-subjects";
 import type { SpaceVisibility } from "@/lib/permissions";
@@ -36,6 +38,7 @@ export async function createSpace(_previous: NewSpaceState, formData: FormData):
   if (dup) return { error: "이미 있는 키입니다. 다른 키를 입력하세요.", values };
 
   await prisma.space.create({ data: values });
+  after(() => fillLinksToNewSpace(key));
   revalidatePath("/");
   redirect(`/s/${key}`);
 }
