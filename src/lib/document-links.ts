@@ -5,8 +5,11 @@ import remarkGfm from "remark-gfm";
 import remarkRehype from "remark-rehype";
 import { visit } from "unist-util-visit";
 import { decodeString } from "./markdown-text";
+import { readingMarkup, type Section } from "./reading-markup";
 import { slugify } from "./slug";
-import { resolveWikiLink, splitWikiTarget, walkWikiLinks, wikiLinkPattern, type WikiLink, type WikiLinkOptions } from "./wiki-links";
+import {
+  resolveWikiLink, shownLabel, splitWikiTarget, uniqueWikiLinks, walkWikiLinks, wikiLinkPattern, type WikiLink, type WikiLinkOptions,
+} from "./wiki-links";
 
 const parser = unified().use(remarkParse).use(remarkGfm);
 const toHtml = unified().use(remarkRehype);
@@ -37,32 +40,42 @@ export function linkFinder(slug: string, names: ReadonlySet<string>) {
 
 type DocumentLink = { href: string } | { wiki: WikiLink };
 
-// 화면에 링크로 나오는 것을 적힌 그대로 모은다. 문서 이름으로 푸는 일은 이름이 바뀔 수 있어 읽을 때마다 한다.
-function readLinks(content: string): DocumentLink[] {
+// 화면에 링크로 나오는 것(links), [[대상]], 소제목 id를 적힌 그대로 모은다. 문서 이름으로 푸는 일은 이름이 바뀔 수 있어 읽을 때마다 한다.
+function readDocument(content: string) {
   const tree = parser.parse(content);
   const wiki: WikiLink[] = [];
-  walkWikiLinks(tree, link => ({
-    type: "link", url: "", data: { hProperties: { wikiLink: wiki.push(link) - 1 } }, children: [],
+  walkWikiLinks(tree, (link, explicitLabel) => ({
+    type: "link", url: "", data: { hProperties: { wikiLink: wiki.push(link) - 1 } },
+    children: [{ type: "text", value: shownLabel(link, explicitLabel) }],
   }), content);
+  const html = toHtml.runSync(tree);
   const links: DocumentLink[] = [];
-  visit(toHtml.runSync(tree), "element", ({ tagName, properties: { href, wikiLink } }) => {
+  visit(html, "element", ({ tagName, properties: { href, wikiLink } }) => {
     if (tagName !== "a") return;
     if (typeof wikiLink === "number") links.push({ wiki: wiki[wikiLink] });
     else if (typeof href === "string") links.push({ href });
   });
-  return links;
+  const sections: Section[] = [];
+  readingMarkup(sections)(html);
+  return { links, linkTargets: uniqueWikiLinks(wiki).map(link => link.target), sectionIds: sections.map(section => section.id) };
 }
 
 // 본문마다 한 번만 해석한다. 본문의 해시가 열쇠라 내용이 바뀌면 새로 해석하고, 오래 안 쓴 것부터 버린다.
 const MAX_REMEMBERED = 5000;
-const remembered = new Map<string, DocumentLink[]>();
-function linksOf(content: string) {
+const remembered = new Map<string, ReturnType<typeof readDocument>>();
+function documentOf(content: string) {
   const key = createHash("sha256").update(content).digest("base64");
-  const links = remembered.get(key) ?? readLinks(content);
+  const document = remembered.get(key) ?? readDocument(content);
   remembered.delete(key);
-  remembered.set(key, links);
+  remembered.set(key, document);
   if (remembered.size > MAX_REMEMBERED) remembered.delete(remembered.keys().next().value!);
-  return links;
+  return document;
+}
+
+/** Page에 적는 [[대상]]과 소제목 id. 본문을 바꿀 때 linksVersion과 함께 저장한다. */
+export function linkFields(content: string) {
+  const { linkTargets, sectionIds } = documentOf(content);
+  return { linkTargets, sectionIds };
 }
 
 export interface LinkRow {
@@ -78,7 +91,7 @@ export function linkRows(content: string): LinkRow[] {
   const base = new URL("/s/:own/:self", `${documentUrl("", "").protocol}//relative.invalid`);
   const rows = new Map<string, LinkRow>();
   function add(row: LinkRow) { rows.set(JSON.stringify(Object.values(row)), row); }
-  for (const link of linksOf(content)) {
+  for (const link of documentOf(content).links) {
     if ("wiki" in link) {
       const { slug, space = null, section, target } = link.wiki;
       if (!slug) continue;
@@ -97,7 +110,7 @@ export function linkRows(content: string): LinkRow[] {
 }
 
 // 정적 화면(new, settings)과 주소가 같은 문서는 열 수 없다.
-const canOpen = (slug: string) => slug !== "new" && slug !== "settings";
+export const canOpen = (slug: string) => slug !== "new" && slug !== "settings";
 
 function pageOfPath(pathname: string) {
   const match = /^\/s\/([^/]+)\/([^/]+)\/?$/.exec(pathname);
@@ -113,7 +126,7 @@ function pageOfPath(pathname: string) {
 
 export function linkedPageSlugs(content: string, source: URL, targetSpaceKey: string, options: WikiLinkOptions) {
   const linked = new Set<string>();
-  for (const link of linksOf(content)) {
+  for (const link of documentOf(content).links) {
     if ("wiki" in link) {
       const target = resolveWikiLink(link.wiki, options);
       if (target?.kind === "page" && target.slug && canOpen(target.slug) && target.spaceKey === targetSpaceKey) linked.add(target.slug);

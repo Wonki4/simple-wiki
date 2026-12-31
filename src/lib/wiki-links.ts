@@ -26,6 +26,11 @@ export function splitWikiTarget(target: string) {
     section: hash < 0 ? undefined : rest.slice(hash + 1).trim() };
 }
 
+export function wikiLinkOf(target: string, label = target): WikiLink {
+  const { space, name, section } = splitWikiTarget(target);
+  return { target, slug: slugify(name), label: label.trim(), ...(space && { space }), ...(section !== undefined && { section }) };
+}
+
 // 렌더링과 백링크 색인이 같은 텍스트 노드를 해석한다. 기존 링크 안에는 링크를 중첩하지 않는다.
 // explicitLabel: [[대상|라벨]]처럼 라벨을 직접 적었는가
 export function walkWikiLinks(tree: Root, onLink: (link: WikiLink, explicitLabel: boolean) => PhrasingContent | void, source?: string) {
@@ -47,15 +52,12 @@ export function walkWikiLinks(tree: Root, onLink: (link: WikiLink, explicitLabel
         for (let i = start - 1; raw[i] === "\\"; i--) slashes++;
         if (slashes % 2) continue;
       }
-      const target = match[1].trim();
-      const { space, name, section } = splitWikiTarget(target);
-      const slug = slugify(name);
-      if (!slug && !(section && !space && !name)) continue;
-      const link = onLink({ target, slug, label: (match[2] ?? target).trim(),
-        ...(space && { space }), ...(section !== undefined && { section }) }, match[2] !== undefined);
-      if (!link) continue;
+      const link = wikiLinkOf(match[1].trim(), match[2]);
+      if (!link.slug && !(link.section && link.target.startsWith("#"))) continue;
+      const child = onLink(link, match[2] !== undefined);
+      if (!child) continue;
       if (end < match.index) children.push({ type: "text", value: node.value.slice(end, match.index) });
-      children.push(link);
+      children.push(child);
       end = match.index + match[0].length;
     }
     if (!children.length) return;
@@ -65,13 +67,25 @@ export function walkWikiLinks(tree: Root, onLink: (link: WikiLink, explicitLabel
   });
 }
 
-export function extractWikiLinks(markdown: string): WikiLink[] {
+/** 같은 곳으로 가는 링크는 먼저 나온 것 하나만 남긴다. */
+export function uniqueWikiLinks(all: WikiLink[]): WikiLink[] {
   const links = new Map<string, WikiLink>();
-  walkWikiLinks(parser.parse(markdown), (link) => {
+  for (const link of all) {
     const key = JSON.stringify([link.space, link.slug, link.section === undefined ? null : link.target]);
     if (!links.has(key)) links.set(key, link);
-  }, markdown);
+  }
   return [...links.values()];
+}
+
+export function extractWikiLinks(markdown: string): WikiLink[] {
+  const links: WikiLink[] = [];
+  walkWikiLinks(parser.parse(markdown), link => { links.push(link); }, markdown);
+  return uniqueWikiLinks(links);
+}
+
+// 라벨 없는 [[wiki/…]]는 주소 접두사 없이 이름만 보인다(섹션 링크는 일반 링크와 같은 모양에서 접두사만 뺀다).
+export function shownLabel(link: WikiLink, explicitLabel: boolean) {
+  return !explicitLabel && isWikiLinkName(link.label) ? link.label.replace(/^\s*wiki\//i, "") : link.label;
 }
 
 export interface WikiLinkOptions {
@@ -104,9 +118,7 @@ export function resolveWikiLink(link: WikiLink, options: WikiLinkOptions): Resol
 export function remarkWikiLinks(options: WikiLinkOptions) {
   return (tree: Root, file: { value?: unknown }) => walkWikiLinks(tree, (link, explicitLabel) => {
     const target = resolveWikiLink(link, options);
-    // 라벨 없는 [[wiki/…]]는 주소 접두사 없이 이름만 보인다(섹션 링크는 일반 링크와 같은 모양에서 접두사만 뺀다).
-    const shown = !explicitLabel && isWikiLinkName(link.label) ? link.label.replace(/^\s*wiki\//i, "") : link.label;
-    const text = { type: "text" as const, value: shown };
+    const text = { type: "text" as const, value: shownLabel(link, explicitLabel) };
     if (!target || (link.space && target.kind === "missing")) return text;
 
     const home = `/s/${target.spaceKey}`;

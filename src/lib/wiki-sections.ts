@@ -11,7 +11,7 @@ const parser = unified().use(remarkParse).use(remarkGfm)
   .use(remarkRehype).use(rehypeSanitize);
 
 export function wikiSections(markdown: string) {
-  const tree = parser.runSync(parser.parse(markdown));
+  const tree = parser.runSync(parser.parse(markdown), markdown);
   const sections: Section[] = [];
   readingMarkup(sections)(tree);
   return sections;
