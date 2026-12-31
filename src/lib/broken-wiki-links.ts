@@ -1,8 +1,7 @@
-import { prisma } from "./db";
+import { linksMissing, readLinkFields } from "./page-links";
 import { sectionId } from "./slug";
 import { wikiLinkOptions } from "./wiki-link-destinations";
-import { extractWikiLinks, resolveWikiLink } from "./wiki-links";
-import { wikiSections } from "./wiki-sections";
+import { resolveWikiLink, wikiLinkOf } from "./wiki-links";
 
 type SpaceRef = { id: string; key: string };
 type Issue =
@@ -10,20 +9,15 @@ type Issue =
   | { target: string; spaceKey: string; missing: "section"; slug: string };
 
 export async function listBrokenWikiLinks(space: SpaceRef, readable: SpaceRef[]) {
-  // 색인에 없는 이전 문서, 현재 문서의 소제목, 마크다운 문자 참조(&#91;)도 검사한다.
-  const pages = await prisma.page.findMany({
-    where: { spaceId: space.id, deletedAt: null, kind: "document", OR: [{ content: { contains: "[" } }, { content: { contains: "&" } }] },
-    select: { title: true, slug: true, content: true },
-    orderBy: [{ title: "asc" }, { slug: "asc" }],
-  });
-  const sources = pages.map(({ slug, title, content }) => ({ slug, title, links: extractWikiLinks(content) }))
+  const pages = await readLinkFields({ spaceId: space.id, kind: "document", OR: [{ linkTargets: { isEmpty: false } }, linksMissing()] });
+  const sources = pages.map(({ slug, title, linkTargets }) => ({ slug, title, links: linkTargets.map(target => wikiLinkOf(target)) }))
     .filter(source => source.links.length);
   if (!sources.length) return [];
   const scopes = new Set(sources.flatMap(source => source.links.map(link => link.space)));
   const others = readable.filter(s => s.key !== space.key && scopes.has(s.key));
   const names = await wikiLinkOptions(space, others);
 
-  // 소제목이 참조된 문서만 묶어서 읽고, 같은 문서의 목차는 한 번만 만든다.
+  // 소제목이 참조된 문서만 묶어서 읽는다.
   const sectionTargets = new Map<string, Set<string>>();
   const resolved = sources.map(({ links, ...source }) => ({
     ...source,
@@ -42,12 +36,8 @@ export async function listBrokenWikiLinks(space: SpaceRef, readable: SpaceRef[])
     const slugs = sectionTargets.get(s.key);
     return slugs ? [{ spaceId: s.id, slug: { in: [...slugs] } }] : [];
   });
-  const targets = where.length ? await prisma.page.findMany({
-    where: { deletedAt: null, OR: where }, select: { space: { select: { key: true } }, slug: true, content: true },
-  }) : [];
-  const sections = new Map(targets.map(p => [
-    `${p.space.key}/${p.slug}`, new Set(wikiSections(p.content).map(section => section.id)),
-  ]));
+  const targets = where.length ? await readLinkFields({ OR: where }) : [];
+  const sections = new Map(targets.map(p => [`${p.space.key}/${p.slug}`, new Set(p.sectionIds)]));
 
   return resolved.flatMap(({ slug, title, links }) => {
     const issues: Issue[] = [];

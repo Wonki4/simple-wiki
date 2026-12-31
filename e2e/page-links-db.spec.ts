@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
+import { listBrokenWikiLinks } from "../src/lib/broken-wiki-links";
 import { prisma } from "../src/lib/db";
+import { listOrphanPages } from "../src/lib/orphan-pages";
 import { fillLinksToNewSpace, fillMissingLinks } from "../src/lib/page-links";
 import { deletePageInSpace, restoreTrashedPage } from "../src/lib/page-trash";
 import { createPageInSpace, updatePageInSpace } from "../src/lib/pages";
@@ -116,5 +118,47 @@ test("먼저 걸어 둔 링크도 스페이스를 만들면 이어진다", async
     await fillLinksToNewSpace(key);
     await write(later, "새 문서", "");
     expect((await titles(later, "새-문서", [home, later])).sort()).toEqual(["이름으로", "주소로"]);
+  });
+});
+
+test("깨진 위키링크와 링크되지 않은 문서를 본문이 아니라 저장할 때 적은 기록으로 찾는다", async () => {
+  await withSpaces(async (home, other) => {
+    await write(home, "배포 가이드", "## 설치\n\n## 설치\n\n[[배포 가이드#설치]]");
+    await write(home, "배포 가이드#겹친 제목", "");
+    await write(home, "new", "");
+    await write(other, "안내", "## 절\n\n[돌아가기](/s/" + home.key + "/마-코드)");
+    await write(home, "가 이름", "[[없는 문서]] [[없는 문서|별칭]] [[배포 가이드]] [[new]] [[가 이름]]");
+    await write(home, "나 소제목", "## 여기\n\n[[배포 가이드#설치-2]] [[배포 가이드#없는 절]] [[#여기]] [[#없는 여기]]");
+    await write(home, "다 다른 스페이스", `[[${other.key}:없는 문서]] [[${other.key}:안내#절]] [[${other.key}:안내#없는 절]] [[no-such-space:문서]]`);
+    await write(home, "라 겹친 제목", "[[배포 가이드#겹친 제목]] [주소](./나-소제목)");
+    await write(home, "마 코드", "`[[없는 코드]]`");
+    const page = (target: string, space: Space, title: string) => ({ target, spaceKey: space.key, missing: "page", title });
+    const section = (target: string, space: Space, slug: string) => ({ target, spaceKey: space.key, missing: "section", slug });
+    const broken = [
+      { slug: "가-이름", title: "가 이름", issues: [page("없는 문서", home, "없는 문서")] },
+      { slug: "나-소제목", title: "나 소제목", issues: [section("배포 가이드#없는 절", home, "배포-가이드"), section("#없는 여기", home, "나-소제목")] },
+    ];
+    const outside = { slug: "다-다른-스페이스", title: "다 다른 스페이스", issues: [
+      page(`${other.key}:없는 문서`, other, "없는 문서"), section(`${other.key}:안내#없는 절`, other, "안내"),
+    ] };
+    const check = async () => {
+      expect(await listBrokenWikiLinks(home, [home, other])).toEqual([...broken, outside]);
+      expect(await listBrokenWikiLinks(home, [home])).toEqual(broken);
+      const orphans = async (readable: Space[]) => (await listOrphanPages(home, readable)).map(p => p.title).sort();
+      expect(await orphans([home, other])).toEqual(["new", "가 이름", "다 다른 스페이스", "라 겹친 제목"]);
+      expect(await orphans([home])).toEqual(["new", "가 이름", "다 다른 스페이스", "라 겹친 제목", "마 코드"]);
+    };
+    await check();
+
+    // 옛 서버가 저장해 기록이 없는 문서는 본문에서 찾는다.
+    const ours = { spaceId: { in: [home.id, other.id] } };
+    await prisma.page.updateMany({ where: ours, data: { linksVersion: null } });
+    await prisma.pageLink.deleteMany({ where: { fromPage: ours } });
+    await check();
+
+    // 모두 적은 뒤에는 본문을 읽지 않는다. 본문을 지워도 결과가 같다.
+    await fillMissingLinks();
+    await prisma.page.updateMany({ where: ours, data: { content: "" } });
+    await check();
   });
 });

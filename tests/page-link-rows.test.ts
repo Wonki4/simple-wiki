@@ -1,5 +1,7 @@
 import { expect, it } from "vitest";
-import { linkRows } from "@/lib/document-links";
+import { linkFields, linkRows } from "@/lib/document-links";
+import { extractWikiLinks } from "@/lib/wiki-links";
+import { wikiSections } from "@/lib/wiki-sections";
 
 const name = (toName: string, extra = {}) => ({ space: null, slug: toName, address: null, unlessName: null, ...extra });
 
@@ -19,4 +21,23 @@ it("주소 링크는 문서로 가는 것만 적고, 적힌 사이트를 구분�
   ]);
   // 문서 자신, 문서가 아닌 화면, 그림, 다른 주소, 잘못된 주소는 적지 않는다.
   expect(linkRows("[a](#설치) [b](?mode=read) [c](/s/eng/new) [d](/s/eng/settings) [e](/s/eng/배포/history) ![f](/s/eng/배포) [g](mailto:a@b.c) [h](/s/eng/%ff) [i](https://a.b/c)")).toEqual([]);
+});
+
+it("적어 두는 [[대상]]과 소제목은 화면이 본문에서 찾는 것과 같다", () => {
+  const content = [
+    "# 배포 [[wiki/운영 규칙]] 안내", "## 설치", "## 설치", "## `코드`와 **굵게** [주소](/s/eng/a) ![그림 설명](/a.png)", "## [[배포 가이드#절|별칭]]", "## 링크 \\[[아님|표시]]", "##", "## !!",
+    "제목줄\n---", "[[없는 문서]] [[없는 문서|별칭]] [[배포 가이드#절]] [[eng:배포]] [[#설치]] [[ #설치 ]] [[!!]] [[!!#a]] [[eng:#a]]", "`[[코드]]` \\[[아님]] [[[겹침]]]",
+    "각주[^1]", "[^1]: [[각주 문서]]", "[^2]: [[안 쓰인 각주]]",
+  ].join("\n\n");
+  const fields = linkFields(content);
+  expect(fields).toEqual({
+    linkTargets: extractWikiLinks(content).map(link => link.target),
+    sectionIds: wikiSections(content).map(section => section.id),
+  });
+  expect(fields.linkTargets).toEqual([
+    "wiki/운영 규칙", "배포 가이드#절", "없는 문서", "eng:배포", "#설치", "겹침", "각주 문서", "안 쓰인 각주",
+  ]);
+  expect(fields.sectionIds).toEqual([
+    "section-배포-운영-규칙-안내", "section-설치", "section-설치-2", "section-코드와-굵게-주소-그림-설명", "section-별칭", "section-링크-아님-표시", "section-heading", "section-제목줄",
+  ]);
 });

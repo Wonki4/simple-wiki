@@ -2,6 +2,7 @@ import type { PageKind, Prisma, WikiRole } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { slugify } from "@/lib/slug";
 import { isWikiLinkName, WikiTitleReservedError } from "@/lib/wiki-page-slug";
+import { linkFields } from "@/lib/document-links";
 import { writeLinks } from "@/lib/page-links";
 import { humanWikiSources, rewriteWikiSources } from "@/lib/wiki-page-sources";
 import { invalidateBacklinks, invalidateWikiNames } from "@/lib/wiki-link-destinations";
@@ -48,6 +49,7 @@ async function commitRevision(input: {
           content: input.content,
           version: nextV,
           linksVersion: nextV,
+          ...linkFields(input.content),
           updatedById: input.authorId,
           updatedSource: input.source,
           updatedViaLabel: input.viaLabel,
@@ -148,6 +150,7 @@ export async function createPageInSpace(
         title,
         content: input.content,
         linksVersion: 1,
+        ...linkFields(input.content),
         createdById: input.authorId,
         updatedById: input.authorId,
         updatedSource: source,

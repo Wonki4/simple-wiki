@@ -1,9 +1,9 @@
 import { setTimeout } from "node:timers/promises";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "./db";
-import { linkRows } from "./document-links";
+import { linkFields, linkRows } from "./document-links";
 
-// PageLink는 본문에서 뽑아 적은 색인이다. 원본은 본문 하나이고, 언제든 본문에서 다시 만들 수 있다.
+// PageLink와 Page의 linkTargets, sectionIds는 본문에서 뽑아 적은 색인이다. 원본은 본문 하나이고, 언제든 본문에서 다시 만들 수 있다.
 
 /** 본문의 링크를 PageLink에 새로 적는다. 본문을 바꾸는 트랜잭션에서 부르고, Page.linksVersion도 그 version으로 맞춘다. */
 export async function writeLinks(tx: Prisma.TransactionClient, pageId: string, spaceId: string, content: string) {
@@ -25,6 +25,25 @@ export function linksMissing(): Prisma.PageWhereInput {
   return { OR: [{ linksVersion: null }, { linksVersion: { not: { equals: prisma.page.fields.version } } }] };
 }
 
+/** 문서마다 적어 둔 [[대상]]과 소제목. 링크를 아직 적지 않은 문서는 본문에서 뽑는다. */
+export async function readLinkFields(where: Prisma.PageWhereInput) {
+  const pages = await prisma.page.findMany({
+    where: { ...where, deletedAt: null },
+    select: {
+      id: true, slug: true, title: true, space: { select: { key: true } },
+      version: true, linksVersion: true, linkTargets: true, sectionIds: true,
+    },
+    orderBy: [{ title: "asc" }, { slug: "asc" }],
+  });
+  for (const page of pages) {
+    if (page.linksVersion === page.version) continue;
+    // 한 문서씩 읽는다. 해석하는 사이사이에 서버가 다른 요청을 받는다.
+    const current = await prisma.page.findUnique({ where: { id: page.id }, select: { content: true } });
+    if (current) Object.assign(page, linkFields(current.content));
+  }
+  return pages;
+}
+
 /** 링크를 아직 적지 않은 문서를 모두 채운다. 서버가 여러 대여도 한 문서는 한 번만 적힌다. */
 export async function fillMissingLinks() {
   let after: string | undefined;
@@ -37,10 +56,11 @@ export async function fillMissingLinks() {
     after = page.id;
     const started = Date.now();
     try {
+      const { linkTargets, sectionIds } = linkFields(page.content);
       await prisma.$transaction(async tx => {
         // Prisma의 update는 updatedAt도 바꾼다. 읽은 뒤에 본문이 바뀌었거나 다른 서버가 먼저 적었으면 건너뛴다.
         const marked = await tx.$executeRaw`
-          UPDATE "Page" SET "linksVersion" = version
+          UPDATE "Page" SET "linksVersion" = version, "linkTargets" = ${linkTargets}::text[], "sectionIds" = ${sectionIds}::text[]
           WHERE id = ${page.id} AND version = ${page.version} AND "linksVersion" IS DISTINCT FROM version`;
         if (marked) await writeLinks(tx, page.id, page.spaceId, page.content);
       });
