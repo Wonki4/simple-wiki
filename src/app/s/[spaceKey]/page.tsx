@@ -4,20 +4,34 @@ import { prisma } from "@/lib/db";
 import { formatKstDay } from "@/lib/kst";
 import { hasRole } from "@/lib/permissions";
 import { WikiIcon } from "@/components/WikiIcon";
+import { DoneNotice } from "@/components/DoneNotice";
 import { SpaceCollectionNav } from "@/components/SpaceCollectionNav";
 import { spaceVisibilityInfo } from "@/lib/space-visibility";
 
-export default async function SpaceHome({ params }: { params: Promise<{ spaceKey: string }> }) {
+// 전체 문서는 왼쪽 목록에 있다.
+const RECENT_COUNT = 20;
+
+export default async function SpaceHome({ params, searchParams }: {
+  params: Promise<{ spaceKey: string }>;
+  searchParams: Promise<{ deleted?: string }>;
+}) {
   const { spaceKey } = await params;
+  const { deleted } = await searchParams;
   const { space, role } = await requireSpaceRole(spaceKey, "viewer");
   const visibility = spaceVisibilityInfo[space.visibility];
   const pages = await prisma.page.findMany({
     where: { spaceId: space.id, deletedAt: null, kind: "document" },
     orderBy: [{ updatedAt: "desc" }, { title: "asc" }],
+    take: RECENT_COUNT,
     select: { id: true, slug: true, title: true, updatedAt: true },
   });
   return (
     <main className="collection">
+      {deleted && hasRole(role, "editor") && (
+        <DoneNotice param="deleted">
+          문서를 휴지통으로 옮겼습니다. <Link href={`/s/${spaceKey}/-/trash`}>휴지통 보기</Link>
+        </DoneNotice>
+      )}
       <div className="document-path" title={visibility.description}>
         <WikiIcon name={visibility.icon} /><span>{visibility.label}</span>
       </div>

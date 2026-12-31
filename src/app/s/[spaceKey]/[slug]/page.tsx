@@ -15,6 +15,8 @@ import { DocumentSource } from "@/components/DocumentSource";
 import { DocumentBacklinks } from "@/components/DocumentBacklinks";
 import { getRenderedPage } from "@/lib/page-render-cache";
 import { deletePage, movePage } from "@/actions/pages";
+import { DoneNotice } from "@/components/DoneNotice";
+import { MoveDocument } from "@/components/MoveDocument";
 import { ConfirmSubmitButton } from "@/components/ConfirmSubmitButton";
 import { EditSourceBadge } from "@/components/EditSourceBadge";
 import { LikeButton } from "@/components/LikeButton";
@@ -37,16 +39,17 @@ export default async function PageView({
   searchParams,
 }: {
   params: Promise<{ spaceKey: string; slug: string }>;
-  searchParams: Promise<{ error?: string }>;
+  searchParams: Promise<{ error?: string; moved?: string }>;
 }) {
   const { spaceKey, slug: rawSlug } = await params;
-  const { error } = await searchParams;
+  const { error, moved } = await searchParams;
   const slug = decodeURIComponent(rawSlug);
   const { session, space, role } = await requireSpaceRole(spaceKey, "viewer");
   const canEdit = hasRole(role, "editor");
 
   const page = await prisma.page.findUnique({
     where: { deletedAt: null, spaceId_slug: { spaceId: space.id, slug } },
+    include: { htmlPreview: { select: { pageId: true } } },
   });
 
   if (!page) {
@@ -103,46 +106,34 @@ export default async function PageView({
   const currentParent = allPages.find(p => p.id === visibleParentId);
   const currentParentSlug = currentParent?.slug ?? "";
   const documentUrl = `/s/${spaceKey}/${encodeURIComponent(slug)}`;
+  // 저장된 HTML이 없으면 HTML 만드는 방법만 나오므로 메뉴 안에 둔다.
+  const hasHtml = page.htmlPreview !== null;
 
   return (
     <DocumentLayout sections={article.sections}>
       {error && <div className="notice notice-warn" role="alert">{error}</div>}
+      {moved && canEdit && (
+        <DoneNotice param="moved">
+          {currentParent ? `문서를 ‘${currentParent.title}’ 아래로 옮겼습니다.` : "문서를 최상위로 옮겼습니다."}
+        </DoneNotice>
+      )}
       <div className="document-toolbar">
         <Link href={`/s/${spaceKey}`} className="document-path">
           <WikiIcon name="book" /><span>{space.name}</span>
         </Link>
         <div className="document-actions">
-          <Link href={`${documentUrl}/html`} className="btn btn-ghost">HTML Viewer</Link>
+          {hasHtml && <Link href={`${documentUrl}/html`} className="btn btn-ghost">HTML Viewer</Link>}
           {canEdit
             ? <Link href={`${documentUrl}/edit`} className="btn btn-ghost"><WikiIcon name="edit" />편집</Link>
             : <Link href={`${documentUrl}/history`} className="btn btn-ghost">이력</Link>}
-          <Disclosure label="문서 더보기" trigger={<WikiIcon name="more" />}>
+          {/* 옮기고 나면 메뉴를 닫고 검색어를 비운다. */}
+          <Disclosure key={currentParentSlug} label="문서 더보기" trigger={<WikiIcon name="more" />}>
             {canEdit && <Link href={`${documentUrl}/history`}>이력</Link>}
             <DocumentSource source={page.content} title={page.title} />
+            {!hasHtml && <Link href={`${documentUrl}/html`}>HTML Viewer</Link>}
             {canEdit && <>
               <Link href={`/s/${spaceKey}/new?parent=${encodeURIComponent(slug)}`}>하위 문서</Link>
-              <details className="move" data-parent={currentParentSlug}>
-                <summary className="menu-item" aria-label="이동할 위치">
-                  문서 이동 ▾
-                </summary>
-                <form action={movePage.bind(null, spaceKey, slug)} className="move__panel">
-                  <button name="parent" value="" className="move__item" disabled={!currentParent}>
-                    (최상위)
-                  </button>
-                  {moveTargets.map((t) => (
-                    <button
-                      key={t.id}
-                      name="parent"
-                      value={t.slug}
-                      className="move__item"
-                      style={{ paddingLeft: `${0.6 + t.depth * 0.9}rem` }}
-                      disabled={t.slug === currentParentSlug}
-                    >
-                      {t.title}
-                    </button>
-                  ))}
-                </form>
-              </details>
+              <MoveDocument action={movePage.bind(null, spaceKey, slug)} targets={moveTargets} currentParentSlug={currentParentSlug} />
               <form action={deletePage.bind(null, spaceKey, slug)}>
                 <ConfirmSubmitButton message="이 문서를 휴지통으로 옮길까요? 휴지통에서 복원할 수 있습니다." className="menu-item danger-text">삭제</ConfirmSubmitButton>
               </form>

@@ -108,14 +108,14 @@ export async function movePage(spaceKey: string, slug: string, formData: FormDat
   }
   revalidatePath(`/s/${spaceKey}`);
   revalidatePath(`/s/${spaceKey}/${encodeURIComponent(slug)}`);
-  redirect(`/s/${spaceKey}/${encodeURIComponent(slug)}`);
+  redirect(`/s/${spaceKey}/${encodeURIComponent(slug)}?moved=1`);
 }
 
 export async function deletePage(spaceKey: string, slug: string) {
   const { space, session } = await requireSpaceRole(spaceKey, "editor");
   await deletePageInSpace(space.id, slug, session.userId);
   revalidatePath(`/s/${spaceKey}`, "layout");
-  redirect(`/s/${spaceKey}`);
+  redirect(`/s/${spaceKey}?deleted=1`);
 }
 
 export async function restoreRevision(spaceKey: string, slug: string, version: number) {
