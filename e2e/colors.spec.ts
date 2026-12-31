@@ -93,6 +93,42 @@ test("키보드로 옮겨 간 자리는 진한 테두리로 보인다", async ({
   await expect(page.locator(":focus")).toHaveCSS("outline-color", await token(page, "--accent"));
 });
 
+test("지금 보는 곳은 연한 주황, 주요 단추는 링크와 같은 계열의 파랑이다", async ({ page }) => {
+  await login(page, "wiki-admin", "admin1234");
+  const title = `고른 자리 ${Date.now()}`;
+  const slug = await create(page, title, "본문");
+  const path = `/s/notice/${encodeURIComponent(slug)}`;
+  try {
+    await page.goto(path);
+    const [here, primary, brand] = [await token(page, "--accent-soft"), await token(page, "--primary"), await token(page, "--brand")];
+    await expect(page.locator(".brand__badge")).toHaveCSS("background-color", brand);
+    const spaceRow = page.locator(".lnb__space-row").getByRole("link", { name: "공지사항" });
+    const documentRow = page.locator(".lnb__docs").getByRole("link", { name: title });
+    for (const row of [spaceRow, documentRow]) {
+      await expect(row).toHaveCSS("background-color", here);
+      await row.hover();
+      await page.waitForTimeout(200);
+      await expect(row).toHaveCSS("background-color", here);
+    }
+
+    await page.goto(`${path}/edit`);
+    const [save, cancel] = [page.getByRole("button", { name: "저장", exact: true }), page.getByRole("link", { name: "취소" })];
+    await expect(save).toHaveCSS("background-color", primary);
+    const middle = (locator: Locator) => locator.evaluate((el) => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const { top, height } = range.getBoundingClientRect();
+      return top + height / 2;
+    });
+    expect(Math.abs(await middle(save) - await middle(cancel))).toBeLessThanOrEqual(0.5);
+
+    await page.goto("/s/notice/-/timeline");
+    await expect(page.getByRole("navigation", { name: "조회 기간" }).locator("[aria-current]")).toHaveCSS("background-color", here);
+  } finally {
+    await remove([slug]);
+  }
+});
+
 // 코드와 입력칸 밖에서 고정폭 글꼴로 그려지는 한글. 영문용 글꼴의 넓은 공백이 끼어 띄어쓰기가 벌어진다.
 const monospacedHangul = (page: Page) => page.evaluate(() => {
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
