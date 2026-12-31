@@ -101,7 +101,7 @@ export default async function SpaceTimeline({ params, searchParams }: {
         <label>종료일<input type="date" name="to" defaultValue={query.to ?? range.to} required /></label>
         <button type="submit" className="btn btn-ghost btn-sm">기간 적용</button>
       </form>}
-      {!selected && <p className="notice notice-warn mt-4" role="alert">유효한 기간을 선택하세요. 시작일은 종료일과 같거나 앞서야 합니다.</p>}
+      {!selected && <p className="notice notice-error mt-4" role="alert">유효한 기간을 선택하세요. 시작일은 종료일과 같거나 앞서야 합니다.</p>}
       {selected && <>
         <div className={styles.rangeBar}>
           <p className={styles.range}><time dateTime={range.from}>{range.from}</time><span> – </span><time dateTime={range.to}>{range.to}</time></p>

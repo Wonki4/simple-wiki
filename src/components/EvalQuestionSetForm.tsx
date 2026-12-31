@@ -9,7 +9,7 @@ export function EvalQuestionSetForm() {
   return (
     <div className="mt-4 max-w-xl">
       {state.errors && state.errors.length > 0 && (
-        <div className="notice notice-warn" role="alert">
+        <div className="notice notice-error" role="alert">
           <ul className="list-disc space-y-1 pl-5">
             {state.errors.map((error, i) => <li key={i} className="break-words">{error}</li>)}
           </ul>

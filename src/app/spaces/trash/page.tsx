@@ -19,7 +19,7 @@ export default async function SpaceTrashPage({ searchParams }: { searchParams: P
     <WikiShell session={session} spaces={spaces}>
       <SettingsPage section="space-trash" title="스페이스 휴지통" isWikiAdmin={session.isWikiAdmin}
         description="복원하면 문서, 이력, 권한, 첨부파일이 삭제하기 전 그대로 돌아옵니다.">
-        {error === "missing" && <p className="notice notice-warn" role="alert">이미 복원했거나 휴지통에 없는 스페이스입니다.</p>}
+        {error === "missing" && <p className="notice notice-error" role="alert">이미 복원했거나 휴지통에 없는 스페이스입니다.</p>}
         {trashed.length === 0 && <p className="muted">휴지통이 비어 있습니다.</p>}
         <ul className="trash-list">
           {trashed.map(space => (

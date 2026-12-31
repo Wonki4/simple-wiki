@@ -27,7 +27,7 @@ export function CommentForm({ spaceKey, slug }: { spaceKey: string; slug: string
         defaultValue={body}
         className="input comment-form__input"
       />
-      {error && <p className="notice notice-warn" role="alert">{error}</p>}
+      {error && <p className="notice notice-error" role="alert">{error}</p>}
       <div className="comment-form__actions">
         <SubmitButton className="btn btn-primary btn-sm">댓글 작성</SubmitButton>
       </div>

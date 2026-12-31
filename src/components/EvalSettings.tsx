@@ -68,7 +68,7 @@ export function EvalSettings({ settings, schedules, overview, timeZone, error, s
     <>
       <EvalTabs current="settings" />
 
-      {error && <div className="notice notice-warn mt-4" role="alert">{error}</div>}
+      {error && <div className="notice notice-error mt-4" role="alert">{error}</div>}
       {saved && <div className="notice mt-4 border border-[var(--border)]" role="status">저장했습니다.</div>}
 
       <section className="settings-section">

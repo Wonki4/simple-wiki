@@ -182,7 +182,7 @@ export function EvalHistory({ spaces, space, scores, list, model, detail, missin
       {missingRun && (
         <section id="run-detail" className="settings-section">
           <h2 className="section-title">실행 상세</h2>
-          <div className="notice notice-warn" role="alert">실행 기록이 없습니다.</div>
+          <div className="notice notice-error" role="alert">실행 기록이 없습니다.</div>
         </section>
       )}
 

@@ -32,7 +32,7 @@ export default async function GroupsPage({ searchParams }: { searchParams: Promi
         description="스페이스 권한을 함께 부여할 사람들을 그룹으로 관리합니다. 멤버 변경은 즉시 반영됩니다.">
 
         {error && (
-          <div className="notice notice-warn mt-4" role="alert">
+          <div className="notice notice-error mt-4" role="alert">
             {error}
           </div>
         )}

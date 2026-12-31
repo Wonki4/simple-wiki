@@ -68,7 +68,7 @@
 .eventKind[data-kind="decision"] { color: var(--accent); }
 .eventKind span { margin-inline-start: .5rem; color: var(--muted); font-weight: 400; }
 .documentLink, .fact summary { color: var(--ink); font-size: .98rem; line-height: 1.55; font-weight: 550; }
-.documentLink span { margin-inline-start: .3rem; color: var(--muted); font: .78rem/1.5 var(--font-mono); }
+.documentLink span { margin-inline-start: .3rem; color: var(--muted); font-size: .78rem; font-weight: 400; }
 .fact summary { cursor: pointer; }
 .fact summary::marker { color: var(--faint); font-size: .72em; }
 .fact blockquote {

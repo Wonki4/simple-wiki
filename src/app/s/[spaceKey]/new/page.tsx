@@ -28,7 +28,7 @@ export default async function NewPagePage({
   return (
     <main className="document" aria-label="새 문서">
       {error && (
-        <div className="notice notice-warn mb-4" role="alert">
+        <div className="notice notice-error mb-4" role="alert">
           {error}
         </div>
       )}

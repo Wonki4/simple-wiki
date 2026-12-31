@@ -155,10 +155,10 @@ export function MarkdownEditor({ draftKey, spaceKey, spaceName, cancelHref, init
             <button disabled={!canEdit || saving || uploadPending} className="btn btn-primary">{saving ? "저장 중…" : "저장"}</button>
           </div>
         </div>
-        {error && <div className="notice notice-warn" role="alert">{error}</div>}
-        {storageFailed && <div className="notice notice-warn" role="alert">초안을 이 탭에 보관할 수 없습니다. 이동하기 전에 내용을 복사하세요.</div>}
+        {error && <div className="notice notice-error" role="alert">{error}</div>}
+        {storageFailed && <div className="notice notice-error" role="alert">초안을 이 탭에 보관할 수 없습니다. 이동하기 전에 내용을 복사하세요.</div>}
         {conflictVersion !== undefined && (
-          <div className="notice notice-warn" role="alert">
+          <div className="notice notice-error" role="alert">
             다른 사람이 이 페이지를 먼저 수정했습니다(현재 v{conflictVersion}).{" "}
             <a className="linklike" href={`${cancelHref}/history?from=${draftRef.current.expectedVersion}&to=${conflictVersion}`}
               target="_blank" rel="noopener noreferrer">저장된 버전 비교</a>{" · "}
@@ -224,7 +224,7 @@ export function MarkdownEditor({ draftKey, spaceKey, spaceName, cancelHref, init
         {failures.length > 0 && (
           <ul className="upload-failures" aria-label="업로드 실패 목록">
             {failures.map(failure => (
-              <li key={failure.id} className="notice notice-warn">
+              <li key={failure.id} className="notice notice-error">
                 <div role="alert"><strong>{failure.file.name}</strong> · {failure.reason}</div>
                 <div className="upload-failure-actions">
                   <button type="button" className="btn btn-ghost btn-sm" disabled={saving || uploadPending}

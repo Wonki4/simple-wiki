@@ -111,7 +111,7 @@ export default async function PageView({
 
   return (
     <DocumentLayout sections={article.sections}>
-      {error && <div className="notice notice-warn" role="alert">{error}</div>}
+      {error && <div className="notice notice-error" role="alert">{error}</div>}
       {moved && canEdit && (
         <DoneNotice param="moved">
           {currentParent ? `문서를 ‘${currentParent.title}’ 아래로 옮겼습니다.` : "문서를 최상위로 옮겼습니다."}

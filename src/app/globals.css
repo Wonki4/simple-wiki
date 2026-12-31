@@ -14,8 +14,8 @@
 
   --ink: #222720;
   --ink-2: #40453e;
-  --muted: #6b7280;
-  --faint: #71766f;
+  --muted: #5f6673;
+  --faint: #666b64;
 
   --primary: #303a2e;
   --primary-hover: #43513f;
@@ -23,11 +23,12 @@
 
   --accent: #a45a0b;        /* burnt amber — brackets, active, focus */
   --accent-soft: #f4e7d3;
-  --accent-strong: #c26a0d;
+  --accent-strong: #985208; /* accent text on tinted backgrounds */
+  --warn: #c26a0d;          /* notice fill, never text */
   --favorite: #f4d32b;
   --favorite-edge: #9d830d;
 
-  --link: #2563eb;          /* content links (prose) */
+  --link: #2563eb;          /* links: reading, editing, lists */
   --danger: #c2321f;
   --danger-border: #e7b7ae;
 
@@ -69,6 +70,7 @@
     --accent: #e6a23c;
     --accent-soft: #3a2f1c;
     --accent-strong: #f2b452;
+    --warn: #f2b452;
     --favorite: #ffe365;
     --favorite-edge: #cfb437;
 
@@ -101,9 +103,13 @@ body {
   background: color-mix(in srgb, var(--accent) 22%, transparent);
 }
 :focus-visible {
-  outline: 2px solid var(--ring);
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
   border-radius: 4px;
+}
+/* 글을 쓰는 칸은 마우스로 눌러도 focus-visible이고 커서가 자리를 알려 준다. */
+textarea:focus-visible {
+  outline-color: var(--ring);
 }
 a {
   color: inherit;
@@ -449,7 +455,6 @@ mark {
 }
 .userbar__link {
   color: var(--muted);
-  font-family: var(--font-mono);
   font-size: 0.78rem;
 }
 .userbar__link:hover {
@@ -560,6 +565,7 @@ mark {
   text-transform: uppercase;
   color: var(--muted);
 }
+h2.eyebrow { font-family: var(--font-sans); letter-spacing: 0; }
 .page-title {
   font-size: 1.7rem;
   font-weight: 700;
@@ -579,8 +585,8 @@ mark {
   color: var(--accent-strong);
 }
 .meta {
-  font-family: var(--font-mono);
   font-size: 0.76rem;
+  font-variant-numeric: tabular-nums;
   color: var(--faint);
 }
 .key {
@@ -776,7 +782,6 @@ mark {
   color: var(--faint);
 }
 .crumb {
-  font-family: var(--font-mono);
   font-size: 0.78rem;
   color: var(--muted);
 }
@@ -868,10 +873,12 @@ mark {
 
 /* ── Notices ───────────────────────────────────────────────────── */
 .notice { border-radius: 10px; padding: 0.7rem 0.9rem; font-size: 0.9rem; margin-bottom: 1rem; }
-.notice-warn { background: color-mix(in oklab, var(--accent-strong) 12%, transparent); border: 1px solid color-mix(in oklab, var(--accent-strong) 35%, transparent); }
+/* 하려던 일이 막혔으면 error(role="alert"), 알아 둘 일이면 warn(role="status"). */
+.notice-error { background: color-mix(in srgb, var(--danger) 8%, transparent); border: 1px solid var(--danger-border); }
+.notice-warn { background: color-mix(in srgb, var(--warn) 11%, transparent); border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent); }
 .notice-done { background: var(--surface-2); border: 1px solid var(--border); }
 .notice-done a { margin-left: .35rem; color: var(--link); text-decoration: underline; text-underline-offset: 2px; }
-.linklike { background: none; border: 0; padding: 0; font: inherit; color: var(--accent-strong); text-decoration: underline; cursor: pointer; }
+.linklike { background: none; border: 0; padding: 0; font: inherit; color: var(--link); text-decoration: underline; cursor: pointer; }
 
 /* ── Data table (settings) ────────────────────────────────────── */
 .dtable {
@@ -1017,7 +1024,7 @@ mark {
 .prose-wiki li { margin: 0.2rem 0; }
 .prose-wiki a { color: var(--link); text-decoration: underline; text-underline-offset: 2px; }
 .prose-wiki a.wiki-link { color: var(--link); text-decoration-color: color-mix(in srgb, var(--link) 45%, transparent); }
-.prose-wiki a.wiki-link-missing { color: var(--danger); text-decoration-style: dotted; }
+.prose-wiki a.wiki-link-missing { color: var(--danger); text-decoration-color: currentColor; text-decoration-style: dotted; }
 .prose-wiki pre { background: var(--surface-2); border: 1px solid var(--border); padding: 0.85rem 1rem; border-radius: 8px; overflow-x: auto; margin: 0.9rem 0; font-size: .875rem; line-height: 1.65; }
 .prose-wiki code { font-family: var(--font-mono); font-size: 0.86em; }
 .prose-wiki pre code { font-size: inherit; }
@@ -1101,6 +1108,7 @@ mark {
 .disclosure__panel form:not(:first-child):has(.danger-text) { margin-top: .25rem; padding-top: .25rem; border-top: 1px solid var(--border); }
 .nav-trigger, .nav-heading { display: none; }
 .lnb__item--active { font-weight: 650; }
+.lnb__item:focus-visible { outline-offset: -2px; }
 .lnb__label, .lnb__add { font-family: var(--font-sans); }
 .lnb__label { color: var(--muted); font-weight: 650; letter-spacing: .015em; }
 .lnb__top .wiki-icon { width: 1rem; height: 1rem; color: var(--muted); }
@@ -1395,8 +1403,8 @@ mark {
 .live-task { accent-color: var(--accent); cursor: pointer; vertical-align: middle; }
 .live-rendered { white-space: normal; }
 .live-rendered pre { white-space: pre; }
-.live-inline a { color: var(--accent); text-decoration: underline; text-underline-offset: .18em; }
-.live-inline .wiki-link-missing { text-decoration-style: dashed; }
+.live-inline a { color: var(--link); text-decoration: underline; text-underline-offset: .18em; }
+.live-inline a.wiki-link-missing { color: var(--danger); text-decoration-style: dotted; }
 .live-inline img { display: inline-block; max-width: 100%; height: auto; vertical-align: middle; }
 .live-bullet { color: var(--muted); white-space: pre; }
 .live-block { margin-block: .5rem; max-width: 100%; overflow: auto; cursor: text; }
