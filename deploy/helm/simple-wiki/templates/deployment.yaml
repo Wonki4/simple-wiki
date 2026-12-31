@@ -9,6 +9,11 @@ spec:
   {{- if not .Values.autoscaling.enabled }}
   replicas: {{ .Values.app.replicaCount }}
   {{- end }}
+  {{- if and .Values.persistence.enabled (eq .Values.storage.driver "local") (ne .Values.persistence.accessMode "ReadWriteMany") }}
+  # 첨부 디스크를 한 노드에만 붙일 수 있다. 새 파드를 먼저 띄우면 다른 노드에서 디스크를 기다리다 멈출 수 있어, 옛 파드를 먼저 내린다.
+  strategy:
+    type: Recreate
+  {{- end }}
   selector:
     matchLabels:
       {{- include "simple-wiki.selectorLabels" . | nindent 6 }}

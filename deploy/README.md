@@ -81,6 +81,10 @@ helm install wiki deploy/helm/simple-wiki \
 - 마이그레이션: 앱 파드의 initContainer가 `prisma migrate deploy`를 실행(멱등적, Secret 존재 후 실행).
 - 첨부파일: PVC(`persistence`). 기본 `ReadWriteOnce` + `replicaCount: 1`.
   스케일아웃(replicas>1 / HPA) 시 `persistence.accessMode=ReadWriteMany` 볼륨이 필요합니다(디스크 저장 한계).
+- 업그레이드: 첨부파일 PVC가 `ReadWriteMany`가 아니면(기본값) 옛 파드를 내린 뒤 새 파드를 띄웁니다(`Recreate`).
+  그동안(마이그레이션 시간 포함) 위키가 열리지 않습니다. `storage.driver=s3`나 `ReadWriteMany`면 끊기지 않고 바뀝니다.
+  서버 쪽 적용(`kubectl apply --server-side`, 이를 쓰는 배포 도구)에서 `spec.strategy.rollingUpdate: Forbidden`으로 거절되면 한 번만 실행하고 다시 올립니다:
+  `kubectl -n wiki patch deployment wiki-simple-wiki-app --type=merge -p '{"spec":{"strategy":{"type":"Recreate","rollingUpdate":null}}}'`
 - MCP: `mcp.enabled=true`(기본). 클러스터 내부에서 앱 서비스로 연결되며, 원격 노출은
   `mcp.ingress.enabled=true` + `mcp.ingress.host` 로 설정. 각 LLM이 자기 PAT를 헤더로 붙여 인증합니다
   (브라우저 로그인은 아래 "MCP Keycloak 로그인"). 공개 노출 시 `mcp.allowedHosts` 로 DNS 리바인딩 보호 권장.
