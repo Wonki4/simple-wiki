@@ -139,3 +139,31 @@ test("과거 회의의 제안·채택·번복을 원문과 연결하고, 월별 
     await db.user.deleteMany({ where: { id: owner } });
   }
 });
+
+test("변경 이력의 날짜는 휴대폰에서도 한 줄로 보인다", async ({ page }) => {
+  await login(page, "wiki-admin", "admin1234");
+  const admin = await db.user.findUniqueOrThrow({ where: { username: "wiki-admin" } });
+  const space = await db.space.create({ data: { key: `days-${randomUUID()}`, name: "날짜 줄바꿈" } });
+  try {
+    await db.page.create({ data: {
+      spaceId: space.id, title: "연말 점검", slug: "연말-점검", content: "점검", createdById: admin.id, updatedById: admin.id,
+      revisions: { create: { title: "연말 점검", version: 1, content: "점검", authorId: admin.id, createdAt: new Date("2025-12-31T03:00:00Z") } },
+    } });
+    for (const width of [320, 390, 1280]) {
+      await page.setViewportSize({ width, height: 844 });
+      await page.goto(`/s/${space.key}/-/timeline?period=custom&from=2025-12-01&to=2025-12-31`);
+      const day = page.getByRole("region", { name: "2025년 12월" }).getByText("12월 31일", { exact: true });
+      await expect(day).toBeVisible();
+      const box = await day.evaluate(el => {
+        const text = document.createRange();
+        text.selectNodeContents(el);
+        const entry = el.nextElementSibling!.getBoundingClientRect();
+        return { lines: new Set([...text.getClientRects()].map(rect => Math.round(rect.top))).size, right: text.getBoundingClientRect().right, entry: entry.left };
+      });
+      expect(box.lines, `${width}px`).toBe(1);
+      expect(box.right, `${width}px`).toBeLessThan(box.entry);
+    }
+  } finally {
+    await db.space.delete({ where: { id: space.id } });
+  }
+});

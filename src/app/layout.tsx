@@ -6,6 +6,7 @@ import "@fontsource/ibm-plex-mono/500.css";
 import "@fontsource/ibm-plex-mono/600.css";
 import "./globals.css";
 import { Header } from "@/components/Header";
+import { SkipLink } from "@/components/SkipLink";
 
 export const metadata = { title: { default: "simple-wiki", template: "%s · simple-wiki" } };
 
@@ -13,6 +14,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="ko">
       <body>
+        <SkipLink />
         <Header />
         {children}
       </body>

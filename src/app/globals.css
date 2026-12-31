@@ -115,6 +115,14 @@ textarea:focus-visible {
 a {
   color: inherit;
 }
+.skip-link {
+  position: fixed; top: .5rem; left: .75rem; z-index: 40;
+  min-width: 10rem; /* 뒤의 로고를 다 가린다 */
+  padding: .5rem .9rem; text-align: center; border-radius: var(--radius); background: var(--primary); color: var(--primary-ink); font-size: .9rem; font-weight: 600;
+}
+.skip-link:not(:focus) { width: 1px; min-width: 0; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* 건너뛰기로 옮긴 초점은 화면 전체를 테두리로 두르지 않는다. */
+main:focus { outline: none; }
 mark {
   background: var(--mark-bg);
   color: var(--mark-ink);
@@ -1023,6 +1031,12 @@ h2.eyebrow { font-family: var(--font-sans); letter-spacing: 0; }
 .prose-wiki ul { list-style: disc; padding-left: 1.4rem; margin: 0.6rem 0; }
 .prose-wiki ol { list-style: decimal; padding-left: 1.4rem; margin: 0.6rem 0; }
 .prose-wiki li { margin: 0.2rem 0; }
+/* 체크리스트는 점 자리에 네모를 둔다. 번호 목록은 번호가 뜻이 있어 그대로 둔다. */
+.prose-wiki ul > .task-list-item { list-style: none; }
+.task-list-item > input, .task-list-item > p:first-child > input { width: .95rem; height: .95rem; vertical-align: middle; }
+.prose-wiki ul > .task-list-item > input, .prose-wiki ul > .task-list-item > p:first-child > input {
+  float: left; margin: calc((1lh - .95rem) / 2) 0 0 -1.4rem;
+}
 .prose-wiki a { color: var(--link); text-decoration: underline; text-underline-offset: 2px; }
 .prose-wiki a.wiki-link { color: var(--link); text-decoration-color: color-mix(in srgb, var(--link) 45%, transparent); }
 .prose-wiki a.wiki-link-missing { color: var(--danger); text-decoration-color: currentColor; text-decoration-style: dotted; }

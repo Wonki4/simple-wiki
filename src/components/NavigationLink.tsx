@@ -6,8 +6,10 @@ import type { ComponentProps } from "react";
 
 function NavigationFeedback() {
   const { pending } = useLinkStatus();
-  if (!pending) return null;
+  return pending ? <NavigationProgress /> : null;
+}
 
+export function NavigationProgress() {
   // 모바일 탐색이 닫혀도 이동 상태는 보이도록 링크 바깥에 표시한다.
   // 링크의 크기나 이름은 바꾸지 않아 클릭 중 버튼이 밀리지 않는다.
   return createPortal(
