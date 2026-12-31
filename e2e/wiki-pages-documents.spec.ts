@@ -60,7 +60,7 @@ test("문서 목록·링크 자동완성·링크 해석은 LLM Wiki 페이지를
     await expect(page.locator("a.wiki-link-missing")).toHaveCount(1);
     await expect(page.locator("a.wiki-link:not(.wiki-link-missing)")).toHaveCount(1);
 
-    // 위키 페이지만 링크한 문서는 여전히 고아 문서다
+    // 위키 페이지만 링크한 문서는 여전히 링크되지 않은 문서다
     await page.goto(`/s/${space.key}/-/orphan-pages`);
     const orphans = page.locator("main .recent-list a");
     await expect(orphans.filter({ hasText: "장애 대응 절차" })).toHaveCount(1);

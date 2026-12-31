@@ -45,14 +45,23 @@ test("스페이스 검색을 끝까지 탐색하고 범위 전환·권한·휴�
   await nav.getByRole("link", { name: "이전" }).click();
   await expect(results).toHaveText(second);
 
-  await page.getByLabel("검색 범위").selectOption("");
-  await page.getByRole("button", { name: "적용" }).click();
+  // 범위는 고르는 즉시 바뀐다. 키보드로 이어서 고를 수 있게 초점은 그대로 둔다.
+  const scope = page.getByLabel("검색 범위");
+  await scope.focus();
+  await scope.selectOption("");
   await expect(page.getByRole("heading", { name: "검색 결과 · 52건" })).toBeVisible();
   await expect(nav).toContainText("1 / 3");
-  await page.getByLabel("검색 범위").selectOption("eng");
-  await page.getByRole("button", { name: "적용" }).click();
+  await expect(scope).toBeFocused();
+  await scope.selectOption("eng");
   await expect(results).toHaveText([privateTitle]);
+  await expect(scope).toBeFocused();
   await expect(search).toHaveValue(marker);
+  await page.goBack();
+  await expect(page.getByRole("heading", { name: "검색 결과 · 52건" })).toBeVisible();
+  await expect(scope).toHaveValue("");
+  await page.goForward();
+  await expect(results).toHaveText([privateTitle]);
+  await expect(scope).toHaveValue("eng");
 
   const all = await (await api(marker)).json();
   expect(all).toMatchObject({ query: marker, page: 1, pageSize: 50, total: 52, totalPages: 2 });

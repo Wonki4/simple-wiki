@@ -62,7 +62,7 @@
   padding: .8rem 0;
   border-bottom: 1px solid var(--border);
 }
-.event time { font-variant-numeric: tabular-nums; color: var(--muted); font-size: .82rem; }
+.event time { white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--muted); font-size: .82rem; }
 .entry { min-width: 0; overflow-wrap: anywhere; }
 .eventKind { color: var(--muted); font-size: .76rem; font-weight: 580; margin-bottom: .15rem; }
 .eventKind[data-kind="decision"] { color: var(--accent-strong); }
@@ -85,7 +85,7 @@
 @media (max-width: 540px) {
   .periods { gap: .1rem; }
   .periods a { padding-inline: .6rem; min-height: 2.5rem; }
-  .event { grid-template-columns: 3.4rem minmax(0, 1fr); column-gap: .75rem; }
+  .event { grid-template-columns: 4.1rem minmax(0, 1fr); column-gap: .75rem; }
   .dates label { flex: 1 1 8rem; min-width: 0; }
   .dates input { width: 100%; }
   .rangeBar { align-items: start; }

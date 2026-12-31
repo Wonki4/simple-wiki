@@ -7,7 +7,7 @@ async function createPage(page: Page, spaceKey: string, title: string, content: 
   expect(res.status()).toBe(201);
 }
 
-test("다른 활성 문서의 링크와 열람 권한으로 고아 문서를 판별한다", async ({ page, browser }) => {
+test("다른 활성 문서의 링크와 열람 권한으로 링크되지 않은 문서를 판별한다", async ({ page, browser }) => {
   test.slow();
   const db = new PrismaClient();
   const id = Date.now();
@@ -23,8 +23,8 @@ test("다른 활성 문서의 링크와 열람 권한으로 고아 문서를 판
     await login(page, "wiki-admin", "admin1234");
     await page.goto(home);
     await page.getByRole("button", { name: "스페이스 메뉴" }).click();
-    await page.getByRole("link", { name: "고아 문서", exact: true }).click();
-    await expect(page.getByText("고아 문서가 없습니다.")).toBeVisible();
+    await page.getByRole("link", { name: "링크되지 않은 문서", exact: true }).click();
+    await expect(page.getByText("링크되지 않은 문서가 없습니다.")).toBeVisible();
 
     await createPage(page, space.key, "guide", "## 설치\n\n[[guide#설치]] [[#설치]]");
     await createPage(page, space.key, "index", "`[[guide]]`");
@@ -46,7 +46,7 @@ test("다른 활성 문서의 링크와 열람 권한으로 고아 문서를 판
     // 다른 스페이스의 원본과 대상이 같은 slug여도 서로 다른 문서다.
     await createPage(page, restricted.key, "guide", `[[${space.key}:guide]]\n\n[목록](${home}/index)`);
     await page.reload();
-    await expect(page.getByText("고아 문서가 없습니다.")).toBeVisible();
+    await expect(page.getByText("링크되지 않은 문서가 없습니다.")).toBeVisible();
     const reader = await browser.newContext({ viewport: { width: 360, height: 800 } });
     try {
       const view = await reader.newPage();
@@ -56,14 +56,14 @@ test("다른 활성 문서의 링크와 열람 권한으로 고아 문서를 판
       await nav.getByRole("button", { name: "스페이스 메뉴" }).click();
       await expect(nav.getByRole("link", { name: "깨진 위키링크" })).toBeVisible();
       await expect(nav.getByRole("link", { name: "휴지통" })).toHaveCount(0);
-      await nav.getByRole("link", { name: "고아 문서", exact: true }).click();
+      await nav.getByRole("link", { name: "링크되지 않은 문서", exact: true }).click();
       await view.waitForURL(url => url.pathname === report);
       await expect(view.locator("main .recent-list a")).toHaveCount(2);
       await nav.getByRole("button", { name: "스페이스 메뉴" }).click();
-      await expect(nav.getByRole("link", { name: "고아 문서", exact: true })).toHaveAttribute("aria-current", "page");
+      await expect(nav.getByRole("link", { name: "링크되지 않은 문서", exact: true })).toHaveAttribute("aria-current", "page");
       expect(await view.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
       const response = await view.goto(`/s/${restricted.key}/-/orphan-pages`);
-      await expect(view.getByRole("heading", { name: "고아 문서", exact: true })).toHaveCount(0);
+      await expect(view.getByRole("heading", { name: "링크되지 않은 문서", exact: true })).toHaveCount(0);
       expect(response?.status()).toBe(404);
     } finally {
       await reader.close();
@@ -80,7 +80,7 @@ test("다른 활성 문서의 링크와 열람 권한으로 고아 문서를 판
     const { trashId } = await trash.json();
     expect((await page.request.post(`/api/spaces/${restricted.key}/trash/${trashId}/restore`)).ok()).toBe(true);
     await page.reload();
-    await expect(page.getByText("고아 문서가 없습니다.")).toBeVisible();
+    await expect(page.getByText("링크되지 않은 문서가 없습니다.")).toBeVisible();
   } finally {
     await db.space.deleteMany({ where: { id: { in: [space.id, restricted.id] } } });
     await db.$disconnect();

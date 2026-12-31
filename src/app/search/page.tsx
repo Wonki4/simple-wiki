@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
+import { SearchScope } from "@/components/SearchScope";
 import { WikiShell } from "@/components/WikiShell";
 import { listReadableSpaces, requireSession } from "@/lib/access";
 import { formatKstDay } from "@/lib/kst";
@@ -51,17 +52,8 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
         <header className="collection-heading">
           <h1 className="document-title">{q || "문서 검색"}</h1>
         </header>
-        <form action="/search" method="get" className="search-scope">
-          <input type="hidden" name="q" value={q} />
-          {origin && <input type="hidden" name="from" value={origin.key} />}
-          <label htmlFor="search-scope">검색 범위</label>
-          <select key={scope} id="search-scope" name="space" defaultValue={scope ?? ""}>
-            <option value="">전체 스페이스</option>
-            {spaces.map(s => <option key={s.key} value={s.key}>{s.name}</option>)}
-          </select>
-          <button className="btn btn-ghost btn-sm">적용</button>
-        </form>
-        <h2 className="collection-label">검색 결과{q && ` · ${total.toLocaleString("ko-KR")}건`}</h2>
+        <SearchScope q={q} from={origin?.key} scope={selected?.key ?? ""} spaces={spaces.map(({ key, name }) => ({ key, name }))} />
+        <h2 className="collection-label" aria-live="polite">검색 결과{q && ` · ${total.toLocaleString("ko-KR")}건`}</h2>
         {widened && total > 0 && <p className="search-widened">{selected!.name}에는 결과가 없어 전체 스페이스에서 찾았습니다.</p>}
         {results.length ? (
           <ul className="results-list">
