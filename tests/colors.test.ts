@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 // 글자와 배경의 대비는 4.5 이상이어야 읽기 편하다(WCAG AA). 색 값을 바꿀 때 밝은 화면과 어두운 화면을 함께 지킨다.
@@ -39,4 +39,26 @@ describe.each(Object.entries(themes))("%s의 글자 대비", (_, theme) => {
   ])("%s 위의 %s", (selector, text) => {
     expect(contrast(theme[text], tinted(selector, theme))).toBeGreaterThanOrEqual(4.5);
   });
+
+  it.each(["ink", "muted", "faint"])("선택된 줄 위의 %s", (text) => {
+    expect(contrast(theme[text], theme["accent-soft"])).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it.each(["primary", "primary-hover"])("주요 단추(%s)의 글자", (button) => {
+    expect(contrast(theme["primary-ink"], theme[button])).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it("테두리와 그림은 3 이상", () => {
+    for (const background of ["surface", "bg", "surface-2", "accent-soft"])
+      expect(contrast(theme.accent, theme[background]), background).toBeGreaterThanOrEqual(3);
+    expect(contrast([255, 255, 255], theme.brand), "로고").toBeGreaterThanOrEqual(3);
+  });
+});
+
+// --accent는 테두리와 그림에 쓰는 선명한 주황이라 글자로는 흐리다. 글자에는 --accent-strong을 쓴다.
+it("글자를 --accent로 칠하지 않는다", () => {
+  const files = readdirSync("src", { recursive: true, encoding: "utf8" }).filter(file => file.endsWith(".css"));
+  const found = files.flatMap(file =>
+    [...readFileSync(`src/${file}`, "utf8").matchAll(/([^{}]+)\{[^{}]*[\s;{]color: var\(--accent\)/g)].map(rule => rule[1].trim()));
+  expect(found.filter(selector => !selector.includes("icon"))).toEqual([]);
 });

@@ -1,36 +1,37 @@
 @import "tailwindcss";
 
 /* ── Design tokens ─────────────────────────────────────────────
-   "Engineering notebook": cool-paper neutrals, ink primary actions,
-   one restrained amber accent, IBM Plex Mono for the instrument chrome
-   (keys, timestamps, brackets, code). Content link blue / red-link red
-   stay as documented semantics. */
+   Clean gray neutrals and two vivid colors with one job each:
+   orange marks where you are (logo, selected row, current tab, focus),
+   blue is what you press (primary buttons, links). Red is for missing
+   documents and failures. IBM Plex Mono is for keys, times and code. */
 :root {
-  --bg: #f7f7f4;
+  --bg: #f8f8f9;
   --surface: #ffffff;
-  --surface-2: #f0f1ec;
-  --border: #e4e5df;
-  --border-strong: #cfd2c9;
+  --surface-2: #f2f3f5;
+  --border: #e5e7eb;
+  --border-strong: #cfd4dc;
 
-  --ink: #222720;
-  --ink-2: #40453e;
-  --muted: #5f6673;
-  --faint: #666b64;
+  --ink: #17191e;
+  --ink-2: #383e49;
+  --muted: #5b6371;
+  --faint: #626977;
 
-  --primary: #303a2e;
-  --primary-hover: #43513f;
+  --primary: #1f5fee;
+  --primary-hover: #174dc8;
   --primary-ink: #ffffff;
 
-  --accent: #a45a0b;        /* burnt amber — brackets, active, focus */
-  --accent-soft: #f4e7d3;
-  --accent-strong: #985208; /* accent text on tinted backgrounds */
-  --warn: #c26a0d;          /* notice fill, never text */
-  --favorite: #f4d32b;
-  --favorite-edge: #9d830d;
+  --accent: #e85900;        /* lines and icons only: too light for text */
+  --accent-soft: #ffe8d6;
+  --accent-strong: #bf4300; /* orange text */
+  --brand: #e85900;         /* logo, same in light and dark; matches icon.svg */
+  --warn: #f08c00;          /* notice fill, never text */
+  --favorite: #ffc800;
+  --favorite-edge: #b78a00;
 
-  --link: #2563eb;          /* links: reading, editing, lists */
-  --danger: #c2321f;
-  --danger-border: #e7b7ae;
+  --link: #1f5fee;          /* links: reading, editing, lists */
+  --danger: #d3222a;
+  --danger-border: #f3aeb1;
 
   --mark-bg: #fde68a;
   --mark-ink: #3a2c05;
@@ -52,9 +53,9 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #14161b;
-    --surface: #1c1f26;
-    --surface-2: #23262e;
+    --bg: #111318;
+    --surface: #191c23;
+    --surface-2: #22262f;
     --border: #2b2f38;
     --border-strong: #3a3f4a;
 
@@ -63,20 +64,20 @@
     --muted: #8a919d;
     --faint: #949ba6;
 
-    --primary: #eceef2;
-    --primary-hover: #dfe2e8;
-    --primary-ink: #15181e;
+    --primary: #5b92ff;
+    --primary-hover: #7ea9ff;
+    --primary-ink: #08122a;
 
-    --accent: #e6a23c;
-    --accent-soft: #3a2f1c;
-    --accent-strong: #f2b452;
-    --warn: #f2b452;
+    --accent: #ff8a3d;
+    --accent-soft: #3b200e;
+    --accent-strong: #ffa063;
+    --warn: #ffb020;
     --favorite: #ffe365;
     --favorite-edge: #cfb437;
 
-    --link: #7ea6ff;
-    --danger: #f0857a;
-    --danger-border: #6a3a34;
+    --link: #74a5ff;
+    --danger: #ff8080;
+    --danger-border: #7a3338;
 
     --mark-bg: #7a5c12;
     --mark-ink: #fde7c0;
@@ -234,7 +235,7 @@ mark {
   background: var(--surface-2);
   color: var(--ink);
 }
-.lnb__item--active {
+.lnb__item--active, .lnb__item--active:hover {
   background: var(--accent-soft);
   color: var(--ink);
   border-left-color: var(--accent);
@@ -350,8 +351,8 @@ mark {
   place-items: center;
   width: 32px;
   height: 32px;
-  background: var(--accent-soft);
-  color: var(--accent);
+  background: var(--brand);
+  color: #fff;
   border-radius: 9px;
   flex: none;
   transition: transform 0.18s ease;
@@ -1149,7 +1150,6 @@ h2.eyebrow { font-family: var(--font-sans); letter-spacing: 0; }
 .lnb__group-title[aria-expanded="false"] .lnb__group-chevron { transform: rotate(-45deg); }
 .lnb__space-row { flex: none; }
 .lnb__space-row .lnb__item { position: relative; padding-inline: .7rem .25rem; gap: .4rem; border-inline-start-color: transparent; }
-.lnb__space-row .lnb__item[aria-current] { background: color-mix(in srgb, var(--bg), var(--ink) 9%); }
 .lnb__space-row[data-favorite] .lnb__item::before {
   content: ""; position: absolute; inset-inline-start: 0; top: 50%; transform: translateY(-50%);
   width: .375rem; height: .375rem; border-radius: 50%;
@@ -1192,7 +1192,6 @@ h2.eyebrow { font-family: var(--font-sans); letter-spacing: 0; }
 .lnb__favorite-error { padding: .2rem .55rem; font-size: .8rem; color: var(--danger); }
 .lnb__bottom:empty { display: none; }
 .lnb__bottom .lnb__add:first-child { font-weight: 620; color: var(--ink); }
-.lnb__docs .lnb__item--active { background: var(--surface-2); }
 .lnb__docs-list { scrollbar-width: thin; }
 
 .document, .collection { max-width: 44rem; margin: 0 auto; padding: clamp(1.25rem, 3.4vw, 3.5rem) 0 5rem; }
@@ -1223,6 +1222,7 @@ h2.eyebrow { font-family: var(--font-sans); letter-spacing: 0; }
   line-height: 1.2;
   border-radius: 6px;
 }
+.document-toolbar .cancel-link { display: inline-flex; align-items: center; }
 .document-toolbar .btn-ghost { background: transparent; border-color: transparent; color: var(--muted); }
 .document-toolbar .btn-ghost:hover { background: var(--surface-2); color: var(--ink); }
 /* A collection page shows its path as a bare line, so the menu beside it must not make that line taller. */
@@ -1316,7 +1316,7 @@ h2.eyebrow { font-family: var(--font-sans); letter-spacing: 0; }
 .space-nav__tools[open] > summary::after { transform: translateY(.1rem) rotate(225deg); }
 .space-nav__tools:has([aria-current="page"]) > summary { color: var(--ink); box-shadow: inset 0 -2px var(--accent); border-radius: 0; }
 .space-nav__tools .disclosure__panel a { display: flex; align-items: center; min-height: 2.75rem; }
-.space-nav__tools .disclosure__panel [aria-current="page"] { background: var(--surface-2); font-weight: 650; }
+.space-nav__tools .disclosure__panel [aria-current="page"] { background: var(--accent-soft); font-weight: 650; }
 .collection-label { color: var(--ink); font-size: .94rem; font-weight: 650; padding-bottom: .8rem; border-bottom: 1px solid var(--border-strong); }
 .broken-links-group { padding-block: 1.25rem; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
 .broken-links-group header, .broken-links-group li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: .4rem 1rem; }
@@ -1325,7 +1325,7 @@ h2.eyebrow { font-family: var(--font-sans); letter-spacing: 0; }
 .broken-links-group code { font-family: var(--font-mono); font-size: .87rem; }
 .recent-list li, .results-list li { border-bottom: 1px solid var(--border); }
 .recent-list a { display: flex; align-items: center; gap: .8rem; min-height: 3.6rem; padding: .65rem .1rem; color: var(--ink); }
-.recent-list a:hover, .results-list a:hover { color: var(--accent); }
+.recent-list a:hover, .results-list a:hover { color: var(--accent-strong); }
 .recent-list .wiki-icon, .recent-list time { color: var(--muted); }
 .recent-list span, .results-list { overflow-wrap: anywhere; }
 .recent-list time { margin-left: auto; flex: none; font-size: .78rem; font-variant-numeric: tabular-nums; }
@@ -1495,7 +1495,7 @@ h2.eyebrow { font-family: var(--font-sans); letter-spacing: 0; }
 .prose-wiki .image-original { display: inline-block; max-width: 100%; cursor: zoom-in; }
 .copy-feedback { position: fixed; bottom: 1.5rem; left: 50%; transform: translateX(-50%); z-index: 40;
   width: max-content; max-width: 90vw; padding: .65rem 1rem; border-radius: var(--radius);
-  color: var(--primary-ink); background: var(--primary); box-shadow: var(--shadow); animation: dismiss-copy 3s forwards; }
+  color: var(--surface); background: var(--ink); box-shadow: var(--shadow); animation: dismiss-copy 3s forwards; }
 @keyframes dismiss-copy { 0%, 85% { opacity: 1; } 100% { opacity: 0; } }
 
 .trash-list > li { padding-block: 1rem; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }

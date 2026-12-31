@@ -25,7 +25,7 @@
 .pages li, .recent li { border-bottom: 1px solid var(--border); }
 .pages a { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: .2rem 1rem; padding-block: 1rem; overflow-wrap: anywhere; }
 .pageTitle { color: var(--ink); font-size: 1.04rem; font-weight: 620; }
-.pages a:hover .pageTitle { color: var(--accent); }
+.pages a:hover .pageTitle { color: var(--accent-strong); }
 .changed { margin-inline-start: .6rem; color: var(--accent-strong); font-size: .78rem; font-weight: 620; white-space: nowrap; }
 .meta { color: var(--muted); font-size: .8rem; font-variant-numeric: tabular-nums; }
 .excerpt {
@@ -35,7 +35,7 @@
 .section { margin-top: 2.5rem; }
 .recent li { display: flex; flex-wrap: wrap; align-items: baseline; gap: .2rem 1rem; padding-block: .85rem; overflow-wrap: anywhere; }
 .recent a { color: var(--ink); font-weight: 560; }
-.recent a:hover { color: var(--accent); }
+.recent a:hover { color: var(--accent-strong); }
 .recent .meta { margin-inline-start: auto; text-align: end; }
 .recent .version { color: var(--muted); font-size: .8rem; font-variant-numeric: tabular-nums; }
 
