@@ -41,16 +41,20 @@ const SMALL_SCOPE = 2000;
 /** 접어 둔 글(folded.body)에 낱말이 모두 글자 그대로 들어 있는가. terms(term) 표가 있어야 한다. */
 export const HAS_ALL_TERMS = Prisma.sql`(SELECT bool_and(strpos(folded.body, t.term) > 0) FROM terms t)`;
 
-/** 인덱스로 후보를 좁히는 조건. 인덱스마다 한 번씩만 훑어 겹치는 문서만 남긴다. 한 글자 낱말뿐이면 좁힐 수 없다. */
-function candidateIds(terms: string[]) {
-  const length = (term: string) => [...foldText(term)].length;
-  const pairs = terms.filter(term => length(term) === 2);
-  const longer = terms.filter(term => length(term) > 2);
+/**
+ * 인덱스로 후보를 좁히는 조건. 낱말의 글자 묶음이 모두 있는 문서를 본문을 풀지 않고 찾는다. 글자가 이어지는지는 그 뒤에 확인한다.
+ * 인덱스마다 한 번씩만 훑어 겹치는 문서만 남긴다. 한 글자 낱말뿐이면 좁힐 수 없다.
+ */
+function candidateIds(terms: string[], inScope: Prisma.Sql) {
+  // 따옴표로 묶은 말은 띄어쓰기로 나눈다. 띄어 쓴 자리를 건너는 묶음은 색인하지 않는다.
+  const words = terms.flatMap(term => foldText(term).split(/\s+/));
+  const pairs = words.filter(word => [...word].length === 2);
+  const longer = words.filter(word => [...word].length > 2);
   const scans: Prisma.Sql[] = [];
-  if (longer.length) scans.push(Prisma.sql`SELECT c.id FROM "Page" c WHERE ${Prisma.join(longer.map(term => Prisma.sql`
-    c."searchText" LIKE (SELECT '%' || regexp_replace(wiki_search_text(${term}), '([\\\\%_])', '\\\\\\&', 'g') || '%')`), " AND ")}`);
+  if (longer.length) scans.push(Prisma.sql`SELECT c.id FROM "Page" c
+    WHERE ${inScope} AND wiki_search_trigrams(c."searchText") @> (SELECT wiki_search_trigrams(wiki_search_text(${longer.join(" ")})))`);
   if (pairs.length) scans.push(Prisma.sql`SELECT c.id FROM "Page" c
-    WHERE wiki_search_bigrams(c."searchText") @> (SELECT wiki_search_bigrams(wiki_search_text(${pairs.join(" ")})))`);
+    WHERE ${inScope} AND wiki_search_bigrams(c."searchText") @> (SELECT wiki_search_bigrams(wiki_search_text(${pairs.join(" ")})))`);
   return scans.length ? Prisma.join(scans, " INTERSECT ") : null;
 }
 
@@ -60,22 +64,25 @@ async function runSearch(query: string, terms: string[], spaceIds: string[], req
   const longest = [...terms].sort((a, b) => b.length - a.length)[0];
   const operators = !PLAIN_QUERY.test(query) || /(^|\s)or(\s|$)/i.test(query);
   const small = await prisma.page.count({ where: { spaceId: { in: spaceIds } }, take: SMALL_SCOPE + 1 }) <= SMALL_SCOPE;
-  const candidates = small ? null : candidateIds(terms);
+  const inScope = Prisma.sql`c."spaceId" = ANY(${spaceIds})`;
+  const candidates = small ? null : candidateIds(terms, inScope);
   // 전체 건수와 페이지를 한 스냅샷에서 읽고, 본문 조각은 현재 페이지의 문서에서만 가져온다.
   const rows = await prisma.$queryRaw<(SearchResult & { total: bigint })[]>`
     WITH terms AS MATERIALIZED (
       SELECT wiki_search_text(term) AS term, to_tsquery('simple', prefix) AS prefix
       FROM unnest(${terms}::text[], ${prefixes}::text[]) AS t(term, prefix)
     ), candidates AS MATERIALIZED (
-      ${candidates ?? Prisma.sql`SELECT c.id FROM "Page" c WHERE c."spaceId" = ANY(${spaceIds})`}
-      ${candidates && operators ? Prisma.sql`UNION SELECT c.id FROM "Page" c WHERE c."searchVector" @@ websearch_to_tsquery('simple', ${query})` : Prisma.empty}
+      ${candidates ?? Prisma.sql`SELECT c.id FROM "Page" c WHERE ${inScope}`}
+      ${candidates && operators ? Prisma.sql`UNION SELECT c.id FROM "Page" c WHERE ${inScope} AND c."searchVector" @@ websearch_to_tsquery('simple', ${query})` : Prisma.empty}
     ), matches AS MATERIALIZED (
       SELECT p.id, score.rank,
         CASE WHEN p.title = ${query} THEN 2 WHEN folded.title = wiki_search_text(${query}) THEN 1 ELSE 0 END AS title_match
       FROM candidates JOIN "Page" p ON p.id = candidates.id
-      -- 압축된 본문을 문서마다 한 번만 푼다. searchText의 첫 줄이 제목이다.
-      CROSS JOIN LATERAL (SELECT p."searchText" || '' AS body OFFSET 0) unpacked
-      CROSS JOIN LATERAL (SELECT unpacked.body, split_part(unpacked.body, E'\\n', 1) AS title OFFSET 0) folded
+      -- 압축된 본문을 문서마다 한 번만 푼다. searchText의 첫 줄이 제목이다. 두 번에 나눠 잇지 않는다.
+      -- 나누면 PostgreSQL이 푼 본문을 열쇠로 결과를 외워 두느라(Memoize) 푸는 것보다 오래 걸린다.
+      CROSS JOIN LATERAL (
+        SELECT unpacked.body, split_part(unpacked.body, E'\\n', 1) AS title FROM (SELECT p."searchText" || '' AS body OFFSET 0) unpacked OFFSET 0
+      ) folded
       CROSS JOIN LATERAL (
         -- 본문에 많이 나올수록 높지만 갈수록 덜 더하고, 제목에 있으면 0.5를 더한다. 영어 같은 말에서 낱말의 시작이
         -- 맞지 않으면(run을 찾는데 prune) 덜 쳐준다. 긴 문서를 깎지 않는다. 실제 검색 기록으로 재 보니 정답이 밀려났다.

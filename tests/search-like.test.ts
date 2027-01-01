@@ -12,7 +12,7 @@ async function searchSql(query: string) {
   return Prisma.sql(strings, ...values).sql;
 }
 
-const TRIGRAM = `c."searchText" LIKE (SELECT`;
+const TRIGRAM = `wiki_search_trigrams(c."searchText") @> (SELECT`;
 const PAIR = `wiki_search_bigrams(c."searchText") @> (SELECT`;
 const FULL_TEXT = "websearch_to_tsquery";
 
@@ -36,6 +36,20 @@ describe("검색어 길이에 맞는 인덱스를 쓴다", () => {
     expect(mixed).toContain(TRIGRAM);
     expect(mixed).toContain(PAIR);
     expect(mixed).toContain("INTERSECT");
+  });
+
+  // LIKE는 색인으로 찾은 문서마다 낱말 수만큼 본문을 풀어 다시 확인한다.
+  it("후보를 찾을 때 본문을 풀지 않는다", async () => {
+    for (const query of ["모니터링 대시보드", "배포 절차", "우선순위 설정", "gateway -legacy"]) expect(await searchSql(query), query).not.toContain("LIKE");
+  });
+
+  it("따옴표로 묶은 말은 띄어쓰기로 나눈 길이로 고른다", async () => {
+    const short = await searchSql("\"v2 배포\"");
+    expect(short).toContain(PAIR);
+    expect(short).not.toContain(TRIGRAM);
+    const mixed = await searchSql("\"v2 모니터링\"");
+    expect(mixed).toContain(PAIR);
+    expect(mixed).toContain(TRIGRAM);
   });
 
   // 악센트를 떼거나 합치면 길이가 달라진다. 접은 뒤의 길이로 골라야 한다.

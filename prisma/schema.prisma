@@ -220,9 +220,8 @@ model Page {
   @@index([spaceId, kind, deletedAt])
   @@index([searchVector], type: Gin)
   @@index([title(ops: raw("gin_trgm_ops"))], type: Gin, map: "Page_title_trgm_idx")
-  // 본문 인덱스는 링크를 찾을 때 쓴다. 검색은 searchText 인덱스와, 마이그레이션 SQL에만 있는 두 글자 인덱스("Page_searchText_bigram_idx")를 쓴다.
+  // 본문 인덱스는 링크를 찾을 때 쓴다. 검색은 마이그레이션 SQL에만 있는 searchText의 두 글자, 세 글자 인덱스("Page_searchText_bigram_idx", "Page_searchText_trigram_idx")를 쓴다.
   @@index([content(ops: raw("gin_trgm_ops"))], type: Gin, map: "Page_content_trgm_idx")
-  @@index([searchText(ops: raw("gin_trgm_ops"))], type: Gin, map: "Page_searchText_trgm_idx")
   @@index([parentId])
 }
 

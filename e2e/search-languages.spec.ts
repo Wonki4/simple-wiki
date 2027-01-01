@@ -48,6 +48,23 @@ test("어느 언어든 낱말이 모두 들어 있는 문서를 찾는다", asyn
   });
 });
 
+// 문서가 2,000개를 넘으면 색인으로 후보를 좁힌다(src/lib/search.ts의 SMALL_SCOPE).
+test("문서가 많은 범위에서도 같은 문서를 찾는다", async () => {
+  const filler = Array.from({ length: 2001 }, (_, i) => ({ slug: `filler-${i}`, content: "그 밖의 메모" }));
+  const more: Doc[] = [
+    { slug: "phrase", content: "이번 v2 배포는 월요일이다" }, { slug: "symbols", content: "C++ 모듈과 max_tokens 값, 사용률 100%" },
+    { slug: "emoji", content: "끝났다 😀🎉🎉" }, { slug: "accent", content: "Étape du Déploiement" },
+  ];
+  await withSpace([...filler, ...LANGUAGES.map(([slug, , content]) => ({ slug, content })), ...more], async spaceId => {
+    for (const [language, query] of LANGUAGES) expect(await slugs(query, spaceId), language).toEqual([language]);
+    for (const [query, slug] of [
+      ["\"v2 배포\"", "phrase"], ["\"v2 배포는 월요일\"", "phrase"], ["배포는 월요일이다", "phrase"], ["c++ 모듈", "symbols"], ["max_tokens", "symbols"],
+      ["100%", "symbols"], ["😀🎉🎉", "emoji"], ["🎉🎉", "emoji"], ["deploiement etape", "accent"],
+    ]) expect(await slugs(query, spaceId), query).toEqual([slug]);
+    expect(await slugs("월요일 화요일", spaceId)).toEqual([]);
+  });
+});
+
 test("낱말 하나라도 없는 문서는 나오지 않고, 제목과 본문에 나뉘어 있어도 찾는다", async () => {
   await withSpace([
     { slug: "half", content: "배포를 한다" },
