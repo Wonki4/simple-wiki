@@ -41,6 +41,7 @@ export function addCodeCopyButtons(root: HTMLElement) {
       } finally {
         if (!controller.signal.aborted) {
           button.disabled = false;
+          // 결과를 알리는 동안에는 마우스를 올리지 않아도 단추가 보인다 (globals.css의 .code-copy[title]).
           button.title = status.textContent;
           timer = setTimeout(() => {
             button.textContent = "복사";
