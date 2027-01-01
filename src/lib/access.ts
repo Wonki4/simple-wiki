@@ -1,12 +1,11 @@
 import { cache } from "react";
 import { cookies, headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
-import type { Space, SpacePermission } from "@prisma/client";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/db";
 import { effectiveSpaceRole, hasRole, type SessionInfo, type SpaceRole } from "@/lib/permissions";
 
-export type SpaceWithPermissions = Space & { permissions: SpacePermission[] };
+export { listReadableSpaces, type SpaceWithPermissions } from "@/lib/readable-spaces";
 
 // 요청 시점의 위키 그룹 멤버십 조회. 세션/토큰의 클레임 스냅샷 대신 이 값으로
 // 스페이스 권한을 판정하므로 그룹 변경이 재로그인 없이 즉시 반영된다.
@@ -55,12 +54,3 @@ export const requireSpaceRole = cache(async (spaceKey: string, required: SpaceRo
   }
   return { session, space, role: role! };
 });
-
-export async function listReadableSpaces(session: SessionInfo): Promise<SpaceWithPermissions[]> {
-  const spaces = await prisma.space.findMany({
-    where: { id: session.tokenScope?.spaceId ?? undefined },
-    include: { permissions: true },
-    orderBy: { name: "asc" },
-  });
-  return spaces.filter((s) => hasRole(effectiveSpaceRole(session, s), "viewer"));
-}
