@@ -1,4 +1,14 @@
-.preview { min-width: 0; padding-block: .8rem 1rem; }
+/* 제목 줄, 알림, HTML 틀을 세로로 쌓는다. 틀이 남은 높이를 채워 페이지는 스크롤되지 않고 틀 안에서만 스크롤한다.
+   머리줄 높이에는 아래 테두리 1px이 빠져 있어 따로 뺀다. */
+.preview {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: calc(100vh - var(--masthead-h) - 1px);
+  min-height: calc(100dvh - var(--masthead-h) - 1px);
+  padding-block: .8rem 1rem;
+}
+.preview :global(.notice) { margin: .75rem 0 0; line-height: 1.6; }
 :global(.shell__inner):has(.preview) { max-width: 82rem; }
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1rem; }
 .heading { min-width: 0; }
@@ -6,6 +16,7 @@
 .heading h1 { overflow-wrap: anywhere; font-size: 1.1rem; font-weight: 600; }
 .revision { color: var(--link); text-decoration: underline; }
 .empty {
+  width: 100%;
   max-width: 42rem;
   margin: clamp(2rem, 8vh, 5rem) auto;
   line-height: 1.65;
@@ -25,11 +36,16 @@
 .requestExample blockquote { flex: 1 1 18rem; min-width: 0; }
 .copyStatus { color: var(--muted); font-size: .85rem; }
 .empty code { font-family: var(--font-mono); font-size: .93em; }
+/* 터치 기기에서 누를 곳은 44px. 알림 속 링크는 줄 높이를 바꾸지 않고 누르는 자리만 넓힌다. */
+@media (pointer: coarse) {
+  .toolbar :global(.btn), .requestExample :global(.btn) { min-height: 2.75rem; }
+  .revision { display: inline-block; padding-block: .75rem; margin-block: -.75rem; }
+}
 .frame {
   display: block;
+  flex: 1 1 auto;
   width: 100%;
-  height: 78vh;
-  height: max(20rem, calc(100dvh - var(--masthead-h) - 6.5rem));
+  min-height: 20rem;
   margin-top: .75rem;
   border: 1px solid var(--border);
   border-radius: var(--radius);

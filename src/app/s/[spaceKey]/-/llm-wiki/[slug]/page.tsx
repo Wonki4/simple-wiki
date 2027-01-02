@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import { notFound } from "next/navigation";
 import { deleteWikiPageAction } from "@/actions/llm-wiki";
 import { ArticleToc } from "@/components/ArticleToc";
@@ -53,6 +54,9 @@ export default async function WikiPageView({ params, searchParams }: {
   const documentUrl = `${home}/${encodeURIComponent(wikiSlugOfPath(wiki.slug))}`;
   const changedSources = wiki.sources.filter(source => source.changed);
   const trashedSources = wiki.sources.filter(source => source.trashed);
+  // 인용한 버전과 지금 버전을 나란히 보여 주는 화면. 휴지통에 있는 원문은 이력이 열리지 않아 링크로 두지 않는다.
+  const changesUrl = (source: (typeof wiki.sources)[number]) =>
+    `${home}/${encodeURIComponent(source.slug)}/history?from=${source.citedVersion}&to=${source.currentVersion}`;
 
   return (
     <DocumentLayout sections={article.sections} collection>
@@ -89,7 +93,15 @@ export default async function WikiPageView({ params, searchParams }: {
           {changedSources.length > 0 && (
             <p className="notice notice-warn" role="status">
               인용한 원문 {changedSources.length}개가 바뀌었고 아직 반영되지 않았습니다:{" "}
-              {changedSources.map(source => `${source.title}(v${source.citedVersion} → v${source.currentVersion})`).join(", ")}
+              {changedSources.map((source, index) => {
+                const label = `${source.title}(v${source.citedVersion} → v${source.currentVersion})`;
+                return (
+                  <Fragment key={source.slug}>
+                    {index > 0 && ", "}
+                    {source.trashed ? label : <Link href={changesUrl(source)} prefetch={false}>{label}</Link>}
+                  </Fragment>
+                );
+              })}
             </p>
           )}
           {trashedSources.length > 0 && (
@@ -109,7 +121,9 @@ export default async function WikiPageView({ params, searchParams }: {
                   ? <span>{source.title}</span>
                   : <Link href={`${home}/${encodeURIComponent(source.slug)}/history/${source.citedVersion}`} prefetch={false}>{source.title}</Link>}
                 <span className={styles.meta}>v{source.citedVersion}</span>
-                {source.citedVersion !== source.currentVersion && <span className={styles.stale}>최신 v{source.currentVersion}</span>}
+                {source.citedVersion !== source.currentVersion && (source.trashed
+                  ? <span className={styles.stale}>최신 v{source.currentVersion}</span>
+                  : <Link className={styles.stale} href={changesUrl(source)} prefetch={false}>최신 v{source.currentVersion}와 비교</Link>)}
                 {source.trashed && <span className={styles.meta}>휴지통</span>}
               </li>
             ))}

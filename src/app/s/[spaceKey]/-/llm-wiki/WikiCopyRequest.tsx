@@ -23,12 +23,12 @@ export function WikiCopyRequest({ spaceKey, hasWiki, canEdit, empty = false }: {
 
   return (
     <div className={`${styles.copy}${empty ? ` ${styles.emptyCopy}` : ""}`}>
-      <button type="button" className="btn btn-ghost btn-sm" onClick={copy}>{hasWiki ? "요청 복사" : "위키 만들기 요청 복사"}</button>
+      <button type="button" className="btn btn-ghost btn-sm" onClick={copy}>{hasWiki ? "갱신 요청 복사" : "위키 만들기 요청 복사"}</button>
       <span role="status">
         {status === "copied" && (canEdit ? "요청을 복사했습니다. 위키 MCP 에이전트에 붙여넣으세요." : "요청을 복사했습니다. 스페이스 편집자에게 전달하세요.")}
         {status === "manual" && "아래 요청을 선택해 복사하세요."}
       </span>
-      {status === "manual" && <textarea value={request} readOnly aria-label="LLM Wiki 요청" rows={5}
+      {status === "manual" && <textarea value={request} readOnly aria-label="LLM Wiki 요청" rows={6}
         autoFocus onFocus={event => event.currentTarget.select()} />}
     </div>
   );

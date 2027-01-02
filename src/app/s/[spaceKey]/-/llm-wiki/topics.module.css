@@ -6,15 +6,20 @@
 .titleRow .rules { flex: none; color: var(--link); font-size: .9rem; }
 .titleRow .rules:hover { text-decoration: underline; }
 
-/* 편집 권한이 있을 때: 반영 상태 한 줄과 요청 복사 */
-.status { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1rem; margin-bottom: 1.5rem; }
+/* 편집 권한이 있을 때: 반영 상태 한 줄과 요청 복사.
+   단추·안내·요청문이 상태 줄의 칸을 나눠 가져, 요청문이 아래로 펼쳐져도 상태 글과 단추는 제자리에 있다. */
+.status { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: .35rem 1rem; margin-bottom: 1.5rem; }
 .status p { min-width: 0; color: var(--ink-2); font-size: .9rem; font-variant-numeric: tabular-nums; }
+.status .copy { display: contents; }
+.status .copy :is([role="status"], textarea) { grid-column: 1 / -1; }
+.status .copy [role="status"] { justify-self: end; }
+.status .copy [role="status"]:empty { display: none; }
 .copy { display: grid; justify-items: end; min-width: 0; gap: .35rem; }
 .copy [role="status"] { color: var(--muted); font-size: .8rem; }
-.copy [role="status"]:empty { height: 0; margin-top: -.35rem; }
+/* 요청문은 줄 수만큼 높이를 잡아 스크롤 없이 다 보인다 */
 .copy textarea {
-  width: min(28rem, 100%); max-width: 100%; padding: .5rem; border: 1px solid var(--border);
-  color: var(--ink); background: var(--surface); border-radius: var(--radius); resize: vertical;
+  width: 100%; padding: .5rem .65rem; border: 1px solid var(--border); border-radius: var(--radius);
+  color: var(--ink); background: var(--surface); font-size: .85rem; line-height: 1.6; resize: vertical; field-sizing: content;
 }
 .emptyCopy { justify-items: start; margin-top: 1rem; }
 .emptyCopy [role="status"]:empty { display: none; }
@@ -42,14 +47,27 @@
 /* 페이지 화면 */
 .alerts { display: grid; gap: .6rem; margin-bottom: 1.5rem; }
 .alerts :global(.notice) { margin-bottom: 0; line-height: 1.6; overflow-wrap: anywhere; }
+.alerts :global(.notice) a { color: var(--link); text-decoration: underline; text-underline-offset: 2px; }
 .below { margin-top: 3rem; padding-top: 1.25rem; border-top: 1px solid var(--border); }
 .below h2 { margin-bottom: .75rem; }
 .sources li { display: flex; flex-wrap: wrap; align-items: baseline; gap: .1rem .75rem; padding-block: .45rem; overflow-wrap: anywhere; }
 .sources a { color: var(--link); }
 .sources a:hover { text-decoration: underline; }
 .stale { color: var(--accent-strong); font-size: .8rem; font-weight: 620; }
+.sources a.stale { color: var(--accent-strong); text-decoration: underline; text-underline-offset: 2px; }
 
+/* 터치 기기에서 누를 곳은 44px. 글 사이의 링크는 줄 높이를 바꾸지 않고 누르는 자리만 넓힌다. */
+@media (pointer: coarse) {
+  .copy :global(.btn) { min-height: 2.75rem; }
+  .titleRow .rules, .sources a { display: inline-flex; align-items: center; min-height: 2.75rem; }
+  .titleRow .rules { margin-block: -.7rem; }
+  .sources li { padding-block: 0; }
+  .alerts :global(.notice) a { display: inline-block; padding-block: .75rem; margin-block: -.75rem; }
+}
+@media (max-width: 560px) {
+  .status { grid-template-columns: minmax(0, 1fr); }
+  .status .copy :is(button, [role="status"]) { justify-self: start; }
+}
 @media (max-width: 860px) {
-  .copy { justify-items: start; }
   .recent .meta { margin-inline-start: 0; text-align: start; flex-basis: 100%; }
 }
