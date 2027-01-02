@@ -107,6 +107,16 @@ test("문서 쓰기는 위키가 있는 스페이스에서만 pending을 붙인�
   }
 });
 
+// 전체 본문을 바꾸는 저장은 읽은 버전이 없으면 남의 수정을 조용히 덮어쓴다. 위키로 보내기 전에 막는다.
+test("update_page는 expectedVersion이 없으면 저장을 보내지 않고 읽은 버전을 넘기라고 알린다", async t => {
+  const { call, requests, schemaOf } = await connect(t);
+  const refused = await call("update_page", { space: "no-wiki", slug: "t", title: "t", content: "c" });
+  assert.equal(refused.isError, true);
+  assert.deepEqual(requests, []);
+  assert.match(textOf(refused), /get_page로 읽은 version을 expectedVersion으로 넘기세요/);
+  assert.ok(schemaOf("update_page").required.includes("expectedVersion"));
+});
+
 test("문서 도구가 위키 페이지를 거절한 응답을 그대로 전달한다", async t => {
   const { call } = await connect(t);
   const refused = await call("update_page", { space: "with-wiki", slug: "wiki-배포-롤백", title: "배포 롤백", content: "x", expectedVersion: 1 });

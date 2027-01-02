@@ -62,6 +62,7 @@ const updated = await call("update_page", {
   slug,
   title: "MCP 테스트 문서",
   content: "# MCP 테스트\n\nMCP 서버로 **수정**했습니다.",
+  expectedVersion: baseVersion,
 });
 console.log("\n[update_page] isError=%s\n%s", updated.isError, updated.text);
 
