@@ -46,7 +46,7 @@ export default async function HtmlPreviewPage({ params }: {
       {preview && preview.baseVersion !== page.version && (
         <div className="notice notice-warn" role="status">
           이 HTML은 v{preview.baseVersion} 문서를 기준으로 만들었습니다. 현재 문서는 v{page.version}입니다.{" "}
-          <Link className={styles.revision} href={`${documentUrl}/history/${preview.baseVersion}`}>기준 버전 보기</Link>
+          <Link className={styles.revision} href={`${documentUrl}/history?from=${preview.baseVersion}&to=${page.version}`}>바뀐 내용 보기</Link>
         </div>
       )}
       {preview ? (
