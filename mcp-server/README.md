@@ -18,7 +18,7 @@ MCP 클라이언트에서 위키 문서를 읽고 쓸 수 있습니다.
 | `get_page` | 페이지 마크다운 원문과 `kind`(document·wiki). LLM Wiki 페이지를 읽으면 `get_wiki_page`로 읽으라고 `notice`로 안내 | viewer |
 | `report_answer` | 사용자가 틀렸다고 한 답이나 답할 문서를 못 찾은 질문을 기록. 읽기 전용 토큰으로도 쓸 수 있음 | viewer |
 | `create_page` | 새 페이지 생성 | editor |
-| `update_page` | 페이지 수정(새 리비전) | editor |
+| `update_page` | 페이지 수정(새 리비전). 본문 전체를 바꾸므로 `get_page`로 읽은 버전(`expectedVersion`)이 없으면 저장하지 않음 | editor |
 | `save_page_html` | 에이전트가 작성한 HTML을 문서에 저장하고 HTML Viewer 링크를 반환 | editor |
 | `list_wiki_pages` | LLM Wiki 페이지 목록(제목·본문 검색). 각 페이지의 `link`, 첫 문단, 근거 수와 개요·작성 규칙 페이지의 주소 | viewer |
 | `get_wiki_page` | 위키 페이지 본문·버전과 근거 원문 목록. `slug` 또는 `role`(overview·rules)로 조회. 인용한 뒤 바뀐 근거, 휴지통 근거, "충돌:" 표시가 있으면 `notice`로 안내 | viewer |

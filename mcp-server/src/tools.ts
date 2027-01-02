@@ -634,7 +634,9 @@ export function createWikiMcpServer(token: string, baseUrl: string, publicUrl = 
         slug: z.string().describe("수정할 페이지 slug"),
         title: z.string().describe("페이지 제목"),
         content: z.string().optional().describe("교체할 마크다운 본문 전체"),
-        expectedVersion: z.number().int().positive().optional().describe("get_page로 읽은 현재 version"),
+        // 본문 전체를 바꾸므로, 읽은 버전이 없으면 그사이 남이 고친 내용을 모르고 지운다. 없는 호출은 위키로 보내지 않는다.
+        expectedVersion: z.number({ required_error: "expectedVersion이 없습니다. get_page로 읽은 version을 expectedVersion으로 넘기세요." })
+          .int().positive().describe("get_page로 읽은 현재 version. 없으면 저장하지 않습니다"),
       },
     },
     async ({ space, slug, title, content, expectedVersion }) =>
